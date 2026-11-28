@@ -32,6 +32,9 @@ MAX_REPORTED_MATCHES = 20
 MAX_REPORTED_LINE_CHARS = 500
 #: The timestamped lines a device's evidence keeps, at most this many characters.
 MAX_TIMELINE_CHARS = 1_000_000
+#: Output without a line break is checked as a line once it is this long, so a
+#: command that never ends its line cannot fill the worker's memory.
+MAX_LINE_CHARS = 100_000
 
 
 def utc_now() -> str:
@@ -118,17 +121,30 @@ class LiveLines:
                 if self.should_stop:
                     return True
             if rest:
-                self._partial[stream] = (started_at if not pieces else stamp, rest)
+                rest_at = started_at if not pieces else stamp
+                if len(rest) >= MAX_LINE_CHARS:
+                    # Check it now, as a line of its own; what follows starts a
+                    # new one. A pattern that spans the cut is not seen.
+                    self._line(rest_at, rest, stream)
+                else:
+                    self._partial[stream] = (rest_at, rest)
             return self.should_stop
 
     def close(self) -> None:
-        """Check the last line of each stream that did not end with a line break."""
+        """Check the last line of each stream that did not end with a line break.
+
+        The output is over by then, so a Fail Pattern match here does not
+        count as having stopped the watch (``stopped_on_fail`` stays as it
+        was); a Stop Pattern match is still recorded in ``stop_match``.
+        """
         with self._lock:
             partials, self._partial = self._partial, {}
+            stopped_on_fail = self.stopped_on_fail
             for stream, (at, line) in partials.items():
                 if self.should_stop:
                     break
                 self._line(at, line, stream)
+            self.stopped_on_fail = stopped_on_fail
 
     def _line(self, at: str, line: str, stream: str) -> None:
         if not line.strip():

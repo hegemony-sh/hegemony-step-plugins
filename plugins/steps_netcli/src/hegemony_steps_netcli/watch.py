@@ -367,9 +367,11 @@ class WatchCliHandler(BaseHandler):
             elif result.cancelled:
                 outcome.ended = "cancelled"
                 outcome.error = "the run was cancelled"
-            elif live.stopped_on_fail:
+            elif result.stopped and live.stopped_on_fail:
                 outcome.ended = "fail_pattern"
-            elif result.stopped or live.stop_match is not None:
+            elif result.stopped:
+                # Only a stop asked for while reading ended the watch early; a
+                # match on the last line, checked after the watch, did not.
                 outcome.ended = "stop_pattern"
             elif result.disconnected:
                 outcome.ended = "disconnected"

@@ -220,6 +220,17 @@ async def test_stop_pattern_ends_the_watch_early_and_passes():
     assert "CONFIG_I" not in result.output["stdout"]
 
 
+async def test_a_stop_line_seen_only_after_the_watch_is_not_an_early_stop():
+    # The last line has no line break, so it is checked only once the watch is over.
+    watched = _watched(LOG + "%LINK-3-UPDOWN: Interface Gi2, changed state to up")
+
+    result, _, _ = await _run({"r1": FakeTransport(watched)}, stop_pattern="Gi2, changed")
+
+    device = result.output["devices"]["r1"]
+    assert device["ended"] == "duration"
+    assert device["stop_match"]["line"].endswith("Gi2, changed state to up")
+
+
 async def test_stop_pattern_still_applies_the_other_patterns():
     result, _, _ = await _run(
         {"r1": FakeTransport(_watched())},

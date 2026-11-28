@@ -117,6 +117,31 @@ def test_one_line_longer_than_the_limit_is_cut_but_still_checked(linewatch, monk
     assert lines.fail_count == 1
 
 
+def test_output_without_line_breaks_is_checked_in_bounded_pieces(linewatch, monkeypatch):
+    monkeypatch.setattr(linewatch, "MAX_LINE_CHARS", 10)
+    lines = linewatch.LiveLines(fail=re.compile("bad"), now=lambda: "T")
+
+    for _ in range(5):
+        lines.feed("....bad...")
+
+    # Each 10 characters became a checked line; nothing waits unbounded.
+    assert lines.lines == 5
+    assert lines.fail_count == 5
+    assert lines._partial == {}
+
+
+def test_a_fail_line_found_on_close_does_not_count_as_a_stop(linewatch):
+    lines = linewatch.LiveLines(
+        fail=re.compile("bad"), stop=re.compile("done"), stop_on_fail=True, now=lambda: "T"
+    )
+
+    assert lines.feed("ok\nbad at the end") is False
+    lines.close()
+
+    assert lines.fail_count == 1
+    assert lines.stopped_on_fail is False
+
+
 def test_combined_reports_in_order(linewatch):
     first = linewatch.LiveLines(fail=re.compile("x"), expect=re.compile("ok"), now=lambda: "A")
     second = linewatch.LiveLines(fail=re.compile("x"), expect=re.compile("ok"), now=lambda: "B")

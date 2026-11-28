@@ -58,7 +58,10 @@ The step checks each line of the watch as it arrives, so Stop Pattern ends
 the watch at once. With **Stop at the first Fail Pattern match** on, a Fail
 Pattern line ends the device's watch at once too; by default the device is
 watched until Duration is up, so its evidence holds everything it printed.
-The setup commands' output comes back only when the watch ends, so it is
+Output without a line break is checked in pieces of 100,000 characters, so
+a pattern that spans such a cut is not seen. A Stop Pattern line that is
+checked only after the watch, because it had no line break, does not count
+as an early stop. The setup commands' output comes back only when the watch ends, so it is
 checked then, against Fail Pattern and Expect Pattern; it cannot stop the
 watch.
 
