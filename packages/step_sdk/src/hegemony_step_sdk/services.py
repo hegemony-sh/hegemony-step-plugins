@@ -16,7 +16,7 @@ This mirrors ``hegemony_notification_sdk.NotificationServices``.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
@@ -89,15 +89,17 @@ class CliWatchResult(Protocol):
     and then does not watch. ``output`` is everything the device printed
     while it was watched. ``disconnected`` is True when the device closed
     the session before the watch was over, ``cancelled`` when the run was
-    cancelled. ``error`` names a login or read failure; it is None when the
-    watch ran, also when it ended early. ``elapsed_seconds`` is the time
-    spent watching, after the setup commands.
+    cancelled, ``stopped`` when the ``on_output`` callback asked to stop.
+    ``error`` names a login or read failure; it is None when the watch ran,
+    also when it ended early. ``elapsed_seconds`` is the time spent
+    watching, after the setup commands.
     """
 
     setup: Sequence[CommandResult]
     output: str
     disconnected: bool
     cancelled: bool
+    stopped: bool
     error: str | None
     elapsed_seconds: float
 
@@ -120,6 +122,7 @@ class CliWatchTransport(Protocol):
         *,
         duration_seconds: float,
         keepalive_seconds: float = 0,
+        on_output: Callable[[str], bool] | None = None,
     ) -> CliWatchResult:
         """Run ``commands`` at the exec prompt, then read what the device prints.
 
@@ -130,6 +133,11 @@ class CliWatchTransport(Protocol):
         exec-timeout counts only what it receives keeps the session; each one
         makes the device print its prompt. Uses the held session when one is
         open, and otherwise logs in and out itself.
+
+        ``on_output`` is called with each piece of output as it arrives, in
+        order, possibly from another thread than the caller's; it must be
+        quick and must not block. When it returns True the watch stops at
+        once, and the result says ``stopped``.
         """
 
 
@@ -157,6 +165,34 @@ class ShellTransport(Protocol):
 
     async def close(self) -> None:
         """Close the underlying connection (idempotent)."""
+
+
+class ShellStreamTransport(Protocol):
+    """A :class:`ShellTransport` that hands over a command's output as it arrives.
+
+    Optional: a transport advertises it with ``supports_exec_stream = True``,
+    and a handler checks that flag before it calls :meth:`run_streaming`
+    (``shell.watch`` falls back to :meth:`ShellTransport.run` without it).
+    """
+
+    supports_exec_stream: bool
+
+    async def run_streaming(
+        self,
+        command: str,
+        *,
+        timeout: float | None = None,
+        on_output: Callable[[str, str], bool] | None = None,
+    ) -> ShellResult:
+        """Run ``command`` like :meth:`ShellTransport.run`, passing on its output as it comes.
+
+        ``on_output`` is called with the stream name (``"stdout"`` or
+        ``"stderr"``) and each piece of text, in the order it arrives. It
+        must be quick and must not block. When it returns True the transport
+        stops reading, ends the command and returns what it captured; its
+        exit code is then whatever the ended command reports (-1 when it
+        reports none).
+        """
 
 
 #: The NETCONF over SSH port (RFC 6242, section 3).

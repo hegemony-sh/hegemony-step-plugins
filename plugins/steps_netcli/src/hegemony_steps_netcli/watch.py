@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Self, cast
@@ -39,6 +38,7 @@ from hegemony_step_sdk import (
 )
 from hegemony_step_sdk.ssh import SshSecurityConfig, configure_ssh_security
 
+from . import linewatch
 from .transcript import command_transcript
 
 logger = logging.getLogger(__name__)
@@ -49,22 +49,6 @@ MAX_COMMAND_TIMEOUT_SECONDS = 120
 MAX_SETUP_COMMANDS = 10
 #: Time the handler gives the transport past all of its own limits.
 CALL_GRACE_SECONDS = 30
-
-#: Lines that matched Fail Pattern, kept per device in the output and evidence.
-MAX_REPORTED_MATCHES = 20
-#: Each reported line is cut to this many characters.
-MAX_REPORTED_LINE_CHARS = 500
-#: A watch may print a lot: its evidence keeps the last this many characters.
-MAX_EVIDENCE_CHARS = 1_000_000
-
-
-def _compile(pattern: str, name: str) -> re.Pattern[str] | None:
-    if not pattern:
-        return None
-    try:
-        return re.compile(pattern)
-    except (re.error, OverflowError) as exc:
-        raise ValueError(f"{name} is not a valid regular expression: {exc}") from exc
 
 
 class WatchCliConfig(SshSecurityConfig):
@@ -116,6 +100,24 @@ class WatchCliConfig(SshSecurityConfig):
         ),
         json_schema_extra={"x_placeholder": r"%BGP-5-ADJCHANGE.*Up", "x_col_span": 2},
     )
+    stop_pattern: str = Field(
+        default="",
+        title="Stop Pattern (regex)",
+        description=(
+            "Optional regular expression (Python syntax). The watch ends early, as "
+            "soon as a line matches, such as '%BGP-5-ADJCHANGE.*Up' when the change "
+            "is done once a neighbor is back. The other patterns still apply."
+        ),
+        json_schema_extra={"x_placeholder": r"%BGP-5-ADJCHANGE.*Up", "x_col_span": 2},
+    )
+    stop_on_fail: bool = Field(
+        default=False,
+        title="Stop at the first Fail Pattern match",
+        description=(
+            "End the device's watch at once when a line matches Fail Pattern, "
+            "instead of watching until Duration is up. Defaults to off."
+        ),
+    )
     keepalive_seconds: int = Field(
         default=300,
         ge=0,
@@ -152,8 +154,9 @@ class WatchCliConfig(SshSecurityConfig):
 
     @model_validator(mode="after")
     def _patterns_compile(self) -> Self:
-        _compile(self.fail_pattern, "fail_pattern")
-        _compile(self.expect_pattern, "expect_pattern")
+        linewatch.compile_pattern(self.fail_pattern, "fail_pattern")
+        linewatch.compile_pattern(self.expect_pattern, "expect_pattern")
+        linewatch.compile_pattern(self.stop_pattern, "stop_pattern")
         return self
 
 
@@ -165,7 +168,7 @@ _OUTPUT_FIELDS = (
     OutputField(
         "devices",
         "Each device's result by name: ended, elapsed_seconds, lines, fail_matches, "
-        "expect_matched and error",
+        "expect_matched, expect_match, stop_match and error",
         "object",
     ),
     OutputField("stdout", "The end of the combined output of every device", "string"),
@@ -179,9 +182,15 @@ class _DeviceWatch:
     name: str
     ended: str | None = None
     elapsed_seconds: int = 0
-    lines: int = 0
-    fail_matches: list[str] = field(default_factory=list)
-    expect_matched: bool | None = None
+    checks: dict[str, Any] = field(
+        default_factory=lambda: {
+            "lines": 0,
+            "fail_matches": [],
+            "expect_matched": None,
+            "expect_match": None,
+            "stop_match": None,
+        }
+    )
     error: str | None = None
     output: str = ""
     evidence: list[dict[str, Any]] = field(default_factory=list)
@@ -190,28 +199,9 @@ class _DeviceWatch:
         return {
             "ended": self.ended,
             "elapsed_seconds": self.elapsed_seconds,
-            "lines": self.lines,
-            "fail_matches": self.fail_matches,
-            "expect_matched": self.expect_matched,
+            **self.checks,
             "error": self.error,
         }
-
-
-def _check_lines(
-    text: str,
-    fail: re.Pattern[str] | None,
-    expect: re.Pattern[str] | None,
-) -> tuple[int, list[str], bool | None]:
-    """Count lines, collect those that match ``fail``, and whether any matches ``expect``."""
-    lines = [line for line in text.replace("\r", "").splitlines() if line.strip()]
-    fail_matches: list[str] = []
-    expect_matched = None if expect is None else False
-    for line in lines:
-        if fail is not None and len(fail_matches) < MAX_REPORTED_MATCHES and fail.search(line):
-            fail_matches.append(line[:MAX_REPORTED_LINE_CHARS])
-        if expect is not None and not expect_matched and expect.search(line):
-            expect_matched = True
-    return len(lines), fail_matches, expect_matched
 
 
 class WatchCliHandler(BaseHandler):
@@ -258,8 +248,9 @@ class WatchCliHandler(BaseHandler):
             config = self.parse_config(ctx.config, WatchCliConfig)
         except InvalidConfigError as exc:
             return exc.result()
-        fail = _compile(config.fail_pattern, "fail_pattern")
-        expect = _compile(config.expect_pattern, "expect_pattern")
+        fail = linewatch.compile_pattern(config.fail_pattern, "fail_pattern")
+        expect = linewatch.compile_pattern(config.expect_pattern, "expect_pattern")
+        stop = linewatch.compile_pattern(config.stop_pattern, "stop_pattern")
         commands = [command.strip() for command in config.commands]
 
         # A platform that does not raise the step's timeout to the duration
@@ -314,12 +305,19 @@ class WatchCliHandler(BaseHandler):
                 return outcome
 
             await ctx.emit_output(f"watching for {duration} s\n", device=device, command=label)
+            watch_started_at = linewatch.utc_now()
+            # Checked as the output arrives: a Stop Pattern line (or a Fail
+            # Pattern line with stop_on_fail) ends the watch at once.
+            live = linewatch.LiveLines(
+                fail=fail, expect=expect, stop=stop, stop_on_fail=config.stop_on_fail
+            )
             try:
                 result = await asyncio.wait_for(
                     cast(CliWatchTransport, transport).watch_output(
                         commands,
                         duration_seconds=float(duration),
                         keepalive_seconds=float(config.keepalive_seconds),
+                        on_output=live.feed,
                     ),
                     timeout=call_limit,
                 )
@@ -350,6 +348,13 @@ class WatchCliHandler(BaseHandler):
 
             outcome.output = output
             outcome.elapsed_seconds = round(result.elapsed_seconds)
+            live.close()
+            # A log message that arrived while a setup command ran lands in
+            # that command's output, which comes back only now: check it too.
+            during_setup = linewatch.LiveLines(fail=fail, expect=expect)
+            for item in setup:
+                during_setup.feed((item.output or "") + "\n", at=watch_started_at)
+            outcome.checks, problem = linewatch.combined([during_setup, live])
             failed_setup = next((item for item in setup if item.exit_code != 0), None)
             if result.error:
                 outcome.ended = "failed"
@@ -362,46 +367,36 @@ class WatchCliHandler(BaseHandler):
             elif result.cancelled:
                 outcome.ended = "cancelled"
                 outcome.error = "the run was cancelled"
+            elif live.stopped_on_fail:
+                outcome.ended = "fail_pattern"
+            elif result.stopped or live.stop_match is not None:
+                outcome.ended = "stop_pattern"
             elif result.disconnected:
                 outcome.ended = "disconnected"
                 outcome.error = f"the device closed the session after {outcome.elapsed_seconds} s"
             else:
                 outcome.ended = "duration"
-            # A log message that arrived while a setup command ran lands in
-            # that command's output, so the patterns read it there too.
-            setup_output = "\n".join(item.output for item in setup if item.output)
-            outcome.lines, outcome.fail_matches, outcome.expect_matched = _check_lines(
-                setup_output + "\n" + output, fail, expect
-            )
-            if outcome.error is None and outcome.fail_matches:
-                outcome.error = (
-                    f"{len(outcome.fail_matches)} line(s) matched fail_pattern"
-                    if len(outcome.fail_matches) < MAX_REPORTED_MATCHES
-                    else f"at least {MAX_REPORTED_MATCHES} lines matched fail_pattern"
-                )
-            if outcome.error is None and outcome.expect_matched is False:
-                outcome.error = "no line matched expect_pattern"
+            if outcome.error is None:
+                outcome.error = problem
 
-            kept = output[-MAX_EVIDENCE_CHARS:]
             transcript = "".join(command_transcript(i.command, i.output) for i in setup)
             outcome.evidence.append(
                 {
                     "kind": "cli_output",
                     "name": f"Watch ({name})" if len(target_devices) > 1 else "Watch",
                     "device_id": device_id,
-                    "content_text": transcript + kept,
+                    "content_text": transcript + live.timeline(),
                     "content_json": {
                         "device_id": device_id,
                         "device_name": name,
                         "commands": commands,
                         "duration_seconds": duration,
                         "elapsed_seconds": outcome.elapsed_seconds,
+                        "started_at": watch_started_at,
                         "ended": outcome.ended,
                         "success": outcome.error is None,
-                        "lines": outcome.lines,
-                        "fail_matches": outcome.fail_matches,
-                        "expect_matched": outcome.expect_matched,
-                        "truncated": len(kept) < len(output),
+                        **outcome.checks,
+                        "truncated": live.truncated,
                     },
                 }
             )
@@ -416,7 +411,10 @@ class WatchCliHandler(BaseHandler):
         combined = "\n".join(watch.output for watch in watches if watch.output)
         count = len(target_devices)
         if passed:
-            summary = f"Watched {count} device(s) for {duration} s"
+            stopped = sum(1 for watch in watches if watch.ended == "stop_pattern")
+            summary = f"Watched {count} device(s) for up to {duration} s" + (
+                f"; {stopped} stopped at a Stop Pattern line" if stopped else ""
+            )
         else:
             summary = f"Watch failed on {len(errors)} of {count} device(s): {'; '.join(errors)}"
         return HandlerResult(

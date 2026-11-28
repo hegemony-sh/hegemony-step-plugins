@@ -531,6 +531,7 @@ class WatchResult:
     output: str = ""
     disconnected: bool = False
     cancelled: bool = False
+    stopped: bool = False
     error: str | None = None
     elapsed_seconds: float = 0.0
 
@@ -1708,6 +1709,7 @@ class SSHTransport:
         duration_seconds: float,
         keepalive_seconds: float,
         stop: threading.Event,
+        on_output: Callable[[str], bool] | None = None,
     ) -> WatchResult:
         """Run the setup commands, then read the channel until the watch is over."""
         held = self._held
@@ -1740,6 +1742,9 @@ class SSHTransport:
                     if chunk:
                         parts.append(str(chunk))
                         self._stream_from_thread(chunk)
+                        if on_output is not None and on_output(str(chunk)):
+                            outcome.stopped = True
+                            break
                     elif not _session_open(connection):
                         outcome.disconnected = True
                         break
@@ -1778,11 +1783,12 @@ class SSHTransport:
         *,
         duration_seconds: float,
         keepalive_seconds: float = 0,
+        on_output: Callable[[str], bool] | None = None,
     ) -> WatchResult:
         """Run ``commands`` at the exec prompt, then read what the device prints.
 
-        See ``hegemony_step_sdk.CliWatchTransport.watch_output``. The reads
-        run in a thread of their own, outside the shared executor; cancelling
+        See ``hegemony_step_sdk.CliWatchTransport.watch_output``; ``on_output``
+        is called from the reading thread. The reads run in a thread of their own, outside the shared executor; cancelling
         the call tells that thread to stop at its next read.
         """
         stop = threading.Event()
@@ -1795,7 +1801,14 @@ class SSHTransport:
         try:
             return await loop.run_in_executor(
                 pool,
-                partial(self._watch_sync, commands, duration_seconds, keepalive_seconds, stop),
+                partial(
+                    self._watch_sync,
+                    commands,
+                    duration_seconds,
+                    keepalive_seconds,
+                    stop,
+                    on_output,
+                ),
             )
         except asyncio.CancelledError:
             stop.set()

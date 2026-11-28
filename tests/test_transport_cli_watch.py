@@ -177,6 +177,26 @@ async def test_cancelling_the_watch_stops_it(servers, transport_id):
     assert all(conn.is_closed() for conn in servers.seen.connections)
 
 
+async def test_on_output_sees_each_piece_and_can_stop_the_watch(servers, transport_id):
+    transport = await _transport(servers, transport_id)
+    seen: list[str] = []
+
+    def on_output(text: str) -> bool:
+        seen.append(text)
+        return "changed state to down" in "".join(seen)
+
+    result = await transport.watch_output(
+        ["terminal monitor"], duration_seconds=10.0, on_output=on_output
+    )
+
+    assert result.stopped is True
+    assert result.error is None
+    assert MONITOR_MESSAGES[0] in result.output
+    assert MONITOR_MESSAGES[2] not in result.output
+    assert result.output == "".join(seen)
+    assert result.elapsed_seconds < 5
+
+
 async def test_a_message_logged_right_after_setup_is_kept(servers, transport_id):
     transport = await _transport(servers, transport_id)
 

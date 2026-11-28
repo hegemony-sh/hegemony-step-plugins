@@ -28,7 +28,7 @@ import contextlib
 import logging
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -255,6 +255,7 @@ class WatchResult:
     output: str = ""
     disconnected: bool = False
     cancelled: bool = False
+    stopped: bool = False
     error: str | None = None
     elapsed_seconds: float = 0.0
 
@@ -1357,6 +1358,7 @@ class ScrapliTransport:
         *,
         duration_seconds: float,
         keepalive_seconds: float = 0,
+        on_output: Callable[[str], bool] | None = None,
     ) -> WatchResult:
         """Run ``commands`` at the exec prompt, then read what the device prints.
 
@@ -1404,6 +1406,9 @@ class ScrapliTransport:
                     if chunk:
                         parts.append(chunk)
                         await self._stream_push(chunk)
+                        if on_output is not None and on_output(chunk):
+                            outcome.stopped = True
+                            break
             finally:
                 # A read or keepalive that fails part way keeps what came before it.
                 outcome.elapsed_seconds = time.monotonic() - started

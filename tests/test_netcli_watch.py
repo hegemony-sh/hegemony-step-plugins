@@ -8,8 +8,9 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 import asyncssh
@@ -44,6 +45,7 @@ class Watched:
     output: str = ""
     disconnected: bool = False
     cancelled: bool = False
+    stopped: bool = False
     error: str | None = None
     elapsed_seconds: float = 0.0
 
@@ -60,12 +62,22 @@ class FakeTransport:
     def configure_ssh_security(self, *, allow_legacy: bool = False) -> None:
         self.legacy = allow_legacy
 
-    async def watch_output(self, commands, *, duration_seconds, keepalive_seconds=0):
+    async def watch_output(
+        self, commands, *, duration_seconds, keepalive_seconds=0, on_output=None
+    ):
         self.calls.append((list(commands), duration_seconds, keepalive_seconds))
         await asyncio.sleep(0)
         if isinstance(self.watched, Exception):
             raise self.watched
-        return self.watched
+        # Hand the output over line by line, as a transport does as it reads.
+        read: list[str] = []
+        stopped = False
+        for chunk in self.watched.output.splitlines(keepends=True):
+            read.append(chunk)
+            if on_output is not None and on_output(chunk):
+                stopped = True
+                break
+        return replace(self.watched, output="".join(read), stopped=stopped)
 
 
 class NoWatchTransport:
@@ -146,6 +158,8 @@ async def test_a_watch_that_runs_to_the_end_passes():
         "lines": 2,
         "fail_matches": [],
         "expect_matched": None,
+        "expect_match": None,
+        "stop_match": None,
         "error": None,
     }
     assert result.output["passed"] is True
@@ -174,7 +188,9 @@ async def test_a_line_that_matches_fail_pattern_fails_the_device():
 
     assert result.success is False
     device = result.output["devices"]["r1"]
-    assert device["fail_matches"] == ["%LINK-3-UPDOWN: Interface Gi1, changed state to down"]
+    [match] = device["fail_matches"]
+    assert match["line"] == "%LINK-3-UPDOWN: Interface Gi1, changed state to down"
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", match["at"])
     assert device["error"] == "1 line(s) matched fail_pattern"
 
 
@@ -187,9 +203,66 @@ async def test_patterns_also_read_what_the_setup_commands_printed():
     result, _, _ = await _run({"r1": FakeTransport(watched)}, fail_pattern="FULL to DOWN")
 
     assert result.success is False
-    assert result.output["devices"]["r1"]["fail_matches"] == [
-        "%OSPF-5-ADJCHG: Nbr 10.0.0.2 from FULL to DOWN"
-    ]
+    [match] = result.output["devices"]["r1"]["fail_matches"]
+    assert match["line"] == "%OSPF-5-ADJCHG: Nbr 10.0.0.2 from FULL to DOWN"
+
+
+async def test_stop_pattern_ends_the_watch_early_and_passes():
+    transport = FakeTransport(_watched(LOG + "%SYS-5-CONFIG_I: Configured\n"))
+
+    result, _, _ = await _run({"r1": transport}, stop_pattern="changed state to up")
+
+    assert result.success is True
+    device = result.output["devices"]["r1"]
+    assert device["ended"] == "stop_pattern"
+    assert device["stop_match"]["line"] == "%LINK-3-UPDOWN: Interface Gi1, changed state to up"
+    # Nothing after the stop line was read.
+    assert "CONFIG_I" not in result.output["stdout"]
+
+
+async def test_stop_pattern_still_applies_the_other_patterns():
+    result, _, _ = await _run(
+        {"r1": FakeTransport(_watched())},
+        stop_pattern="state to up",
+        fail_pattern="state to down",
+    )
+
+    assert result.success is False
+    assert result.output["devices"]["r1"]["ended"] == "stop_pattern"
+    assert result.output["devices"]["r1"]["error"] == "1 line(s) matched fail_pattern"
+
+
+async def test_stop_on_fail_ends_the_watch_at_the_first_fail_line():
+    result, _, _ = await _run(
+        {"r1": FakeTransport(_watched())}, fail_pattern="state to down", stop_on_fail=True
+    )
+
+    assert result.success is False
+    device = result.output["devices"]["r1"]
+    assert device["ended"] == "fail_pattern"
+    assert device["error"] == "1 line(s) matched fail_pattern (stopped at the first)"
+    assert "state to up" not in result.output["stdout"]
+
+
+async def test_every_fail_line_is_counted_and_twenty_are_reported():
+    text = "".join(f"%LINK-3-UPDOWN: flap {n}\n" for n in range(30))
+
+    result, _, _ = await _run({"r1": FakeTransport(_watched(text))}, fail_pattern="flap")
+
+    device = result.output["devices"]["r1"]
+    assert len(device["fail_matches"]) == 20
+    assert device["error"] == "30 line(s) matched fail_pattern"
+
+
+async def test_the_evidence_stamps_each_line_with_its_time():
+    result, _, _ = await _run({"r1": FakeTransport(_watched())})
+
+    [evidence] = result.evidence
+    lines = [line for line in evidence["content_text"].splitlines() if "%LINK" in line]
+    assert len(lines) == 2
+    for line in lines:
+        assert re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z  %LINK-3-UPDOWN", line)
+    assert evidence["content_json"]["started_at"].endswith("Z")
 
 
 async def test_expect_pattern_must_match_a_line():
@@ -309,6 +382,7 @@ async def test_settings_reach_the_transport():
     [
         ({"fail_pattern": "("}, "fail_pattern is not a valid regular expression"),
         ({"expect_pattern": "[a-"}, "expect_pattern is not a valid regular expression"),
+        ({"stop_pattern": "(?P<"}, "stop_pattern is not a valid regular expression"),
         ({"commands": [f"terminal x{n}" for n in range(11)]}, "at most 10 setup commands"),
         ({"duration_seconds": 0}, "duration_seconds"),
         ({"keepalive_seconds": -1}, "keepalive_seconds"),

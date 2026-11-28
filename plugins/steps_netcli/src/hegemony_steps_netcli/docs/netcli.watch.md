@@ -49,9 +49,18 @@ ignore case.
   `%LINK-3-UPDOWN` or `%OSPF-5-ADJCHG.*Down`.
 - **Expect Pattern**: a device fails unless at least one line matches, such
   as `%BGP-5-ADJCHANGE.*Up`.
+- **Stop Pattern**: the device's watch ends as soon as a line matches, such
+  as `%BGP-5-ADJCHANGE.*Up` when the change is over once a neighbor is back.
+  Ending this way is not a failure; Fail Pattern and Expect Pattern still
+  apply to the lines read until then.
 
-The step checks the patterns after the watch; a matching line does not stop
-the watch early.
+The step checks each line of the watch as it arrives, so Stop Pattern ends
+the watch at once. With **Stop at the first Fail Pattern match** on, a Fail
+Pattern line ends the device's watch at once too; by default the device is
+watched until Duration is up, so its evidence holds everything it printed.
+The setup commands' output comes back only when the watch ends, so it is
+checked then, against Fail Pattern and Expect Pattern; it cannot stop the
+watch.
 
 The step needs a device transport that can follow output: the netmiko
 (default) and scrapli transports can. A device on another transport, such as
@@ -61,24 +70,33 @@ commands' transcript.
 
 ## Output
 
-The summary names the device count and the duration. Each device adds one
+The summary names the device count, the duration and how many devices a Stop
+Pattern line ended. Each device adds one
 `cli_output` evidence record named "Watch" (with the device's name when
 several devices are watched). It holds the setup commands' transcript and
-then what the device printed, the last million characters of it when it
-printed more; its data records the commands, the time watched, how the
-watch ended, the line count, the lines that matched Fail Pattern and
-whether Expect Pattern matched.
+then each line the device printed during the watch, after the time it
+arrived (UTC, ISO 8601 with milliseconds, such as
+`2026-11-28T10:00:01.123Z  %LINK-3-UPDOWN: ...`), so the records of several
+devices line up in time. It keeps the last million characters of these
+lines when there are more. Its data records the commands, the time the watch
+started (`started_at`), the time watched, how the watch ended and the
+pattern results named below.
 
 - `steps.NODE_ID.output.passed`: true when every device was watched to the
-  end and passed both patterns.
+  end (or to a Stop Pattern line) and passed the patterns.
 - `steps.NODE_ID.output.devices`: each device's result by name: `ended`
-  (`duration` when Duration was up, `disconnected` when the device closed
-  the session first, `cancelled` when the run was cancelled, `failed` when
-  the login or a setup command failed), `elapsed_seconds` (the time
-  watched), `lines` (lines checked that are not blank), `fail_matches` (the
-  first 20 lines that matched Fail Pattern, each cut at 500 characters),
-  `expect_matched` (true or false, or null without Expect Pattern) and
-  `error`.
+  (`duration` when Duration was up, `stop_pattern` when a line matched Stop
+  Pattern, `fail_pattern` when a Fail Pattern line ended it,
+  `disconnected` when the device closed the session first, `cancelled`
+  when the run was cancelled, `failed` when the login or a setup command
+  failed), `elapsed_seconds` (the time watched), `lines` (lines checked
+  that are not blank), `fail_matches` (the first 20 lines that matched Fail
+  Pattern), `expect_matched` (true or false, or null without Expect
+  Pattern), `expect_match` (the first line that matched Expect Pattern),
+  `stop_match` (the line that matched Stop Pattern) and `error`. Each
+  matched line is given as `at` (the UTC time it arrived) and `line` (cut
+  at 500 characters); lines from the setup commands carry the time the
+  watch started. The error counts every line that matched Fail Pattern.
 - `steps.NODE_ID.output.stdout`: the last 4096 characters of the combined
   output of every device.
 
