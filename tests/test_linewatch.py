@@ -1,0 +1,129 @@
+# SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+# SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+"""The live line check the ``watch`` steps share (``linewatch``, one copy per wheel)."""
+
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import inspect
+import re
+
+import pytest
+
+#: The wheels that carry a copy; both copies must stay identical.
+COPIES = ("hegemony_steps_netcli.linewatch", "hegemony_steps_shell.linewatch")
+PRESENT = [name for name in COPIES if importlib.util.find_spec(name) is not None]
+
+
+@pytest.fixture(params=PRESENT)
+def linewatch(request):
+    return importlib.import_module(request.param)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.tick = 0
+
+    def __call__(self) -> str:
+        self.tick += 1
+        return f"T{self.tick}"
+
+
+@pytest.mark.skipif(len(PRESENT) < 2, reason="only one wheel carries the module on this branch")
+def test_the_copies_are_identical():
+    sources = {inspect.getsource(importlib.import_module(name)) for name in PRESENT}
+    assert len(sources) == 1
+
+
+def test_lines_are_cut_and_stamped_when_they_start(linewatch):
+    lines = linewatch.LiveLines(now=Clock())
+
+    lines.feed("first li")
+    lines.feed("ne\nsecond\n\nthi")
+    lines.feed("rd\r\n")
+
+    # "first line" started in the first piece (T1), "second" in the second (T2).
+    assert lines.timeline() == "T1  first line\nT2  second\nT2  third\n"
+    assert lines.lines == 3
+
+
+def test_a_last_line_without_a_break_is_checked_on_close(linewatch):
+    lines = linewatch.LiveLines(fail=re.compile("boom"), now=Clock())
+
+    lines.feed("all fine\nboom")
+    assert lines.fail_count == 0
+    lines.close()
+
+    assert lines.fail_count == 1
+    assert lines.fail_matches == [{"at": "T1", "line": "boom"}]
+
+
+def test_stop_pattern_stops_and_nothing_after_it_counts(linewatch):
+    lines = linewatch.LiveLines(stop=re.compile("ready"), fail=re.compile("err"), now=Clock())
+
+    assert lines.feed("booting\n") is False
+    assert lines.feed("system ready\nerr after\n") is True
+
+    assert lines.stop_match == {"at": "T2", "line": "system ready"}
+    assert lines.fail_count == 0
+    assert lines.feed("more\n") is True
+
+
+def test_stop_on_fail(linewatch):
+    lines = linewatch.LiveLines(fail=re.compile("down"), stop_on_fail=True, now=Clock())
+
+    assert lines.feed("link down\nlink up\n") is True
+
+    assert lines.stopped_on_fail is True
+    assert lines.timeline() == "T1  link down\n"
+
+
+def test_stderr_lines_are_marked_and_kept_apart_until_their_break(linewatch):
+    lines = linewatch.LiveLines(now=Clock())
+
+    lines.feed("out ", "stdout")
+    lines.feed("warning\n", "stderr")
+    lines.feed("line\n", "stdout")
+
+    assert lines.timeline() == "T2  [stderr] warning\nT1  out line\n"
+
+
+def test_the_timeline_keeps_the_newest_lines(linewatch, monkeypatch):
+    monkeypatch.setattr(linewatch, "MAX_TIMELINE_CHARS", 30)
+    lines = linewatch.LiveLines(now=lambda: "T")
+
+    for number in range(10):
+        lines.feed(f"line {number}\n")
+
+    assert lines.truncated is True
+    assert lines.timeline().endswith("T  line 9\n")
+    assert len(lines.timeline()) <= 30
+    assert lines.lines == 10
+
+
+def test_combined_reports_in_order(linewatch):
+    first = linewatch.LiveLines(fail=re.compile("x"), expect=re.compile("ok"), now=lambda: "A")
+    second = linewatch.LiveLines(fail=re.compile("x"), expect=re.compile("ok"), now=lambda: "B")
+    first.feed("x1\n")
+    second.feed("x2\nok\n")
+
+    report, problem = linewatch.combined([first, second])
+
+    assert [match["line"] for match in report["fail_matches"]] == ["x1", "x2"]
+    assert report["expect_match"] == {"at": "B", "line": "ok"}
+    assert report["lines"] == 3
+    assert problem == "2 line(s) matched fail_pattern"
+
+
+def test_compile_pattern_names_the_setting(linewatch):
+    assert linewatch.compile_pattern("", "stop_pattern") is None
+    with pytest.raises(ValueError, match="stop_pattern is not a valid regular expression"):
+        linewatch.compile_pattern("(", "stop_pattern")
+
+
+def test_utc_now_has_milliseconds_and_z(linewatch):
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", linewatch.utc_now())

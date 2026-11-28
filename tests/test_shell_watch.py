@@ -55,12 +55,40 @@ class FakeShell:
         self.closed = True
 
 
+class StreamingShell(FakeShell):
+    """A shell connection that hands over the output line by line, as the platform's does."""
+
+    supports_exec_stream = True
+
+    async def run(self, command, *, timeout=None):  # pragma: no cover - must not be used
+        raise AssertionError("a streaming shell is read with run_streaming")
+
+    async def run_streaming(self, command, *, timeout=None, on_output=None):
+        self.owner.runs.append((command, timeout))
+        await asyncio.sleep(0)
+        if isinstance(self.item, Exception):
+            raise self.item
+        exit_code, stdout, stderr = self.item
+        read = []
+        for chunk in stdout.splitlines(keepends=True):
+            read.append(chunk)
+            if on_output is not None and on_output("stdout", chunk):
+                # The step stopped the command: it reports no exit status.
+                return ShellResult(command, -1, "".join(read), "")
+        if stderr and on_output is not None:
+            on_output("stderr", stderr)
+        return ShellResult(command, exit_code, stdout, stderr)
+
+
 class Services:
     """``results`` maps a host's mgmt_host to its run result, or a login exception."""
 
-    def __init__(self, results: dict[str, Any], *, streams: bool = False) -> None:
+    def __init__(
+        self, results: dict[str, Any], *, streams: bool = False, live: bool = False
+    ) -> None:
         self.results = results
         self.streams = streams
+        self.live = live
         self.opened: list[dict[str, Any]] = []
         self.shells: list[FakeShell] = []
         self.runs: list[tuple[str, float | None]] = []
@@ -70,7 +98,7 @@ class Services:
         item = self.results[device["mgmt_host"]]
         if isinstance(item, tuple) and item and item[0] == "LOGIN":
             raise item[1]
-        shell = FakeShell(item, self, self.streams)
+        shell = (StreamingShell if self.live else FakeShell)(item, self, self.streams)
         self.shells.append(shell)
         return shell
 
@@ -109,9 +137,11 @@ def _log(events: list) -> str:
 LOG = "Nov 28 10:00:01 web1 nginx: started\nNov 28 10:00:05 web1 kernel: link up\n"
 
 
-async def _run(results, events=None, devices=None, timeout=None, streams=False, **config):
+async def _run(
+    results, events=None, devices=None, timeout=None, streams=False, live=False, **config
+):
     events = [] if events is None else events
-    services = Services(results, streams=streams)
+    services = Services(results, streams=streams, live=live)
     ctx = _ctx(_config(**config), services, events, devices=devices, timeout=timeout)
     return await ShellWatchHandler().execute(ctx), services, events
 
@@ -135,6 +165,8 @@ async def test_a_watch_that_runs_until_duration_passes():
         "lines": 2,
         "fail_matches": [],
         "expect_matched": None,
+        "expect_match": None,
+        "stop_match": None,
         "error": None,
     }
     assert result.output["passed"] is True
@@ -142,7 +174,10 @@ async def test_a_watch_that_runs_until_duration_passes():
     assert result.metrics["duration_seconds"] == 60
     [evidence] = result.evidence
     assert evidence["name"] == "tail -F /var/log/syslog"
-    assert evidence["content_text"] == LOG
+    assert [line.split("  ", 1)[1] for line in evidence["content_text"].splitlines()] == (
+        LOG.splitlines()
+    )
+    assert evidence["content_json"]["streamed"] is False
     assert evidence["content_json"]["ended"] == "duration"
     log = _log(events)
     assert "watching for 60 s: tail -F /var/log/syslog\n" in log
@@ -190,7 +225,7 @@ async def test_a_line_that_matches_fail_pattern_fails_the_host():
 
     assert result.success is False
     device = result.output["devices"]["web1"]
-    assert device["fail_matches"] == [
+    assert [match["line"] for match in device["fail_matches"]] == [
         "Nov 28 10:00:09 web1 kernel: Out of memory: Killed process 42"
     ]
     assert device["error"] == "1 line(s) matched fail_pattern"
@@ -203,7 +238,9 @@ async def test_fail_pattern_also_reads_stderr():
     )
 
     assert result.success is False
-    assert result.output["devices"]["web1"]["fail_matches"] == ["ERROR: disk full"]
+    assert [m["line"] for m in result.output["devices"]["web1"]["fail_matches"]] == [
+        "ERROR: disk full"
+    ]
 
 
 async def test_fail_matches_are_capped():
@@ -212,7 +249,55 @@ async def test_fail_matches_are_capped():
 
     device = result.output["devices"]["web1"]
     assert len(device["fail_matches"]) == 20
-    assert device["error"] == "at least 20 lines matched fail_pattern"
+    assert device["error"] == "50 line(s) matched fail_pattern"
+
+
+async def test_a_streaming_shell_is_read_as_the_output_comes():
+    result, services, _ = await _run({"192.0.2.10": (124, LOG, "")}, live=True)
+
+    assert result.success is True
+    assert result.output["devices"]["web1"]["ended"] == "duration"
+    assert result.evidence[0]["content_json"]["streamed"] is True
+    assert services.runs[0][1] == 60 + KILL_AFTER_SECONDS + RUN_GRACE_SECONDS
+
+
+async def test_stop_pattern_ends_a_streamed_watch_early_and_passes():
+    text = LOG + "Nov 28 10:00:07 web1 nginx: reloaded\n"
+
+    result, _, _ = await _run({"192.0.2.10": (124, text, "")}, live=True, stop_pattern="link up")
+
+    assert result.success is True
+    device = result.output["devices"]["web1"]
+    assert device["ended"] == "stop_pattern"
+    assert device["exit_code"] == -1
+    assert device["stop_match"]["line"] == "Nov 28 10:00:05 web1 kernel: link up"
+    assert "reloaded" not in result.output["stdout"]
+    assert "stopped at a Stop Pattern line" in result.summary
+
+
+async def test_stop_on_fail_ends_a_streamed_watch_at_the_failing_line():
+    result, _, _ = await _run(
+        {"192.0.2.10": (124, LOG, "")}, live=True, fail_pattern="nginx", stop_on_fail=True
+    )
+
+    assert result.success is False
+    device = result.output["devices"]["web1"]
+    assert device["ended"] == "fail_pattern"
+    assert device["error"] == "1 line(s) matched fail_pattern (stopped at the first)"
+
+
+async def test_without_streaming_nothing_stops_early():
+    result, _, _ = await _run(
+        {"192.0.2.10": (124, LOG, "")},
+        stop_pattern="link up",
+        fail_pattern="nginx",
+        stop_on_fail=True,
+    )
+
+    device = result.output["devices"]["web1"]
+    assert device["ended"] == "duration"
+    assert device["stop_match"] is None
+    assert device["error"] == "1 line(s) matched fail_pattern"
 
 
 async def test_expect_pattern_must_match_a_line():
@@ -331,6 +416,7 @@ async def test_bash_interpreter():
         ({"command": "   "}, "command"),
         ({"fail_pattern": "("}, "fail_pattern is not a valid regular expression"),
         ({"expect_pattern": "[a-"}, "expect_pattern is not a valid regular expression"),
+        ({"stop_pattern": "(?P<"}, "stop_pattern is not a valid regular expression"),
         ({"duration_seconds": 0}, "duration_seconds"),
         ({"shell": "pwsh"}, "shell"),
     ],

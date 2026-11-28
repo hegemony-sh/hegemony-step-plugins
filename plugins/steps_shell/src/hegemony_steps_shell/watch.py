@@ -16,7 +16,6 @@ would lose the captured output.
 from __future__ import annotations
 
 import logging
-import re
 import shlex
 import time
 from dataclasses import dataclass, field
@@ -40,6 +39,7 @@ from hegemony_step_sdk import (
 )
 from hegemony_step_sdk.ssh import SshSecurityConfig
 
+from . import linewatch
 from .execute import _open_shell, command_template_errors
 
 logger = logging.getLogger(__name__)
@@ -58,21 +58,8 @@ MAX_CONNECT_TIMEOUT_SECONDS = 120
 #: GNU coreutils returns 124, BusyBox the signal status (TERM 143, KILL 137).
 _DURATION_EXIT_CODES = frozenset({124, 137, 143})
 
-#: Lines that matched Fail Pattern, kept per host in the output and evidence.
-MAX_REPORTED_MATCHES = 20
 #: Each reported line is cut to this many characters.
-MAX_REPORTED_LINE_CHARS = 500
-#: A watch may print a lot: its evidence keeps the last this many characters.
-MAX_EVIDENCE_CHARS = 1_000_000
-
-
-def _compile(pattern: str, name: str) -> re.Pattern[str] | None:
-    if not pattern:
-        return None
-    try:
-        return re.compile(pattern)
-    except (re.error, OverflowError) as exc:
-        raise ValueError(f"{name} is not a valid regular expression: {exc}") from exc
+MAX_REPORTED_LINE_CHARS = linewatch.MAX_REPORTED_LINE_CHARS
 
 
 class ShellWatchConfig(SshSecurityConfig):
@@ -130,6 +117,24 @@ class ShellWatchConfig(SshSecurityConfig):
         ),
         json_schema_extra={"x_placeholder": "Started nginx", "x_col_span": 2},
     )
+    stop_pattern: str = Field(
+        default="",
+        title="Stop Pattern (regex)",
+        description=(
+            "Optional regular expression (Python syntax). The watch ends early, as "
+            "soon as a line matches, such as 'Started nginx' when the change is "
+            "done once the service is up. The other patterns still apply."
+        ),
+        json_schema_extra={"x_placeholder": "Started nginx", "x_col_span": 2},
+    )
+    stop_on_fail: bool = Field(
+        default=False,
+        title="Stop at the first Fail Pattern match",
+        description=(
+            "End the host's watch at once when a line matches Fail Pattern, "
+            "instead of watching until Duration is up. Defaults to off."
+        ),
+    )
     connect_timeout_seconds: int = Field(
         default=10,
         ge=1,
@@ -147,8 +152,9 @@ class ShellWatchConfig(SshSecurityConfig):
 
     @model_validator(mode="after")
     def _patterns_compile(self) -> Self:
-        _compile(self.fail_pattern, "fail_pattern")
-        _compile(self.expect_pattern, "expect_pattern")
+        linewatch.compile_pattern(self.fail_pattern, "fail_pattern")
+        linewatch.compile_pattern(self.expect_pattern, "expect_pattern")
+        linewatch.compile_pattern(self.stop_pattern, "stop_pattern")
         return self
 
 
@@ -163,7 +169,7 @@ _OUTPUT_FIELDS = (
     OutputField(
         "devices",
         "Each host's result by name: ended, exit_code, lines, fail_matches, "
-        "expect_matched and error",
+        "expect_matched, expect_match, stop_match and error",
         "object",
     ),
     OutputField("stdout", "The end of the combined output of every host", "string"),
@@ -177,9 +183,15 @@ class _HostWatch:
     name: str
     ended: str | None = None
     exit_code: int | None = None
-    lines: int = 0
-    fail_matches: list[str] = field(default_factory=list)
-    expect_matched: bool | None = None
+    checks: dict[str, Any] = field(
+        default_factory=lambda: {
+            "lines": 0,
+            "fail_matches": [],
+            "expect_matched": None,
+            "expect_match": None,
+            "stop_match": None,
+        }
+    )
     error: str | None = None
     stdout: str = ""
     evidence: list[dict[str, Any]] = field(default_factory=list)
@@ -188,28 +200,9 @@ class _HostWatch:
         return {
             "ended": self.ended,
             "exit_code": self.exit_code,
-            "lines": self.lines,
-            "fail_matches": self.fail_matches,
-            "expect_matched": self.expect_matched,
+            **self.checks,
             "error": self.error,
         }
-
-
-def _check_lines(
-    text: str,
-    fail: re.Pattern[str] | None,
-    expect: re.Pattern[str] | None,
-) -> tuple[int, list[str], bool | None]:
-    """Count lines, collect those that match ``fail``, and whether any matches ``expect``."""
-    lines = text.splitlines()
-    fail_matches: list[str] = []
-    expect_matched = None if expect is None else False
-    for line in lines:
-        if fail is not None and len(fail_matches) < MAX_REPORTED_MATCHES and fail.search(line):
-            fail_matches.append(line[:MAX_REPORTED_LINE_CHARS])
-        if expect is not None and not expect_matched and expect.search(line):
-            expect_matched = True
-    return len(lines), fail_matches, expect_matched
 
 
 class ShellWatchHandler(BaseHandler):
@@ -260,8 +253,9 @@ class ShellWatchHandler(BaseHandler):
             config = self.parse_config(ctx.config, ShellWatchConfig)
         except InvalidConfigError as exc:
             return exc.result()
-        fail = _compile(config.fail_pattern, "fail_pattern")
-        expect = _compile(config.expect_pattern, "expect_pattern")
+        fail = linewatch.compile_pattern(config.fail_pattern, "fail_pattern")
+        expect = linewatch.compile_pattern(config.expect_pattern, "expect_pattern")
+        stop = linewatch.compile_pattern(config.stop_pattern, "stop_pattern")
 
         # A platform that does not raise the step's timeout to the duration
         # gets a shorter watch, so the step still reports before it is cut off.
@@ -305,10 +299,24 @@ class ShellWatchHandler(BaseHandler):
                     device=device,
                     command=config.command,
                 )
+                started_at = linewatch.utc_now()
+                live = linewatch.LiveLines(
+                    fail=fail, expect=expect, stop=stop, stop_on_fail=config.stop_on_fail
+                )
+                # A platform whose shell connection streams hands over each
+                # piece as it comes, so a Stop Pattern line ends the watch at
+                # once; an older one returns all output at the end.
+                streaming = getattr(transport, "supports_exec_stream", False) is True
+                limit = duration + KILL_AFTER_SECONDS + RUN_GRACE_SECONDS
                 try:
-                    result = await transport.run(
-                        remote_command, timeout=duration + KILL_AFTER_SECONDS + RUN_GRACE_SECONDS
-                    )
+                    if streaming:
+                        result = await transport.run_streaming(
+                            remote_command,
+                            timeout=limit,
+                            on_output=lambda stream, text: live.feed(text, stream),
+                        )
+                    else:
+                        result = await transport.run(remote_command, timeout=limit)
                 except TimeoutError:
                     outcome.error = "the command did not stop when Duration was up"
                     return outcome
@@ -333,12 +341,22 @@ class ShellWatchHandler(BaseHandler):
 
                 stdout = result.stdout or ""
                 stderr = result.stderr or ""
+                if not streaming:
+                    # All output came at the end: nothing could stop early,
+                    # so only Fail Pattern and Expect Pattern apply.
+                    live = linewatch.LiveLines(fail=fail, expect=expect)
+                    live.feed(stdout)
+                    live.feed(stderr, "stderr")
+                live.close()
                 outcome.exit_code = result.exit_code
                 outcome.stdout = stdout
-                outcome.lines, outcome.fail_matches, outcome.expect_matched = _check_lines(
-                    stdout + ("\n" if stdout and stderr else "") + stderr, fail, expect
-                )
-                if result.exit_code in _DURATION_EXIT_CODES:
+                outcome.checks, problem = linewatch.combined([live])
+                if live.stopped_on_fail:
+                    outcome.ended = "fail_pattern"
+                elif live.stop_match is not None:
+                    # The step ended the command; its exit code says nothing.
+                    outcome.ended = "stop_pattern"
+                elif result.exit_code in _DURATION_EXIT_CODES:
                     outcome.ended = "duration"
                 elif result.exit_code == 0:
                     outcome.ended = "exited"
@@ -349,34 +367,27 @@ class ShellWatchHandler(BaseHandler):
                     outcome.error = f"exit {result.exit_code}" + (
                         f" ({first_line})" if first_line else ""
                     )
-                if outcome.error is None and outcome.fail_matches:
-                    outcome.error = (
-                        f"{len(outcome.fail_matches)} line(s) matched fail_pattern"
-                        if len(outcome.fail_matches) < MAX_REPORTED_MATCHES
-                        else f"at least {MAX_REPORTED_MATCHES} lines matched fail_pattern"
-                    )
-                if outcome.error is None and outcome.expect_matched is False:
-                    outcome.error = "no line matched expect_pattern"
+                if outcome.error is None:
+                    outcome.error = problem
 
-                kept = stdout[-MAX_EVIDENCE_CHARS:]
                 outcome.evidence.append(
                     {
                         "kind": "cli_output",
                         "name": f"{label} ({name})" if len(target_devices) > 1 else label,
                         "device_id": device_id,
-                        "content_text": kept,
+                        "content_text": live.timeline(),
                         "content_json": {
                             "device_id": device_id,
                             "device_name": name,
                             "command": config.command,
                             "duration_seconds": duration,
+                            "started_at": started_at,
+                            "streamed": streaming,
                             "exit_code": result.exit_code,
                             "ended": outcome.ended,
                             "success": outcome.error is None,
-                            "lines": outcome.lines,
-                            "fail_matches": outcome.fail_matches,
-                            "expect_matched": outcome.expect_matched,
-                            "truncated": len(kept) < len(stdout),
+                            **outcome.checks,
+                            "truncated": live.truncated,
                             "stderr": stderr[-MAX_CHAIN_OUTPUT_CHARS:],
                         },
                     }
@@ -397,7 +408,10 @@ class ShellWatchHandler(BaseHandler):
         combined = "\n".join(watch.stdout for watch in watches if watch.stdout)
         hosts = len(target_devices)
         if passed:
-            summary = f"Watched {label!r} on {hosts} host(s) for {duration} s"
+            stopped = sum(1 for watch in watches if watch.ended == "stop_pattern")
+            summary = f"Watched {label!r} on {hosts} host(s) for up to {duration} s" + (
+                f"; {stopped} stopped at a Stop Pattern line" if stopped else ""
+            )
         else:
             summary = f"Watch failed on {len(errors)} of {hosts} host(s): {'; '.join(errors)}"
         return HandlerResult(

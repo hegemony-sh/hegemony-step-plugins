@@ -36,7 +36,7 @@ selected hosts are watched together, so a step takes at most 32 hosts.
 Connect Timeout (sec) bounds each login (10 s by default). Allow legacy SSH
 works as in `shell.execute`.
 
-Two optional patterns check the output. Each is a regular expression (Python
+Optional patterns check the output. Each is a regular expression (Python
 syntax) searched for in each line of the command's standard output and
 standard error; start it with `(?i)` to ignore case.
 
@@ -44,29 +44,50 @@ standard error; start it with `(?i)` to ignore case.
   `(?i)error|out of memory`.
 - **Expect Pattern**: a host fails unless at least one line matches, such as
   `Started nginx`.
+- **Stop Pattern**: the host's watch ends as soon as a line matches, such as
+  `Started nginx` when the change is over once the service is up. Ending
+  this way is not a failure; Fail Pattern and Expect Pattern still apply to
+  the lines read until then.
 
-The step checks the patterns after Duration is up; a matching line does not
-stop the watch early.
+On a platform whose shell connection hands over output as it arrives
+(`supports_exec_stream`), the step checks each line at once: Stop Pattern
+ends the watch then, and so does a Fail Pattern line when **Stop at the
+first Fail Pattern match** is on. By default a host is watched until
+Duration is up, so its evidence holds everything it printed. The step then
+ends the command and stops reading; the command's exit code says nothing
+in that case. On an older platform the output comes back only when the
+command ends, so the step checks Fail Pattern and Expect Pattern then,
+and Stop Pattern and Stop at the first Fail Pattern match have no effect.
 
 ## Output
 
-The summary names the command, the host count and the duration. Each host
-adds one `cli_output` evidence record, named after the command (with the
-host's name when several hosts are watched). It holds the command's standard
-output, the last million characters of it when it printed more; its data
-records the exit code, how the watch ended, the line count, the lines that
-matched Fail Pattern, whether Expect Pattern matched and the end of the
-standard error.
+The summary names the command, the host count, the duration and how many
+hosts a Stop Pattern line ended. Each host adds one `cli_output` evidence
+record, named after the command (with the host's name when several hosts
+are watched). It holds each line the command printed, after the time it
+arrived (UTC, ISO 8601 with milliseconds, such as
+`2026-11-28T10:00:01.123Z  Nov 28 10:00:01 web1 nginx: started`), with
+standard error lines marked `[stderr]`, so the records of several hosts
+line up in time. Without streaming every line carries the time the output
+came back. It keeps the last million characters of these lines when there
+are more. Its data records the time the watch started (`started_at`),
+whether the output was streamed (`streamed`), the exit code, how the watch
+ended, the pattern results named below and the end of the standard error.
 
 - `steps.NODE_ID.output.passed`: true when every host watched to the end
-  (or the command ended by itself with exit code 0) and passed both
-  patterns.
+  (or to a Stop Pattern line, or the command ended by itself with exit
+  code 0) and passed the patterns.
 - `steps.NODE_ID.output.devices`: each host's result by name: `ended`
-  (`duration` when Duration was up, `exited` when the command ended by
-  itself with exit code 0, `failed` when it ended with another exit code),
-  `exit_code`, `lines` (lines printed), `fail_matches` (the first 20 lines
-  that matched Fail Pattern, each cut at 500 characters), `expect_matched`
-  (true or false, or null without Expect Pattern) and `error`.
+  (`duration` when Duration was up, `stop_pattern` when a line matched Stop
+  Pattern, `fail_pattern` when a Fail Pattern line ended it, `exited` when
+  the command ended by itself with exit code 0, `failed` when it ended with
+  another exit code), `exit_code`, `lines` (lines printed that are not
+  blank), `fail_matches` (the first 20 lines that matched Fail Pattern),
+  `expect_matched` (true or false, or null without Expect Pattern),
+  `expect_match` (the first line that matched Expect Pattern), `stop_match`
+  (the line that matched Stop Pattern) and `error`. Each matched line is
+  given as `at` (the UTC time it arrived) and `line` (cut at 500
+  characters). The error counts every line that matched Fail Pattern.
 - `steps.NODE_ID.output.stdout`: the last 4096 characters of the combined
   standard output of every host.
 
