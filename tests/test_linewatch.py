@@ -130,6 +130,21 @@ def test_output_without_line_breaks_is_checked_in_bounded_pieces(linewatch, monk
     assert lines._partial == {}
 
 
+def test_uneven_and_oversized_pieces_are_cut_at_the_limit(linewatch, monkeypatch):
+    monkeypatch.setattr(linewatch, "MAX_LINE_CHARS", 10)
+    seen: list[str] = []
+    lines = linewatch.LiveLines(fail=re.compile("."), now=lambda: "T")
+    monkeypatch.setattr(lines, "_line", lambda at, line, stream: seen.append(line))
+
+    lines.feed("a" * 25)  # no line break: two full pieces now, five characters wait
+    assert seen == ["a" * 10, "a" * 10]
+    lines.feed("b" * 3 + "\n" + "c" * 35 + "\n")  # a line longer than the limit
+
+    assert seen == ["a" * 10, "a" * 10, "a" * 5 + "b" * 3, "c" * 10, "c" * 10, "c" * 10, "c" * 5]
+    assert all(len(line) <= 10 for line in seen)
+    assert lines._partial == {}
+
+
 def test_a_fail_line_found_on_close_does_not_count_as_a_stop(linewatch):
     lines = linewatch.LiveLines(
         fail=re.compile("bad"), stop=re.compile("done"), stop_on_fail=True, now=lambda: "T"
