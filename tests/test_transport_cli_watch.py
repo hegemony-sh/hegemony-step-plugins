@@ -384,5 +384,46 @@ async def test_scrapli_reports_a_failed_read_on_an_open_session_as_an_error(serv
     assert result.disconnected is False
 
 
+@pytest.mark.parametrize("transport_id", ["netmiko", "scrapli"])
+async def test_a_setup_command_failed_by_a_cancel_reports_the_cancel(
+    servers, monkeypatch, transport_id
+):
+    transport = await _transport(servers, transport_id)
+    registry = _CancelAfterFirstCall()
+    transport._cancellation_registry = registry
+    transport.step_run_id = "sr"
+    failed = type("R", (), {"exit_code": -1, "disconnected": False, "output": ""})()
+
+    if transport_id == "netmiko":
+
+        def run_exec(connection, command):
+            registry.sent += 1
+            return failed
+
+        monkeypatch.setattr(transport, "_login", _BreakingConnection)
+        monkeypatch.setattr(transport, "_logout", lambda connection: None)
+        monkeypatch.setattr(transport, "_run_exec_command", run_exec)
+    else:
+
+        async def login():
+            return _ScrapliConnection()
+
+        async def logout(connection):
+            return None
+
+        async def send(connection, command):
+            registry.sent += 1
+            return failed
+
+        monkeypatch.setattr(transport, "_login", login)
+        monkeypatch.setattr(transport, "_logout", logout)
+        monkeypatch.setattr(transport, "_send_exec_command", send)
+
+    result = await transport.watch_output(["terminal monitor"], duration_seconds=5.0)
+
+    assert result.cancelled is True
+    assert len(result.setup) == 1
+
+
 def test_asyncssh_does_not_offer_the_watch():
     assert getattr(AsyncSSHTransport, "supports_cli_watch", False) is False

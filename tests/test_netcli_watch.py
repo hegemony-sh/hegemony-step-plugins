@@ -327,6 +327,17 @@ async def test_a_cancelled_watch_says_so():
     assert result.output["devices"]["r1"]["ended"] == "cancelled"
 
 
+async def test_a_cancel_that_failed_a_setup_command_is_reported_as_cancelled():
+    watched = Watched(setup=[Result("terminal monitor", "", -1, "SSH connection failed")])
+    watched.cancelled = True
+
+    result, _, _ = await _run({"r1": FakeTransport(watched)})
+
+    device = result.output["devices"]["r1"]
+    assert device["ended"] == "cancelled"
+    assert device["error"] == "the run was cancelled"
+
+
 async def test_a_transport_that_cannot_watch_fails_plainly():
     result, _, _ = await _run({"r1": NoWatchTransport()})
 

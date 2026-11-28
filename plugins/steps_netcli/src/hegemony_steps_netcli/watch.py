@@ -356,7 +356,11 @@ class WatchCliHandler(BaseHandler):
                 during_setup.feed((item.output or "") + "\n", at=watch_started_at)
             outcome.checks, problem = linewatch.combined([during_setup, live])
             failed_setup = next((item for item in setup if item.exit_code != 0), None)
-            if result.error:
+            if result.cancelled:
+                # Checked first: a cancel can also fail the command it cut short.
+                outcome.ended = "cancelled"
+                outcome.error = "the run was cancelled"
+            elif result.error:
                 outcome.ended = "failed"
                 outcome.error = result.error
             elif failed_setup is not None:
@@ -364,9 +368,6 @@ class WatchCliHandler(BaseHandler):
                 outcome.error = f"setup command {failed_setup.command!r} failed" + (
                     f": {failed_setup.error}" if failed_setup.error else ""
                 )
-            elif result.cancelled:
-                outcome.ended = "cancelled"
-                outcome.error = "the run was cancelled"
             elif result.stopped and live.stopped_on_fail:
                 outcome.ended = "fail_pattern"
             elif result.stopped:

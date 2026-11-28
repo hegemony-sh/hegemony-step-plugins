@@ -1381,6 +1381,8 @@ class ScrapliTransport:
                 outcome.setup.append(result)
                 if result.exit_code != 0:
                     outcome.disconnected = result.disconnected
+                    # Cancelling closes the session, which fails the command.
+                    outcome.cancelled = self._cancellation_registry.is_cancelled(self.step_run_id)
                     return outcome
             parts: list[str] = []
             started = time.monotonic()
