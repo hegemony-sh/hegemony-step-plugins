@@ -53,6 +53,11 @@ def compile_pattern(pattern: str, name: str) -> re.Pattern[str] | None:
         raise ValueError(f"{name} is not a valid regular expression: {exc}") from exc
 
 
+def _cut(text: str) -> list[str]:
+    """``text`` in pieces of at most ``MAX_LINE_CHARS`` characters (none for empty text)."""
+    return [text[start : start + MAX_LINE_CHARS] for start in range(0, len(text), MAX_LINE_CHARS)]
+
+
 def _match(at: str, line: str) -> dict[str, str]:
     return {"at": at, "line": line[:MAX_REPORTED_LINE_CHARS]}
 
@@ -117,17 +122,22 @@ class LiveLines:
             pieces = (partial + text.replace("\r", "")).split("\n")
             rest = pieces.pop()
             for index, line in enumerate(pieces):
-                self._line(started_at if index == 0 else stamp, line, stream)
-                if self.should_stop:
-                    return True
+                for chunk in _cut(line) or [line]:
+                    self._line(started_at if index == 0 else stamp, chunk, stream)
+                    if self.should_stop:
+                        return True
             if rest:
                 rest_at = started_at if not pieces else stamp
-                if len(rest) >= MAX_LINE_CHARS:
-                    # Check it now, as a line of its own; what follows starts a
-                    # new one. A pattern that spans the cut is not seen.
-                    self._line(rest_at, rest, stream)
-                else:
-                    self._partial[stream] = (rest_at, rest)
+                chunks = _cut(rest)
+                # Full pieces are checked now, each as a line of its own; a
+                # shorter tail waits for the rest of its line. A pattern that
+                # spans a cut is not seen.
+                if len(chunks[-1]) < MAX_LINE_CHARS:
+                    self._partial[stream] = (rest_at, chunks.pop())
+                for chunk in chunks:
+                    self._line(rest_at, chunk, stream)
+                    if self.should_stop:
+                        return True
             return self.should_stop
 
     def close(self) -> None:
