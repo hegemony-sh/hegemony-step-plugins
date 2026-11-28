@@ -140,6 +140,13 @@ class LiveLines:
         while self._timeline_chars > MAX_TIMELINE_CHARS and len(self._timeline) > 1:
             self._timeline_chars -= len(self._timeline.popleft())
             self.truncated = True
+        if self._timeline_chars > MAX_TIMELINE_CHARS:
+            # One line longer than the whole limit: keep its start. The
+            # patterns below still read the line in full.
+            kept = self._timeline.pop()[: MAX_TIMELINE_CHARS - 2] + "…\n"
+            self._timeline.append(kept)
+            self._timeline_chars = len(kept)
+            self.truncated = True
         if self._fail is not None and self._fail.search(line):
             self.fail_count += 1
             if len(self.fail_matches) < MAX_REPORTED_MATCHES:

@@ -105,6 +105,18 @@ def test_the_timeline_keeps_the_newest_lines(linewatch, monkeypatch):
     assert lines.lines == 10
 
 
+def test_one_line_longer_than_the_limit_is_cut_but_still_checked(linewatch, monkeypatch):
+    monkeypatch.setattr(linewatch, "MAX_TIMELINE_CHARS", 20)
+    lines = linewatch.LiveLines(fail=re.compile("needle$"), now=lambda: "T")
+
+    lines.feed("x" * 50 + "needle\n")
+
+    assert len(lines.timeline()) <= 20
+    assert lines.timeline().endswith("…\n")
+    assert lines.truncated is True
+    assert lines.fail_count == 1
+
+
 def test_combined_reports_in_order(linewatch):
     first = linewatch.LiveLines(fail=re.compile("x"), expect=re.compile("ok"), now=lambda: "A")
     second = linewatch.LiveLines(fail=re.compile("x"), expect=re.compile("ok"), now=lambda: "B")

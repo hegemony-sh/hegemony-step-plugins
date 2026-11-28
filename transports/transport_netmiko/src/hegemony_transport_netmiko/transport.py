@@ -1722,6 +1722,10 @@ class SSHTransport:
             for command in commands:
                 if not command.strip():
                     continue
+                if stop.is_set() or self._cancellation_registry.is_cancelled(self.step_run_id):
+                    # Cancelled while an earlier command ran: send nothing more.
+                    outcome.cancelled = True
+                    return outcome
                 result = self._run_exec_command(connection, command)
                 outcome.setup.append(result)
                 if result.exit_code != 0:

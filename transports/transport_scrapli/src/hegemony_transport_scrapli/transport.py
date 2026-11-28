@@ -1374,6 +1374,9 @@ class ScrapliTransport:
             for command in commands:
                 if not command.strip():
                     continue
+                if self._cancellation_registry.is_cancelled(self.step_run_id):
+                    outcome.cancelled = True
+                    return outcome
                 result = await self._send_exec_command(connection, command)
                 outcome.setup.append(result)
                 if result.exit_code != 0:
@@ -1398,9 +1401,13 @@ class ScrapliTransport:
                     if next_keepalive is not None:
                         wait = min(wait, max(next_keepalive - now, 0.01))
                     chunk = await self._read_channel_chunk(connection, timeout=wait)
-                    if chunk is None or (
-                        not chunk and (self._scrapli_closed or not _session_open(connection))
-                    ):
+                    closed = self._scrapli_closed or not _session_open(connection)
+                    if chunk is None and not closed:
+                        # The read failed on a session that is still open: that
+                        # is no reload, so report it as a failure.
+                        outcome.error = "reading from the device failed"
+                        break
+                    if chunk is None or (not chunk and closed):
                         outcome.disconnected = True
                         break
                     if chunk:

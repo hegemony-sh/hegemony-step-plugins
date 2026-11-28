@@ -290,5 +290,99 @@ async def test_a_netmiko_watch_leaves_the_shared_executor_free(servers):
         shared.shutdown(wait=False)
 
 
+class _CancelAfterFirstCall:
+    """A cancellation registry whose run is cancelled once the first command was sent."""
+
+    def __init__(self) -> None:
+        self.sent = 0
+
+    def register(self, key, connection) -> None:
+        return None
+
+    def unregister(self, key, connection) -> None:
+        return None
+
+    def is_cancelled(self, key) -> bool:
+        return self.sent > 0
+
+
+async def test_netmiko_sends_no_setup_command_after_a_cancel(servers, monkeypatch):
+    transport = await _transport(servers, "netmiko")
+    registry = _CancelAfterFirstCall()
+    transport._cancellation_registry = registry
+    transport.step_run_id = "sr"
+    sent: list[str] = []
+
+    def run_exec(connection, command):
+        sent.append(command)
+        registry.sent += 1
+        return type("R", (), {"exit_code": 0, "disconnected": False, "output": ""})()
+
+    monkeypatch.setattr(transport, "_login", _BreakingConnection)
+    monkeypatch.setattr(transport, "_logout", lambda connection: None)
+    monkeypatch.setattr(transport, "_run_exec_command", run_exec)
+
+    result = await transport.watch_output(
+        ["terminal monitor", "terminal length 0"], duration_seconds=5.0
+    )
+
+    assert sent == ["terminal monitor"]
+    assert result.cancelled is True
+    assert result.output == ""
+
+
+async def test_scrapli_sends_no_setup_command_after_a_cancel(servers, monkeypatch):
+    transport = await _transport(servers, "scrapli")
+    registry = _CancelAfterFirstCall()
+    transport._cancellation_registry = registry
+    transport.step_run_id = "sr"
+    sent: list[str] = []
+
+    async def login():
+        return _ScrapliConnection()
+
+    async def logout(connection):
+        return None
+
+    async def send(connection, command):
+        sent.append(command)
+        registry.sent += 1
+        return type("R", (), {"exit_code": 0, "disconnected": False, "output": ""})()
+
+    monkeypatch.setattr(transport, "_login", login)
+    monkeypatch.setattr(transport, "_logout", logout)
+    monkeypatch.setattr(transport, "_send_exec_command", send)
+
+    result = await transport.watch_output(
+        ["terminal monitor", "terminal length 0"], duration_seconds=5.0
+    )
+
+    assert sent == ["terminal monitor"]
+    assert result.cancelled is True
+
+
+async def test_scrapli_reports_a_failed_read_on_an_open_session_as_an_error(servers, monkeypatch):
+    transport = await _transport(servers, "scrapli")
+
+    async def login():
+        return _ScrapliConnection()
+
+    async def logout(connection):
+        return None
+
+    async def read(connection, timeout=None):
+        return None
+
+    monkeypatch.setattr(transport, "_login", login)
+    monkeypatch.setattr(transport, "_logout", logout)
+    monkeypatch.setattr(transport, "_read_channel_chunk", read)
+    monkeypatch.setattr("hegemony_transport_scrapli.transport._session_open", lambda c: True)
+
+    result = await transport.watch_output([], duration_seconds=5.0)
+
+    assert result.error == "reading from the device failed"
+    assert result.disconnected is False
+
+
 def test_asyncssh_does_not_offer_the_watch():
     assert getattr(AsyncSSHTransport, "supports_cli_watch", False) is False
