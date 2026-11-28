@@ -200,7 +200,7 @@ async def test_a_command_that_ends_by_itself_with_zero_passes():
 
 
 async def test_a_command_that_fails_early_fails_the_host():
-    result, _, _ = await _run(
+    result, _, events = await _run(
         {"192.0.2.10": (1, "", "tail: cannot open '/var/log/nope' for reading\n")},
         command="tail -f /var/log/nope",
     )
@@ -208,15 +208,19 @@ async def test_a_command_that_fails_early_fails_the_host():
     assert result.success is False
     device = result.output["devices"]["web1"]
     assert device["ended"] == "failed"
-    assert device["error"] == "exit 1 (tail: cannot open '/var/log/nope' for reading)"
-    assert "web1: exit 1" in result.error
+    # Host output stays out of the step's error and summary, which the host
+    # does not redact; it reaches the live log, which it does.
+    assert device["error"] == "exit 1"
+    assert "cannot open" not in result.error
+    assert "cannot open" not in result.summary
+    assert "tail: cannot open '/var/log/nope' for reading" in _log(events)
 
 
 async def test_a_host_without_timeout_fails_plainly():
     result, _, _ = await _run({"192.0.2.10": (127, "", "sh: timeout: not found\n")})
 
     assert result.success is False
-    assert "timeout: not found" in result.error
+    assert result.error == "web1: exit 127"
 
 
 async def test_a_line_that_matches_fail_pattern_fails_the_host():
@@ -286,6 +290,41 @@ async def test_stop_on_fail_ends_a_streamed_watch_at_the_failing_line():
     assert device["error"] == "1 line(s) matched fail_pattern (stopped at the first)"
 
 
+async def test_a_stop_line_found_after_the_command_ended_keeps_its_exit_code():
+    # The last line has no line break, so it is checked only once the command is over.
+    result, _, _ = await _run({"192.0.2.10": (1, "ready", "")}, live=True, stop_pattern="ready")
+
+    device = result.output["devices"]["web1"]
+    assert device["ended"] == "failed"
+    assert device["error"] == "exit 1"
+    assert device["stop_match"]["line"] == "ready"
+
+
+async def test_a_lost_connection_keeps_what_was_checked_before_it():
+    class Breaking(StreamingShell):
+        async def run_streaming(self, command, *, timeout=None, on_output=None):
+            assert on_output is not None
+            on_output("stdout", "Nov 28 10:00:01 web1 app: ERROR disk full\n")
+            raise ConnectionResetError("reset by peer")
+
+    class BreakingServices(Services):
+        async def open_shell(self, device, **kwargs):
+            return Breaking(None, self, False)
+
+    services = BreakingServices({})
+    result = await ShellWatchHandler().execute(_ctx(_config(fail_pattern="ERROR"), services, []))
+
+    device = result.output["devices"]["web1"]
+    assert device["error"] == "the connection was lost (ConnectionResetError)"
+    assert device["lines"] == 1
+    assert [match["line"] for match in device["fail_matches"]] == [
+        "Nov 28 10:00:01 web1 app: ERROR disk full"
+    ]
+    [evidence] = result.evidence
+    assert "ERROR disk full" in evidence["content_text"]
+    assert evidence["content_json"]["success"] is False
+
+
 async def test_without_streaming_nothing_stops_early():
     result, _, _ = await _run(
         {"192.0.2.10": (124, LOG, "")},
@@ -316,13 +355,16 @@ async def test_one_failing_host_keeps_the_others_results():
         "192.0.2.10": (124, LOG, ""),
         "192.0.2.11": ("LOGIN", ConnectionRefusedError("[Errno 111] Connection refused")),
     }
-    result, services, _ = await _run(results, devices=[SW1, SW2])
+    result, services, events = await _run(results, devices=[SW1, SW2])
 
     assert result.success is False
     assert result.output["devices"]["web1"]["error"] is None
-    assert result.output["devices"]["web2"]["error"] == "[Errno 111] Connection refused"
+    assert result.output["devices"]["web2"]["error"] == (
+        "could not open a shell connection (ConnectionRefusedError)"
+    )
     assert [item["name"] for item in result.evidence] == ["tail -F /var/log/syslog (web1)"]
-    assert result.error == "web2: [Errno 111] Connection refused"
+    assert result.error == "web2: could not open a shell connection (ConnectionRefusedError)"
+    assert "[Errno 111] Connection refused" in _log(events)
 
 
 async def test_hosts_are_watched_at_the_same_time():

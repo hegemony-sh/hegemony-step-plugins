@@ -26,8 +26,8 @@ with `| quote` and stands outside quotes.
 Duration (sec), 300 by default, is how long the step watches. The step runs
 the command under the host's `timeout` tool (GNU coreutils or BusyBox), which
 stops it on the host when Duration is up: first with a TERM signal, then
-with KILL 5 seconds later. A host without `timeout` fails the step with
-`timeout: not found` (exit 127). The step's timeout is raised to cover
+with KILL 5 seconds later. A host without `timeout` fails with exit 127
+(the Logs tab shows `timeout: not found`). The step's timeout is raised to cover
 Duration. On a platform that does not raise it, the step watches only for
 the time its timeout leaves, and says so in its metrics.
 
@@ -58,6 +58,11 @@ ends the command and stops reading; the command's exit code says nothing
 in that case. On an older platform the output comes back only when the
 command ends, so the step checks Fail Pattern and Expect Pattern then,
 and Stop Pattern and Stop at the first Fail Pattern match have no effect.
+A last line without a line break is checked only once the command is
+over; a Stop Pattern match there does not count as an early stop, so the
+command's exit code still decides. Output without a line break is checked
+in pieces of 100,000 characters, so a pattern that spans such a cut is
+not seen.
 
 ## Output
 
@@ -103,7 +108,15 @@ when the login fails, when the connection is lost during the watch, when the
 command ends with an exit code other than 0 before Duration is up (such as a
 file that `tail` cannot read), when a line matches Fail Pattern, and when no
 line matches Expect Pattern. One failing host fails the step; the others'
-results and evidence are kept.
+results and evidence are kept. A host whose connection is lost, or whose
+command does not stop in time, keeps the lines checked until then in its
+result and evidence.
+
+The step's error names the exit code (`exit 1`) or what went wrong (`could
+not open a shell connection (ConnectionRefusedError)`), never text the host
+printed: the platform removes resolved secrets from the run's Logs tab but
+not from the error. The host's own message, such as `tail: cannot open
+'/var/log/nope'` or `sh: timeout: not found`, is in the Logs tab.
 
 `timeout` reports the end of Duration as exit code 124 (GNU coreutils), or
 143 or 137 (BusyBox). The step reads each of these as the end of the watch,

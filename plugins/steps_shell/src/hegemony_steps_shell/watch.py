@@ -58,9 +58,6 @@ MAX_CONNECT_TIMEOUT_SECONDS = 120
 #: GNU coreutils returns 124, BusyBox the signal status (TERM 143, KILL 137).
 _DURATION_EXIT_CODES = frozenset({124, 137, 143})
 
-#: Each reported line is cut to this many characters.
-MAX_REPORTED_LINE_CHARS = linewatch.MAX_REPORTED_LINE_CHARS
-
 
 class ShellWatchConfig(SshSecurityConfig):
     """Config for ``shell.watch``."""
@@ -291,7 +288,13 @@ class ShellWatchHandler(BaseHandler):
                     connect_timeout=float(config.connect_timeout_seconds),
                 )
             except Exception as exc:  # noqa: BLE001 - reported per host
-                outcome.error = str(exc) or type(exc).__name__
+                # The exception's text may come from the host: only the live
+                # log, which the host redacts, gets it.
+                outcome.error = f"could not open a shell connection ({type(exc).__name__})"
+                if str(exc):
+                    await ctx.emit_output(
+                        str(exc) + "\n", stream="stderr", device=device, command=config.command
+                    )
                 return outcome
             try:
                 await ctx.emit_output(
@@ -308,6 +311,35 @@ class ShellWatchHandler(BaseHandler):
                 # once; an older one returns all output at the end.
                 streaming = getattr(transport, "supports_exec_stream", False) is True
                 limit = duration + KILL_AFTER_SECONDS + RUN_GRACE_SECONDS
+
+                def finish(exit_code: int | None, stderr: str) -> str | None:
+                    """Close the line check, record its results and evidence; its problem."""
+                    live.close()
+                    outcome.checks, problem = linewatch.combined([live])
+                    outcome.evidence.append(
+                        {
+                            "kind": "cli_output",
+                            "name": f"{label} ({name})" if len(target_devices) > 1 else label,
+                            "device_id": device_id,
+                            "content_text": live.timeline(),
+                            "content_json": {
+                                "device_id": device_id,
+                                "device_name": name,
+                                "command": config.command,
+                                "duration_seconds": duration,
+                                "started_at": started_at,
+                                "streamed": streaming,
+                                "exit_code": exit_code,
+                                "ended": outcome.ended,
+                                "success": outcome.error is None and problem is None,
+                                **outcome.checks,
+                                "truncated": live.truncated,
+                                "stderr": stderr[-MAX_CHAIN_OUTPUT_CHARS:],
+                            },
+                        }
+                    )
+                    return problem
+
                 try:
                     if streaming:
                         result = await transport.run_streaming(
@@ -318,15 +350,20 @@ class ShellWatchHandler(BaseHandler):
                     else:
                         result = await transport.run(remote_command, timeout=limit)
                 except TimeoutError:
+                    # Keep what was checked before the command stopped answering.
+                    outcome.ended = "failed"
                     outcome.error = "the command did not stop when Duration was up"
+                    finish(None, "")
                     return outcome
                 except Exception as exc:  # noqa: BLE001 - a lost connection, reported per host
+                    outcome.ended = "failed"
                     outcome.error = f"the connection was lost ({type(exc).__name__})"
                     detail = str(exc)
                     if detail:
                         await ctx.emit_output(
                             detail + "\n", stream="stderr", device=device, command=config.command
                         )
+                    finish(None, "")
                     return outcome
 
                 if not getattr(transport, "streams_exec_output", False):
@@ -347,13 +384,15 @@ class ShellWatchHandler(BaseHandler):
                     live = linewatch.LiveLines(fail=fail, expect=expect)
                     live.feed(stdout)
                     live.feed(stderr, "stderr")
-                live.close()
+                # Only a stop asked for while the output came in ended the
+                # command early; a match on a last line, checked below once the
+                # command is over, leaves its exit code in charge.
+                stopped_early = streaming and live.should_stop
                 outcome.exit_code = result.exit_code
                 outcome.stdout = stdout
-                outcome.checks, problem = linewatch.combined([live])
-                if live.stopped_on_fail:
+                if stopped_early and live.stopped_on_fail:
                     outcome.ended = "fail_pattern"
-                elif live.stop_match is not None:
+                elif stopped_early:
                     # The step ended the command; its exit code says nothing.
                     outcome.ended = "stop_pattern"
                 elif result.exit_code in _DURATION_EXIT_CODES:
@@ -362,36 +401,12 @@ class ShellWatchHandler(BaseHandler):
                     outcome.ended = "exited"
                 else:
                     outcome.ended = "failed"
-                    detail = (stderr or stdout).strip().splitlines()
-                    first_line = detail[0][:MAX_REPORTED_LINE_CHARS] if detail else ""
-                    outcome.error = f"exit {result.exit_code}" + (
-                        f" ({first_line})" if first_line else ""
-                    )
+                    # The output is in the live log, which the host redacts;
+                    # the step's error, which it does not, gets the code only.
+                    outcome.error = f"exit {result.exit_code}"
+                problem = finish(result.exit_code, stderr)
                 if outcome.error is None:
                     outcome.error = problem
-
-                outcome.evidence.append(
-                    {
-                        "kind": "cli_output",
-                        "name": f"{label} ({name})" if len(target_devices) > 1 else label,
-                        "device_id": device_id,
-                        "content_text": live.timeline(),
-                        "content_json": {
-                            "device_id": device_id,
-                            "device_name": name,
-                            "command": config.command,
-                            "duration_seconds": duration,
-                            "started_at": started_at,
-                            "streamed": streaming,
-                            "exit_code": result.exit_code,
-                            "ended": outcome.ended,
-                            "success": outcome.error is None,
-                            **outcome.checks,
-                            "truncated": live.truncated,
-                            "stderr": stderr[-MAX_CHAIN_OUTPUT_CHARS:],
-                        },
-                    }
-                )
                 return outcome
             finally:
                 try:
