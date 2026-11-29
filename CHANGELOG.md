@@ -1,3 +1,9 @@
+## [0.59.1](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.59.0...v0.59.1) (2026-11-29)
+
+### Bug Fixes
+
+* match release files against SHA256SUMS exactly ([ff33268](https://github.com/hegemony-sh/hegemony-step-plugins/commit/ff33268dd1170b792f812b3ecbdb413e16e59d94))
+
 ## [0.59.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.58.0...v0.59.0) (2026-11-26)
 
 ### Features
