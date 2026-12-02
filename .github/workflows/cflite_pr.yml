@@ -3,16 +3,24 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# Fuzzes every pull request with ClusterFuzzLite: .clusterfuzzlite/ builds the
-# fuzz/*_fuzzer.py targets with Atheris, and each runs for a few minutes
-# against the pull request's code. A crash fails the check and is kept as the
-# run's artifact, with the input that caused it.
+# Fuzzes a pull request that changes the fuzzing itself with ClusterFuzzLite:
+# .clusterfuzzlite/ builds the fuzz/*_fuzzer.py targets with Atheris, and they
+# run against the pull request's code for one minute in total (fuzz-seconds is
+# shared by all targets), which shows a new or changed harness works. A crash fails the check and is kept as the run's
+# artifact, with the input that caused it. Other pull requests replay the seed
+# corpus in ci.yml, and fuzz_nightly.yml does the long fuzzing.
 
 name: ClusterFuzzLite
 
 on:
   pull_request:
     branches: [main]
+    paths:
+      - "fuzz/**"
+      - ".clusterfuzzlite/**"
+      # The build context's ignore rules decide what reaches the fuzz build.
+      - ".dockerignore"
+      - ".github/workflows/cflite_pr.yml"
 
 permissions:
   contents: read
@@ -58,6 +66,6 @@ jobs:
         uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          fuzz-seconds: 300
+          fuzz-seconds: 60
           mode: code-change
           sanitizer: address
