@@ -20,6 +20,12 @@ const SEMVER =
 // The @semantic-release/git message template from .releaserc.json, exactly.
 const RELEASE_COMMIT = new RegExp(`^chore\\(release\\): ${SEMVER} \\[skip ci\\]$`);
 
+// Dependabot writes its own commit message and cannot be told to wrap it. Its
+// body links the package and quotes release notes, so a line often runs past
+// body-max-line-length and the pull request fails here for a message no one
+// in this repository wrote. Its commits carry its own sign-off; skip those.
+const DEPENDABOT_SIGNOFF = /^Signed-off-by: dependabot\[bot\] <support@github\.com>$/m;
+
 // Scopes are free-form, so nobody has to look up a list: one or more
 // comma-separated names (sdk, core-transports, sdk,docs), each lower-case
 // letters, digits and single dashes, at most SCOPE_MAX_LENGTH characters. A
@@ -55,7 +61,10 @@ export default {
   // template defeats that pattern, so the release commit would be linted and
   // fail wherever it enters a PR range. Match the template exactly, marker
   // included: `chore(release): prepare for launch` stays fully linted.
-  ignores: [(message) => RELEASE_COMMIT.test(message.split("\n")[0])],
+  ignores: [
+    (message) => RELEASE_COMMIT.test(message.split("\n")[0]),
+    (message) => DEPENDABOT_SIGNOFF.test(message),
+  ],
 
   rules: {
     // Any scope, in one shape: see SCOPE above.
