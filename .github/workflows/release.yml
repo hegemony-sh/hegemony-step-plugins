@@ -27,17 +27,18 @@ jobs:
     # Belt and braces: GitHub already skips push runs whose head commit says
     # [skip ci], which the release commit semantic-release pushes does.
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
-    # Pinned to a commit, never a branch: the called workflow receives
-    # release credential and this job's write permission, so what runs must be the
-    # reviewed code. The comment names the branch the pin was taken from; bump
+    # Pinned to a commit, never a branch: the called workflow receives the
+    # release credential, so what runs must be the reviewed code. The comment names the branch the pin was taken from; bump
     # the SHA in a pull request to pick up a change merged there (the
     # workflow's own release-tools lockfile moves with it).
-    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml@2d82cf23eeae95b3dd5c3e8797c3235b6fded577 # main
+    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml@a21b8329039bc828e7bf16d8737d42ffd7ad2f69 # main
     # The union of what the called workflow's jobs need; it narrows per job
-    # (contents: write for the release; id-token, attestations and
-    # artifact-metadata for the provenance attestation of public releases).
+    # (contents: read for the release, which only checks out this repository:
+    # the release commit, tag and Release are made with the App token;
+    # id-token, attestations and artifact-metadata for the provenance
+    # attestation of public releases).
     permissions:
-      contents: write
+      contents: read
       id-token: write
       attestations: write
       artifact-metadata: write
