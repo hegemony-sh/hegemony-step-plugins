@@ -109,13 +109,17 @@ request, and a pull request is not merged while CI is red:
 
 ### Fuzzing
 
-The Atheris targets in `fuzz/*_fuzzer.py` exercise HTTP JSON paths, status
-specifications and Dockerfile image discovery. Each input tests both raw
-malformed text and generated valid structures with correctness assertions.
-`fuzz/seed_corpus.py` supplies reproducible seeds, including oversized numbers,
-Unicode digits, overlapping status ranges and multi-stage Dockerfiles.
-Dockerfile and status seeds are plain UTF-8; JSON-path seeds contain a path,
-a newline, then JSON. When a bug is found, add a unit regression and a seed.
+The Atheris targets in `fuzz/*_fuzzer.py` exercise code that reads input a
+flow author or a network peer controls: the NETCONF client's framing, hello
+and reply handling (`netconf_fuzzer`), and Dockerfile image discovery
+(`dockerfile_base_images_fuzzer`). Each input tests both the raw bytes, which
+may only fail with the module's documented error, and a generated valid
+exchange or Dockerfile whose expected result is asserted.
+`fuzz/seed_corpus.py` supplies reproducible seeds, including oversized chunk
+sizes, decoy tags in comments and CDATA, oversized numbers, Unicode digits and
+multi-stage Dockerfiles. Dockerfile seeds are plain UTF-8; NETCONF seeds are
+the device's byte stream: a hello, then the reply to `<get-config>`. When a
+bug is found, add a unit regression and a seed.
 
 PRs replay every seed in ordinary CI. A PR that changes `fuzz/`,
 `.clusterfuzzlite/`, `.dockerignore` or the workflow also runs ClusterFuzzLite, for one minute
@@ -137,7 +141,7 @@ uv run --frozen --group fuzz python fuzz/run_campaign.py --seconds 60
 
 Use `--seconds 0` to replay the corpus without mutation. Read
 `build/fuzz-coverage/html/index.html` to see which branches remain unvisited;
-the report includes the whole HTTP request module, so it is not a project-wide
+the report includes the whole NETCONF client module, so it is not a project-wide
 coverage target. Keep generators bounded and deterministic, and strengthen
 properties before adding targets just to increase their count. Replay a saved
 crash with `uv run --group fuzz python fuzz/<target>_fuzzer.py <crash-file>`.
@@ -149,7 +153,7 @@ To test the same packaged targets as ClusterFuzzLite:
 docker build -t cflite -f .clusterfuzzlite/Dockerfile .
 docker run --rm -e SANITIZER=address -e FUZZING_LANGUAGE=python \
   -v "$PWD/build/fuzz:/out" cflite compile
-docker run --rm -v "$PWD/build/fuzz:/out" cflite /out/jsonpath_fuzzer -max_total_time=60
+docker run --rm -v "$PWD/build/fuzz:/out" cflite /out/netconf_fuzzer -max_total_time=60
 ```
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/);
