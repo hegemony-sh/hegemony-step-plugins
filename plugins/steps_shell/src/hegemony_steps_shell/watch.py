@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 import shlex
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Literal, Self
 
@@ -160,6 +161,25 @@ def build_watch_command(command: str, *, shell: str, duration_seconds: int) -> s
     return f"timeout -k {KILL_AFTER_SECONDS} {duration_seconds} {shell} -c {shlex.quote(command)}"
 
 
+def _device_keys(watches: list[_HostWatch]) -> list[str]:
+    """One key per host: its name, or ``name (id)`` for a name used twice.
+
+    Inventory names are unique per site only, so two targets can share one;
+    a key still taken (a host named like that) gets a counter.
+    """
+    names = Counter(watch.name for watch in watches)
+    keys: list[str] = []
+    taken: set[str] = set()
+    for watch in watches:
+        key = base = watch.name if names[watch.name] == 1 else f"{watch.name} ({watch.device_id})"
+        number = 2
+        while key in taken:
+            key, number = f"{base} #{number}", number + 1
+        taken.add(key)
+        keys.append(key)
+    return keys
+
+
 #: What the step puts in its output, for the flow editor's variable picker.
 _OUTPUT_FIELDS = (
     OutputField("passed", "Whether every host watched to the end and passed the patterns", "bool"),
@@ -178,6 +198,7 @@ class _HostWatch:
     """One host's result, merged in device order after the fan-out."""
 
     name: str
+    device_id: Any = None
     ended: str | None = None
     exit_code: int | None = None
     checks: dict[str, Any] = field(
@@ -276,8 +297,9 @@ class ShellWatchHandler(BaseHandler):
         async def _watch(device: dict[str, Any]) -> _HostWatch:
             device_id = device.get("id", device.get("mgmt_host"))
             name = str(device.get("name") or device_id)
-            outcome = _HostWatch(name=name)
+            outcome = _HostWatch(name=name, device_id=device_id)
             if not device.get("mgmt_host"):
+                outcome.ended = "failed"
                 outcome.error = "no mgmt_host configured"
                 return outcome
             try:
@@ -290,6 +312,7 @@ class ShellWatchHandler(BaseHandler):
             except Exception as exc:  # noqa: BLE001 - reported per host
                 # The exception's text may come from the host: only the live
                 # log, which the host redacts, gets it.
+                outcome.ended = "failed"
                 outcome.error = f"could not open a shell connection ({type(exc).__name__})"
                 if str(exc):
                     await ctx.emit_output(
@@ -441,7 +464,9 @@ class ShellWatchHandler(BaseHandler):
             evidence=[item for watch in watches for item in watch.evidence],
             output={
                 "passed": passed,
-                "devices": {watch.name: watch.report() for watch in watches},
+                "devices": dict(
+                    zip(_device_keys(watches), (watch.report() for watch in watches), strict=True)
+                ),
                 "stdout": combined[-MAX_CHAIN_OUTPUT_CHARS:],
             },
         )

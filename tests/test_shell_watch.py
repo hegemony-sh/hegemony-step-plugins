@@ -362,6 +362,7 @@ async def test_one_failing_host_keeps_the_others_results():
     assert result.output["devices"]["web2"]["error"] == (
         "could not open a shell connection (ConnectionRefusedError)"
     )
+    assert result.output["devices"]["web2"]["ended"] == "failed"
     assert [item["name"] for item in result.evidence] == ["tail -F /var/log/syslog (web1)"]
     assert result.error == "web2: could not open a shell connection (ConnectionRefusedError)"
     assert "[Errno 111] Connection refused" in _log(events)
@@ -400,6 +401,26 @@ async def test_more_hosts_than_can_be_watched_at_once_are_refused():
     assert result.success is False
     assert "at most 32 hosts" in result.error
     assert services.opened == []
+
+
+async def test_a_host_without_a_management_address_fails_as_ended():
+    result, services, _ = await _run({}, devices=[{"id": "d9", "name": "bare"}])
+
+    assert result.success is False
+    assert result.output["devices"]["bare"]["ended"] == "failed"
+    assert result.output["devices"]["bare"]["error"] == "no mgmt_host configured"
+    assert services.opened == []
+
+
+async def test_hosts_that_share_a_name_keep_their_own_results():
+    twin = {"id": "d3", "name": "web1", "mgmt_host": "192.0.2.12"}
+    results = {"192.0.2.10": (124, LOG, ""), "192.0.2.12": (1, "", "boom\n")}
+    result, _, _ = await _run(results, devices=[SW1, twin])
+
+    devices = result.output["devices"]
+    assert set(devices) == {"web1 (d1)", "web1 (d3)"}
+    assert devices["web1 (d1)"]["ended"] == "duration"
+    assert devices["web1 (d3)"]["error"] == "exit 1"
 
 
 async def test_a_lost_connection_fails_the_host():

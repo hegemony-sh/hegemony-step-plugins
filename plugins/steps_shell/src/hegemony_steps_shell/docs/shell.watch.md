@@ -24,10 +24,12 @@ accepts `{{ }}` values under the rules of `shell.execute`: every value ends
 with `| quote` and stands outside quotes.
 
 Duration (sec), 300 by default, is how long the step watches. The step runs
-the command under the host's `timeout` tool (GNU coreutils or BusyBox), which
-stops it on the host when Duration is up: first with a TERM signal, then
-with KILL 5 seconds later. A host without `timeout` fails with exit 127
-(the Logs tab shows `timeout: not found`). The step's timeout is raised to cover
+the command under the host's `timeout` tool (GNU coreutils, or BusyBox 1.35
+or later), which stops it on the host when Duration is up: first with a TERM
+signal, then with KILL 5 seconds later. A host without `timeout` fails with
+exit 127 (the Logs tab shows `timeout: not found`); an older BusyBox, whose
+`timeout` lacks the `-k` option, fails with its usage message in the Logs
+tab. The step's timeout is raised to cover
 Duration. On a platform that does not raise it, the step watches only for
 the time its timeout leaves, and says so in its metrics.
 
@@ -82,11 +84,12 @@ ended, the pattern results named below and the end of the standard error.
 - `steps.NODE_ID.output.passed`: true when every host watched to the end
   (or to a Stop Pattern line, or the command ended by itself with exit
   code 0) and passed the patterns.
-- `steps.NODE_ID.output.devices`: each host's result by name: `ended`
+- `steps.NODE_ID.output.devices`: each host's result by name (`name (id)`
+  when two hosts share a name): `ended`
   (`duration` when Duration was up, `stop_pattern` when a line matched Stop
   Pattern, `fail_pattern` when a Fail Pattern line ended it, `exited` when
   the command ended by itself with exit code 0, `failed` when it ended with
-  another exit code), `exit_code`, `lines` (lines printed that are not
+  another exit code or the host could not be watched), `exit_code`, `lines` (lines printed that are not
   blank), `fail_matches` (the first 20 lines that matched Fail Pattern),
   `expect_matched` (true or false, or null without Expect Pattern),
   `expect_match` (the first line that matched Expect Pattern), `stop_match`
