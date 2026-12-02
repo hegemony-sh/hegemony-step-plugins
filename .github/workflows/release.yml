@@ -41,10 +41,10 @@ jobs:
       id-token: write
       attestations: write
       artifact-metadata: write
-    # The organisation's release GitHub App: the called workflow mints a
+    # The organization's release GitHub App: the called workflow mints a
     # short-lived token of it in each job that needs one, limited to this
     # repository and to contents: write. RELEASE_APP_CLIENT_ID (variable) and
-    # RELEASE_APP_PRIVATE_KEY (secret) are organisation-level, shared with
+    # RELEASE_APP_PRIVATE_KEY (secret) are organization-level, shared with
     # the repositories that release this way.
     with:
       release-app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
