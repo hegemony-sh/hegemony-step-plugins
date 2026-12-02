@@ -78,8 +78,9 @@ def test_a_commit_that_only_looks_like_dependabot_is_linted() -> None:
     countersigned = f"{DEPENDABOT.rstrip()}\n{PERSON}\n"
     other_subject = DEPENDABOT.replace("build(deps): bump certifi", "feat: certifi", 1)
     no_metadata = DEPENDABOT.replace("updated-dependencies:", "dependencies:", 1)
+    no_dependency = DEPENDABOT.replace("\n- dependency-name:", "\n- name:", 1)
     # Git reads trailer names in any case, so a lowercase sign-off is a second one.
     body, last = DEPENDABOT.rstrip().rsplit("\n", 1)
     lowercase_person = f"{body}\n{PERSON.lower()}\n{last}\n"
-    messages = [quoted, countersigned, other_subject, no_metadata, lowercase_person]
-    assert _ignored(messages) == [False] * 5
+    messages = [quoted, countersigned, other_subject, no_metadata, no_dependency, lowercase_person]
+    assert _ignored(messages) == [False] * 6

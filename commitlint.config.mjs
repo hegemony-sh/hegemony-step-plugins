@@ -35,13 +35,17 @@ const DEPENDABOT_SUBJECT = /^(?:[a-z]+\(deps(?:-dev)?\): )?[Bb]ump \S/;
 const DEPENDABOT_SIGNOFF = "Signed-off-by: dependabot[bot] <support@github.com>";
 // Git reads a trailer's name in any case, so count `signed-off-by:` too.
 const SIGNOFF_TRAILER = /^signed-off-by\s*:/i;
+const DEPENDENCY_ENTRY = /^- dependency-name: \S/;
 
 function isDependabotCommit(message) {
   const lines = message.trimEnd().split(/\r?\n/);
   const signOffs = lines.filter((line) => SIGNOFF_TRAILER.test(line));
+  // The block lists at least one dependency; a bare heading is not Dependabot's.
+  const metadata = lines.indexOf("updated-dependencies:");
   return (
     DEPENDABOT_SUBJECT.test(lines[0]) &&
-    lines.includes("updated-dependencies:") &&
+    metadata !== -1 &&
+    DEPENDENCY_ENTRY.test(lines[metadata + 1] ?? "") &&
     signOffs.length === 1 &&
     lines.at(-1) === DEPENDABOT_SIGNOFF
   );
