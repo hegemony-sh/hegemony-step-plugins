@@ -14,7 +14,7 @@
 # which the steps' version settings name.
 #
 # Publishing the GitHub Release vX.Y.Z (the Release workflow does, with
-# RELEASE_TOKEN) publishes X.Y.Z and X.Y from its tag. Not the tag push: the
+# the release GitHub App) publishes X.Y.Z and X.Y from its tag. Not the tag push: the
 # tagged release commit says [skip ci], which stops every push-triggered run,
 # tag pushes included. The steps' defaults name X.Y, which
 # scripts/set_version.py moves with every release and the release commit

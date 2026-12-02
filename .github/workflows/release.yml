@@ -13,7 +13,7 @@ name: Release
 on:
   push:
     branches: [main]
-  # Re-run without a push: after adding RELEASE_TOKEN, or when a run failed
+  # Re-run without a push: after adding the release credential, or when a run failed
   # after the merge. semantic-release decides from the commits whether there
   # is anything to release, so a dispatch on an already released tip is a
   # no-op rather than a duplicate.
@@ -28,11 +28,11 @@ jobs:
     # [skip ci], which the release commit semantic-release pushes does.
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     # Pinned to a commit, never a branch: the called workflow receives
-    # RELEASE_TOKEN and this job's write permission, so what runs must be the
+    # release credential and this job's write permission, so what runs must be the
     # reviewed code. The comment names the branch the pin was taken from; bump
     # the SHA in a pull request to pick up a change merged there (the
     # workflow's own release-tools lockfile moves with it).
-    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml@5a9633fe7a654e90a7384c960028705f1f51d524 # main
+    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml@2d82cf23eeae95b3dd5c3e8797c3235b6fded577 # main
     # The union of what the called workflow's jobs need; it narrows per job
     # (contents: write for the release; id-token, attestations and
     # artifact-metadata for the provenance attestation of public releases).
@@ -41,13 +41,19 @@ jobs:
       id-token: write
       attestations: write
       artifact-metadata: write
-    # Explicit mapping rather than `secrets: inherit`: the called workflow
-    # needs exactly one secret, and naming it keeps every other secret this
-    # repository holds, now or later, out of a workflow it does not own.
-    # RELEASE_TOKEN is a repository or organization secret; the called
+    # The organization's release GitHub App: the called workflow mints a
+    # short-lived token of it in each job that needs one, limited to this
+    # repository and to contents: write. RELEASE_APP_CLIENT_ID (variable) and
+    # RELEASE_APP_PRIVATE_KEY (secret) are organization-level, shared with
+    # the repositories that release this way.
+    with:
+      release-app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+    # Explicit mapping rather than `secrets: inherit`: naming the one secret
+    # the called workflow needs keeps every other secret this repository
+    # holds, now or later, out of a workflow it does not own. The called
     # workflow fails fast with a clear message when it arrives empty.
     secrets:
-      RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
   # The PyPI upload lives here, not in the shared workflow: PyPI's trusted
   # publishing does not work from inside a reusable workflow, so the publisher
