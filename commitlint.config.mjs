@@ -33,10 +33,12 @@ const RELEASE_COMMIT = new RegExp(`^chore\\(release\\): ${SEMVER} \\[skip ci\\]$
 // the person's own sign-off after it, so their commit is still linted.
 const DEPENDABOT_SUBJECT = /^(?:[a-z]+\(deps(?:-dev)?\): )?[Bb]ump \S/;
 const DEPENDABOT_SIGNOFF = "Signed-off-by: dependabot[bot] <support@github.com>";
+// Git reads a trailer's name in any case, so count `signed-off-by:` too.
+const SIGNOFF_TRAILER = /^signed-off-by\s*:/i;
 
 function isDependabotCommit(message) {
   const lines = message.trimEnd().split(/\r?\n/);
-  const signOffs = lines.filter((line) => line.startsWith("Signed-off-by:"));
+  const signOffs = lines.filter((line) => SIGNOFF_TRAILER.test(line));
   return (
     DEPENDABOT_SUBJECT.test(lines[0]) &&
     lines.includes("updated-dependencies:") &&
