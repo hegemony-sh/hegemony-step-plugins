@@ -118,7 +118,7 @@ Dockerfile and status seeds are plain UTF-8; JSON-path seeds contain a path,
 a newline, then JSON. When a bug is found, add a unit regression and a seed.
 
 PRs replay every seed in ordinary CI. A PR that changes `fuzz/`,
-`.clusterfuzzlite/` or the workflow also runs ClusterFuzzLite, for one minute
+`.clusterfuzzlite/`, `.dockerignore` or the workflow also runs ClusterFuzzLite, for one minute
 shared by all targets. The build includes seeds and any restored nightly
 corpus. PRs only read the shared cache. `.github/workflows/fuzz_nightly.yml` runs on the default
 branch daily, spends ten minutes on each target, minimizes the corpus with

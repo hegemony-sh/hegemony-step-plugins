@@ -18,6 +18,8 @@ on:
     paths:
       - "fuzz/**"
       - ".clusterfuzzlite/**"
+      # The build context's ignore rules decide what reaches the fuzz build.
+      - ".dockerignore"
       - ".github/workflows/cflite_pr.yml"
 
 permissions:
