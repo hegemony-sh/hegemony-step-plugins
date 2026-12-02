@@ -87,12 +87,13 @@ pattern results named below.
 
 - `steps.NODE_ID.output.passed`: true when every device was watched to the
   end (or to a Stop Pattern line) and passed the patterns.
-- `steps.NODE_ID.output.devices`: each device's result by name: `ended`
+- `steps.NODE_ID.output.devices`: each device's result by name (`name (id)`
+  when two devices share a name): `ended`
   (`duration` when Duration was up, `stop_pattern` when a line matched Stop
   Pattern, `fail_pattern` when a Fail Pattern line ended it,
   `disconnected` when the device closed the session first, `cancelled`
-  when the run was cancelled, `failed` when the login or a setup command
-  failed), `elapsed_seconds` (the time watched), `lines` (lines checked
+  when the run was cancelled, `failed` when the device had no address, the login or a setup command
+  failed, or its transport cannot follow output), `elapsed_seconds` (the time watched), `lines` (lines checked
   that are not blank), `fail_matches` (the first 20 lines that matched Fail
   Pattern), `expect_matched` (true or false, or null without Expect
   Pattern), `expect_match` (the first line that matched Expect Pattern),

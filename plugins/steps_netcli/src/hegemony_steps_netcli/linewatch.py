@@ -149,12 +149,13 @@ class LiveLines:
         """
         with self._lock:
             partials, self._partial = self._partial, {}
-            stopped_on_fail = self.stopped_on_fail
+            if self.should_stop:
+                # The watch already stopped: nothing after that line counts.
+                return
+            # Every stream's last line is checked, even after one matched.
             for stream, (at, line) in partials.items():
-                if self.should_stop:
-                    break
                 self._line(at, line, stream)
-            self.stopped_on_fail = stopped_on_fail
+            self.stopped_on_fail = False
 
     def _line(self, at: str, line: str, stream: str) -> None:
         if not line.strip():

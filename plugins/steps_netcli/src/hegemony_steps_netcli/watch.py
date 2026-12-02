@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Self, cast
 
@@ -160,6 +161,25 @@ class WatchCliConfig(SshSecurityConfig):
         return self
 
 
+def _device_keys(watches: list[_DeviceWatch]) -> list[str]:
+    """One key per device: its name, or ``name (id)`` for a name used twice.
+
+    Inventory names are unique per site only, so two targets can share one;
+    a key still taken (a device named like that) gets a counter.
+    """
+    names = Counter(watch.name for watch in watches)
+    keys: list[str] = []
+    taken: set[str] = set()
+    for watch in watches:
+        key = base = watch.name if names[watch.name] == 1 else f"{watch.name} ({watch.device_id})"
+        number = 2
+        while key in taken:
+            key, number = f"{base} #{number}", number + 1
+        taken.add(key)
+        keys.append(key)
+    return keys
+
+
 #: What the step puts in its output, for the flow editor's variable picker.
 _OUTPUT_FIELDS = (
     OutputField(
@@ -180,6 +200,7 @@ class _DeviceWatch:
     """One device's result, merged in device order after the fan-out."""
 
     name: str
+    device_id: Any = None
     ended: str | None = None
     elapsed_seconds: int = 0
     checks: dict[str, Any] = field(
@@ -278,8 +299,9 @@ class WatchCliHandler(BaseHandler):
         async def _watch(device: dict[str, Any]) -> _DeviceWatch:
             device_id = device.get("id", device.get("mgmt_host"))
             name = str(device.get("name") or device_id)
-            outcome = _DeviceWatch(name=name)
+            outcome = _DeviceWatch(name=name, device_id=device_id)
             if not device.get("mgmt_host"):
+                outcome.ended = "failed"
                 outcome.error = "no mgmt_host configured"
                 return outcome
             try:
@@ -295,9 +317,11 @@ class WatchCliHandler(BaseHandler):
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - reported as the device's error
+                outcome.ended = "failed"
                 outcome.error = str(exc) or type(exc).__name__
                 return outcome
             if getattr(transport, "supports_cli_watch", False) is not True:
+                outcome.ended = "failed"
                 outcome.error = (
                     "this device's transport cannot follow output; netcli.watch needs "
                     "the netmiko or scrapli transport"
@@ -432,7 +456,9 @@ class WatchCliHandler(BaseHandler):
             evidence=[item for watch in watches for item in watch.evidence],
             output={
                 "passed": passed,
-                "devices": {watch.name: watch.report() for watch in watches},
+                "devices": dict(
+                    zip(_device_keys(watches), (watch.report() for watch in watches), strict=True)
+                ),
                 "stdout": combined[-MAX_CHAIN_OUTPUT_CHARS:],
             },
         )

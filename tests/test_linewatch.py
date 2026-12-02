@@ -157,6 +157,43 @@ def test_a_fail_line_found_on_close_does_not_count_as_a_stop(linewatch):
     assert lines.stopped_on_fail is False
 
 
+def test_every_streams_last_line_is_checked_on_close(linewatch):
+    lines = linewatch.LiveLines(
+        fail=re.compile("bad"), expect=re.compile("ready"), stop_on_fail=True, now=lambda: "T"
+    )
+
+    lines.feed("ok\nbad out", "stdout")
+    lines.feed("bad err", "stderr")
+    lines.close()
+
+    assert lines.fail_count == 2
+    assert lines.stopped_on_fail is False
+    assert lines.lines == 3
+
+
+def test_a_stop_line_on_close_does_not_hide_the_other_streams_last_line(linewatch):
+    lines = linewatch.LiveLines(
+        stop=re.compile("done"), expect=re.compile("ready"), now=lambda: "T"
+    )
+
+    lines.feed("all done", "stdout")
+    lines.feed("ready", "stderr")
+    lines.close()
+
+    assert lines.stop_match == {"at": "T", "line": "all done"}
+    assert lines.expect_match == {"at": "T", "line": "ready"}
+
+
+def test_nothing_held_counts_after_the_watch_stopped(linewatch):
+    lines = linewatch.LiveLines(fail=re.compile("bad"), stop=re.compile("done"), now=lambda: "T")
+
+    lines.feed("bad tail", "stderr")
+    assert lines.feed("done\n", "stdout") is True
+    lines.close()
+
+    assert lines.fail_count == 0
+
+
 def test_combined_reports_in_order(linewatch):
     first = linewatch.LiveLines(fail=re.compile("x"), expect=re.compile("ok"), now=lambda: "A")
     second = linewatch.LiveLines(fail=re.compile("x"), expect=re.compile("ok"), now=lambda: "B")

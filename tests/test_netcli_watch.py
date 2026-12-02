@@ -343,6 +343,34 @@ async def test_a_transport_that_cannot_watch_fails_plainly():
 
     assert result.success is False
     assert "needs the netmiko or scrapli transport" in result.error
+    assert result.output["devices"]["r1"]["ended"] == "failed"
+
+
+async def test_a_device_without_a_management_address_fails_as_ended():
+    result, services, _ = await _run({}, devices=[{"id": "d9", "name": "bare"}])
+
+    assert result.success is False
+    assert result.output["devices"]["bare"]["ended"] == "failed"
+    assert result.output["devices"]["bare"]["error"] == "no mgmt_host configured"
+    assert services.connected == []
+
+
+async def test_devices_that_share_a_name_keep_their_own_results():
+    class ById(Services):
+        def connect(self, device, **kwargs):
+            self.connected.append(kwargs)
+            return self.transports[device["id"]]
+
+    twin = {**R2, "name": "r1"}
+    services = ById({"d1": FakeTransport(_watched()), "d2": FakeTransport(_watched("x\n"))})
+    result = await WatchCliHandler().execute(
+        _ctx({"duration_seconds": 60, "fail_pattern": "x"}, services, [], devices=[R1, twin])
+    )
+
+    devices = result.output["devices"]
+    assert set(devices) == {"r1 (d1)", "r1 (d2)"}
+    assert devices["r1 (d1)"]["error"] is None
+    assert devices["r1 (d2)"]["fail_matches"][0]["line"] == "x"
 
 
 async def test_one_failing_device_keeps_the_others_results():
@@ -353,6 +381,7 @@ async def test_one_failing_device_keeps_the_others_results():
     assert result.success is False
     assert result.output["devices"]["r1"]["error"] is None
     assert result.output["devices"]["r2"]["error"] == "Device has no password"
+    assert result.output["devices"]["r2"]["ended"] == "failed"
     assert [item["name"] for item in result.evidence] == ["Watch (r1)"]
 
 
