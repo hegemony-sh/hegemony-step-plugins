@@ -1096,6 +1096,32 @@ async def test_stream_pull_measures_a_pull_that_opens_with_the_banner() -> None:
     assert outcome.bytes_downloaded == 100
 
 
+@pytest.mark.parametrize("size", [2**63, 10**400], ids=["past-int64", "past-float"])
+async def test_stream_pull_ignores_sizes_no_daemon_reports(size: int) -> None:
+    """A counter past int64 is read as no size, not as an OverflowError.
+
+    10**400 does not fit a float; were it read, the percentage math would
+    raise past the EnginePullError boundary and fail the step.
+    """
+    lines = [
+        {"status": "Pulling fs layer", "id": "aaa"},
+        {"status": "Downloading", "id": "aaa", "progressDetail": {"current": 1, "total": size}},
+        {"status": "Extracting", "id": "aaa", "progressDetail": {"current": size, "total": 2}},
+        *_TERMINAL_LINES,
+    ]
+
+    outcome = await stream_pull(
+        image="alpine:3.20",
+        docker_host="tcp://dind:2375",
+        env={},
+        emit=_EmitRecorder(),
+        transport=httpx.MockTransport(lambda _r: httpx.Response(200, content=_stream_body(lines))),
+        now=_Clock([0.0, 5.0, 10.0, 15.0, 20.0]),
+    )
+
+    assert outcome.bytes_downloaded == BYTES_UNKNOWN
+
+
 async def test_pull_raises_timeout_rather_than_borrowing_a_second(monkeypatch) -> None:
     """An exhausted deadline is a timeout, not a one-second reprieve."""
     stream_mock = AsyncMock(return_value=PullOutcome(up_to_date=False, bytes_downloaded=1))

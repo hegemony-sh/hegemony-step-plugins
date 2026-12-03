@@ -270,6 +270,12 @@ def build_registry_auth_header(image: str, env: Mapping[str, str]) -> dict[str, 
     return {"X-Registry-Auth": header}
 
 
+# The daemon's progress counters are int64. A larger number did not come from
+# a real pull, and one too large for a float would raise OverflowError in the
+# percentage math, failing the step instead of falling back to the CLI.
+_MAX_PROGRESS_BYTES = 2**63 - 1
+
+
 def _progress_detail(obj: Mapping[str, Any]) -> tuple[int | None, int | None]:
     detail = obj.get("progressDetail")
     if not isinstance(detail, dict):
@@ -277,8 +283,8 @@ def _progress_detail(obj: Mapping[str, Any]) -> tuple[int | None, int | None]:
     current = detail.get("current")
     total = detail.get("total")
     return (
-        current if isinstance(current, int) and current >= 0 else None,
-        total if isinstance(total, int) and total > 0 else None,
+        current if isinstance(current, int) and 0 <= current <= _MAX_PROGRESS_BYTES else None,
+        total if isinstance(total, int) and 0 < total <= _MAX_PROGRESS_BYTES else None,
     )
 
 
