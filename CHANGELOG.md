@@ -1,3 +1,14 @@
+## [0.59.2](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.59.1...v0.59.2) (2026-12-03)
+
+### Bug Fixes
+
+* **container:** fall back to docker pull on a size no daemon sends ([f5d06e5](https://github.com/hegemony-sh/hegemony-step-plugins/commit/f5d06e57c2e0e63abac0e01e4023c08c1724022c))
+* **container:** measure pulls that open with the Pulling from banner ([9ff959c](https://github.com/hegemony-sh/hegemony-step-plugins/commit/9ff959c9291b23acbbfec5f93b6f3f71d26648e3))
+* **deps:** require asyncssh 2.24.2 for CVE-2026-138376 ([23dfbef](https://github.com/hegemony-sh/hegemony-step-plugins/commit/23dfbef37799bae7cf6838fd5aa59311919b2f72))
+* **netconf:** keep inherited namespaces when deep data is compared or shown ([f43405c](https://github.com/hegemony-sh/hegemony-step-plugins/commit/f43405ca3d6bed9c5ff694644e90dde589028939))
+* **netconf:** show and compare deeply nested data instead of failing ([2992b0d](https://github.com/hegemony-sh/hegemony-step-plugins/commit/2992b0dc48e2737ab7b26a74c30b1bf2ca0caf6c))
+* **probe:** keep the socks_proxy value out of the scheme error ([f0f1e37](https://github.com/hegemony-sh/hegemony-step-plugins/commit/f0f1e372d7253fcd28caf16a475450d58aca337a))
+
 ## [0.59.1](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.59.0...v0.59.1) (2026-11-29)
 
 ### Bug Fixes
