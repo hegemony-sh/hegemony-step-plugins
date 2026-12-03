@@ -1248,6 +1248,14 @@ def test_the_canonical_form_keeps_what_a_value_means():
     assert _canonical("<a>") is None
 
 
+def test_data_nested_past_the_recursion_limit_is_shown_and_compared_as_it_came():
+    # expat parses any depth, but the tree walks recurse: such a reply is
+    # shown as written and compares only when identical, never RecursionError.
+    deep = '<a xmlns="urn:x">' + "<b>" * 5000 + "1" + "</b>" * 5000 + "</a>"
+    assert _canonical(deep) is None
+    assert pretty(deep) == deep + "\n"
+
+
 async def test_a_dropped_session_after_the_commit_keeps_the_persist_id():
     device = FakeNetconfDevice.with_config(
         BASE, drop_after=frozenset({"commit"}), only_if="</persist></commit>"

@@ -280,7 +280,12 @@ def canonical_xml(text: str, namespaces: dict[str, str] | None = None) -> str | 
         children = "".join(form(child) + keep(child.tail or "") for child in element)
         return f"<{element.tag}{attributes}>{keep(element.text or '')}{children}</>"
 
-    return "".join(form(child) for child in root)
+    try:
+        return "".join(form(child) for child in root)
+    except RecursionError:
+        # Nested deeper than Python's recursion limit: expat parses it, but
+        # it cannot be walked, so it compares as data that does not parse.
+        return None
 
 
 def local_name(tag: str) -> str:
@@ -363,17 +368,22 @@ def pretty(text: str, namespaces: dict[str, str] | None = None) -> str:
     root = document.documentElement
     if root is None:
         return text.strip() + "\n"
-    _strip_blank_text(root)
-    for node in root.childNodes:
-        if node.nodeType == node.ELEMENT_NODE:
-            for prefix, uri in namespaces.items():
-                # The default namespace too, even on a fully prefixed fragment:
-                # an unprefixed identityref value takes it.
-                if not node.hasAttribute(_xmlns(prefix)):
-                    node.setAttribute(_xmlns(prefix), uri)
-    lines = []
-    for node in root.childNodes:
-        lines.append(node.toprettyxml(indent="  "))
+    try:
+        _strip_blank_text(root)
+        for node in root.childNodes:
+            if node.nodeType == node.ELEMENT_NODE:
+                for prefix, uri in namespaces.items():
+                    # The default namespace too, even on a fully prefixed
+                    # fragment: an unprefixed identityref value takes it.
+                    if not node.hasAttribute(_xmlns(prefix)):
+                        node.setAttribute(_xmlns(prefix), uri)
+        lines = []
+        for node in root.childNodes:
+            lines.append(node.toprettyxml(indent="  "))
+    except RecursionError:
+        # Nested deeper than Python's recursion limit (minidom's writer
+        # recurses too): show it as it came, like text that does not parse.
+        return text.strip() + "\n"
     return "".join(lines).strip() + "\n"
 
 
