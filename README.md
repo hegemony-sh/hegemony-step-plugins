@@ -11,6 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 [![CI](https://github.com/hegemony-sh/hegemony-step-plugins/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/hegemony-sh/hegemony-step-plugins/actions/workflows/ci.yml)
 [![REUSE status](https://api.reuse.software/badge/github.com/hegemony-sh/hegemony-step-plugins)](https://api.reuse.software/info/github.com/hegemony-sh/hegemony-step-plugins)
 [![Latest release](https://img.shields.io/github/v/release/hegemony-sh/hegemony-step-plugins?label=Release)](https://github.com/hegemony-sh/hegemony-step-plugins/releases)
+[![PyPI](https://img.shields.io/pypi/v/hegemony-step-sdk?label=PyPI)](https://pypi.org/project/hegemony-step-sdk/)
 [![FOSSA license scan](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fhegemony-sh%2Fhegemony-step-plugins.svg?type=shield&issueType=license)](https://app.fossa.com/projects/git%2Bgithub.com%2Fhegemony-sh%2Fhegemony-step-plugins?ref=badge_shield&issueType=license)
 [![FOSSA security scan](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fhegemony-sh%2Fhegemony-step-plugins.svg?type=shield&issueType=security)](https://app.fossa.com/projects/git%2Bgithub.com%2Fhegemony-sh%2Fhegemony-step-plugins?ref=badge_shield&issueType=security)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/hegemony-sh/hegemony-step-plugins/badge)](https://scorecard.dev/viewer/?uri=github.com/hegemony-sh/hegemony-step-plugins)
@@ -51,7 +52,7 @@ entry-point group and the platform discovers them at startup.
 
 ## Packages
 
-- `packages/step_sdk` — `hegemony-step-sdk`: the public, dependency-light
+- `packages/step_sdk` — [`hegemony-step-sdk`](https://pypi.org/project/hegemony-step-sdk/): the public, dependency-light
   (pydantic only) SDK. Defines the handler contract (`BaseHandler`,
   `HandlerContext`, `HandlerResult`), the injected services ABI
   (`HandlerServices`, `Transport`), canonical enums (`StepKind`), and the
@@ -62,28 +63,37 @@ entry-point group and the platform discovers them at startup.
   images; see below for how each one is limited and how a deployment leaves
   one out:
 
-  | Wheel | Namespace | Handlers |
-  | --- | --- | --- |
-  | `plugins/steps_general` | `general.` | noop (hidden), sleep |
-  | `plugins/steps_probe` | `probe.` | connectivity, http, dns, tls, snmp (read only), wait_reachable, wait_unreachable |
-  | `plugins/steps_netcli` | `netcli.` | execute, collect_evidence, file_download |
-  | `plugins/steps_evidence` | `evidence.` | assert, compare |
-  | `plugins/steps_container` | `container.` | run |
-  | `plugins/steps_flow` | `flow.` | run, notify |
-  | `plugins/steps_shell` | `shell.` | execute, file_download — commands and file downloads on Linux/Unix hosts over SSH |
-  | `plugins/steps_monitor` | `monitor.` | connectivity — start a background monitor that probes targets on a schedule (the platform runs the monitor itself) |
-  | `plugins/steps_ansible` | `ansible.` | playbook (built on `container.run`'s runner) |
-  | `plugins/steps_tf` | `tf.` | plan, apply — OpenTofu or Terraform (built on `container.run`'s runner) |
-  | `plugins/steps_http` | `http.` | request |
-  | `plugins/steps_secret` | `secret.` | write — store, swap or delete a secret in the organization's secret store |
-  | `plugins/steps_inventory` | `inventory.` | sync — sync an inventory provider of the run's organization now |
-  | `plugins/steps_git` | `git.` | commit — commit an earlier step's evidence (configuration backups) to a Git repository over HTTPS, only when it changed (built on `container.run`'s runner) |
-  | `plugins/steps_netconf` | `netconf.` | get, edit_config, commit, cancel_commit, rpc — NETCONF (RFC 6241): read, change as one transaction (candidate, diff, validate, dry run, confirmed commit), settle a pending commit, any other operation |
-  | `plugins/steps_netbox` | `netbox.` | request, ipam.allocate/release, render_config — NetBox objects, IP address management and config rendering (needs `hegemony-steps-http`) |
+  | Wheel | PyPI package | Namespace | Handlers |
+  | --- | --- | --- | --- |
+  | `plugins/steps_general` | [`hegemony-steps-general`](https://pypi.org/project/hegemony-steps-general/) | `general.` | noop (hidden), sleep |
+  | `plugins/steps_probe` | [`hegemony-steps-probe`](https://pypi.org/project/hegemony-steps-probe/) | `probe.` | connectivity, http, dns, tls, snmp (read only), wait_reachable, wait_unreachable |
+  | `plugins/steps_netcli` | [`hegemony-steps-netcli`](https://pypi.org/project/hegemony-steps-netcli/) | `netcli.` | execute, collect_evidence, file_download |
+  | `plugins/steps_evidence` | [`hegemony-steps-evidence`](https://pypi.org/project/hegemony-steps-evidence/) | `evidence.` | assert, compare |
+  | `plugins/steps_container` | [`hegemony-steps-container`](https://pypi.org/project/hegemony-steps-container/) | `container.` | run |
+  | `plugins/steps_flow` | [`hegemony-steps-flow`](https://pypi.org/project/hegemony-steps-flow/) | `flow.` | run, notify |
+  | `plugins/steps_shell` | [`hegemony-steps-shell`](https://pypi.org/project/hegemony-steps-shell/) | `shell.` | execute, file_download — commands and file downloads on Linux/Unix hosts over SSH |
+  | `plugins/steps_monitor` | [`hegemony-steps-monitor`](https://pypi.org/project/hegemony-steps-monitor/) | `monitor.` | connectivity — start a background monitor that probes targets on a schedule (the platform runs the monitor itself) |
+  | `plugins/steps_ansible` | [`hegemony-steps-ansible`](https://pypi.org/project/hegemony-steps-ansible/) | `ansible.` | playbook (built on `container.run`'s runner) |
+  | `plugins/steps_tf` | [`hegemony-steps-tf`](https://pypi.org/project/hegemony-steps-tf/) | `tf.` | plan, apply — OpenTofu or Terraform (built on `container.run`'s runner) |
+  | `plugins/steps_http` | [`hegemony-steps-http`](https://pypi.org/project/hegemony-steps-http/) | `http.` | request |
+  | `plugins/steps_secret` | [`hegemony-steps-secret`](https://pypi.org/project/hegemony-steps-secret/) | `secret.` | write — store, swap or delete a secret in the organization's secret store |
+  | `plugins/steps_inventory` | [`hegemony-steps-inventory`](https://pypi.org/project/hegemony-steps-inventory/) | `inventory.` | sync — sync an inventory provider of the run's organization now |
+  | `plugins/steps_git` | [`hegemony-steps-git`](https://pypi.org/project/hegemony-steps-git/) | `git.` | commit — commit an earlier step's evidence (configuration backups) to a Git repository over HTTPS, only when it changed (built on `container.run`'s runner) |
+  | `plugins/steps_netconf` | [`hegemony-steps-netconf`](https://pypi.org/project/hegemony-steps-netconf/) | `netconf.` | get, edit_config, commit, cancel_commit, rpc — NETCONF (RFC 6241): read, change as one transaction (candidate, diff, validate, dry run, confirmed commit), settle a pending commit, any other operation |
+  | `plugins/steps_netbox` | [`hegemony-steps-netbox`](https://pypi.org/project/hegemony-steps-netbox/) | `netbox.` | request, ipam.allocate/release, render_config — NetBox objects, IP address management and config rendering (needs `hegemony-steps-http`) |
 
 Device transports (`transports/`: netmiko, scrapli, asyncssh) and the network
 probes (`probes/probe_net`) are wheels of the same kind and release with the
-rest. Every wheel ships in the platform's images. The platform has no runtime
+rest:
+
+- [`hegemony-transport-netmiko`](https://pypi.org/project/hegemony-transport-netmiko/): Netmiko network-CLI device transport.
+- [`hegemony-transport-scrapli`](https://pypi.org/project/hegemony-transport-scrapli/): Scrapli network-CLI device transport.
+- [`hegemony-transport-asyncssh`](https://pypi.org/project/hegemony-transport-asyncssh/): AsyncSSH exec-channel device transport.
+- [`hegemony-transport-support`](https://pypi.org/project/hegemony-transport-support/): internal code the built-in transports
+  share (no stability promise).
+- [`hegemony-probe-net`](https://pypi.org/project/hegemony-probe-net/): network reachability probes (TCP, ICMP, HTTP, DNS).
+
+Every wheel ships in the platform's images. The platform has no runtime
 switch that hides an installed step, so a deployment that must not offer one
 builds its api and worker images without the wheel (`uv pip uninstall` in a
 derived image; see the platform's
@@ -126,7 +136,7 @@ the same release together.
 
 Each release uploads every package to [PyPI](https://pypi.org/) as a wheel
 and an sdist, under the package names (`hegemony-step-sdk`,
-`hegemony-steps-http`, ...):
+`hegemony-steps-http`, ...; [Packages](#packages) links each one):
 
 ```bash
 uv pip install hegemony-steps-netbox==X.Y.Z   # or: pip install hegemony-steps-netbox==X.Y.Z
