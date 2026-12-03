@@ -362,8 +362,12 @@ class PullProgressAggregator:
         layer_id = obj.get("id")
         status = obj.get("status")
         if not isinstance(layer_id, str) or not layer_id or not isinstance(status, str):
-            # Top-level lines ("Pulling from ...", "Digest: ...", "Status: ...")
-            # carry no per-layer math; stream end is the success signal.
+            # Top-level lines ("Digest: ...", "Status: ...") carry no
+            # per-layer math; stream end is the success signal.
+            return
+        if status.startswith("Pulling from "):
+            # The opening banner: its id is the tag, not a layer. Read as an
+            # unknown layer status, it would leave every pull unmeasured.
             return
 
         if status in ("Pulling fs layer", "Waiting", "Verifying Checksum"):

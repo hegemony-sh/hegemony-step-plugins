@@ -1073,6 +1073,29 @@ def test_aggregator_reports_full_measurement_when_every_layer_is_sized() -> None
     assert agg.fully_measured is False
 
 
+async def test_stream_pull_measures_a_pull_that_opens_with_the_banner() -> None:
+    """The daemon opens every pull with "Pulling from"; it is not an unknown status."""
+    lines = [
+        {"status": "Pulling from library/alpine", "id": "3.20"},
+        {"status": "Pulling fs layer", "id": "aaa"},
+        {"status": "Downloading", "id": "aaa", "progressDetail": {"current": 40, "total": 100}},
+        {"status": "Download complete", "id": "aaa"},
+        {"status": "Pull complete", "id": "aaa"},
+        *_TERMINAL_LINES,
+    ]
+
+    outcome = await stream_pull(
+        image="alpine:3.20",
+        docker_host="tcp://dind:2375",
+        env={},
+        emit=_EmitRecorder(),
+        transport=httpx.MockTransport(lambda _r: httpx.Response(200, content=_stream_body(lines))),
+        now=_Clock([0.0, 5.0]),
+    )
+
+    assert outcome.bytes_downloaded == 100
+
+
 async def test_pull_raises_timeout_rather_than_borrowing_a_second(monkeypatch) -> None:
     """An exhausted deadline is a timeout, not a one-second reprieve."""
     stream_mock = AsyncMock(return_value=PullOutcome(up_to_date=False, bytes_downloaded=1))
