@@ -9,7 +9,7 @@
 Raw seeds are the device's byte stream: a hello framed with ``]]>]]>``, then
 the reply to ``<get-config>``, framed the same way or in base:1.1 chunks. The
 client may only fail on it with ``NetconfError``, and a reply it accepts must
-have the request's message-id and ``<data>`` taken from its own text.
+have the request's message-id, or none, and ``<data>`` taken from its own text.
 
 Every input also builds a valid exchange whose result is known: a hello with
 random capabilities, then a reply read in random pieces, framed whole or in

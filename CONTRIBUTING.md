@@ -111,15 +111,20 @@ request, and a pull request is not merged while CI is red:
 
 The Atheris targets in `fuzz/*_fuzzer.py` exercise code that reads input a
 flow author or a network peer controls: the NETCONF client's framing, hello
-and reply handling (`netconf_fuzzer`), and Dockerfile image discovery
-(`dockerfile_base_images_fuzzer`). Each input tests both the raw bytes, which
-may only fail with the module's documented error, and a generated valid
-exchange or Dockerfile whose expected result is asserted.
+and reply handling (`netconf_fuzzer`), Dockerfile image discovery
+(`dockerfile_base_images_fuzzer`), the SOCKS5 client's `socks_proxy` setting
+and handshake (`socks_fuzzer`), and the Docker Engine API pull stream
+(`docker_pull_fuzzer`). Each input tests both the raw bytes, which may only
+fail with the module's documented error, and a generated valid exchange,
+Dockerfile, setting or pull whose expected result is asserted. The SOCKS
+target also checks that a password never appears in an error.
 `fuzz/seed_corpus.py` supplies reproducible seeds, including oversized chunk
-sizes, decoy tags in comments and CDATA, oversized numbers, Unicode digits and
-multi-stage Dockerfiles. Dockerfile seeds are plain UTF-8; NETCONF seeds are
-the device's byte stream: a hello, then the reply to `<get-config>`. When a
-bug is found, add a unit regression and a seed.
+sizes, decoy tags in comments and CDATA, oversized numbers, Unicode digits,
+multi-stage Dockerfiles and replies nested deeper than Python's recursion
+limit. Dockerfile seeds are plain UTF-8; NETCONF seeds are the device's byte
+stream: a hello, then the reply to `<get-config>`; SOCKS seeds are a setting,
+a newline, then the proxy's bytes; pull seeds are the daemon's JSON lines.
+When a bug is found, add a unit regression and a seed.
 
 PRs replay every seed in ordinary CI. A PR that changes `fuzz/`,
 `.clusterfuzzlite/`, `.dockerignore` or the workflow also runs ClusterFuzzLite, for one minute
@@ -141,9 +146,10 @@ uv run --frozen --group fuzz python fuzz/run_campaign.py --seconds 60
 
 Use `--seconds 0` to replay the corpus without mutation. Read
 `build/fuzz-coverage/html/index.html` to see which branches remain unvisited;
-the report includes the whole NETCONF client module, so it is not a project-wide
-coverage target. Keep generators bounded and deterministic, and strengthen
-properties before adding targets just to increase their count. Replay a saved
+the report includes the whole NETCONF client, SOCKS client and pull-stream
+modules, so it is not a project-wide coverage target. Keep generators bounded
+and deterministic, and strengthen properties before adding targets just to
+increase their count. Replay a saved
 crash with `uv run --group fuzz python fuzz/<target>_fuzzer.py <crash-file>`.
 Changing the input encoding requires bumping the workflow corpus cache prefix.
 
