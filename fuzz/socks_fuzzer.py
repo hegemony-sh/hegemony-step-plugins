@@ -233,7 +233,9 @@ def test_one_input(data: bytes) -> None:
     except SocksError:
         proxy = SocksProxy("dind", 1080, "user", MARKER, remote_dns=True)
     try:
-        rest = handshake(proxy, script, "router.lab", 22)
+        # A name only where the proxy resolves it: socks5:// resolves locally,
+        # and a fuzz run must not wait on the runner's DNS.
+        rest = handshake(proxy, script, "router.lab" if proxy.remote_dns else "192.0.2.22", 22)
     except SocksError:
         return
     assert script.endswith(rest)
