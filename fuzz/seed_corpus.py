@@ -58,12 +58,14 @@ SEEDS = {
         HELLO_11 + chunked(REPLY),
         HELLO_11 + chunked(REPLY, 7),
         HELLO_11 + chunked('<notification xmlns="urn:n"/>') + chunked(REPLY),
-        HELLO_11
-        + chunked(
-            REPLY.replace(
-                "<data>",
-                "<rpc-error><error-tag>in-use</error-tag>"
-                "<error-severity>error</error-severity></rpc-error><data>",
+        (
+            HELLO_11
+            + chunked(
+                REPLY.replace(
+                    "<data>",
+                    "<rpc-error><error-tag>in-use</error-tag>"
+                    "<error-severity>error</error-severity></rpc-error><data>",
+                )
             )
         ),
         HELLO_11 + chunked(REPLY.replace('message-id="1"', 'message-id="2"')),
@@ -75,11 +77,13 @@ SEEDS = {
         HELLO_10 + REPLY.replace("<data>", "<data><!-- </data> --><![CDATA[</data>]]>") + "]]>]]>",
         HELLO_10 + "<rpc-reply>" + "<data>" * 1100 + "]]>]]>",
         # Well-formed, but deeper than Python's recursion limit.
-        HELLO_10
-        + REPLY.replace("<data>", "<data>" + "<x>" * 1100).replace(
-            "</data>", "</x>" * 1100 + "</data>"
-        )
-        + "]]>]]>",
+        (
+            HELLO_10
+            + REPLY.replace("<data>", "<data>" + "<x>" * 1100).replace(
+                "</data>", "</x>" * 1100 + "</data>"
+            )
+            + "]]>]]>"
+        ),
     ],
     "socks_fuzzer": [
         # A setting, a newline, then what the proxy sends.
@@ -100,14 +104,20 @@ SEEDS = {
         PULL.format(1000),
         PULL.format(10**400),
         PULL.format(2**63),
-        '{"status":"Pulling from team/app","id":"1.0"}\n'
-        '{"status":"Already exists","id":"aaa"}\n'
-        '{"status":"Digest: sha256:' + "0" * 64 + '"}\n'
-        '{"status":"Status: Image is up to date for registry.lab:5000/team/app:1.0"}\n',
-        '{"status":"Pulling fs layer","id":"aaa"}\n'
-        '{"error":"pull access denied","errorDetail":{"message":"denied"}}\n',
-        '{"status":"Pulling fs layer","id":"aaa"}\n{"status":"Downloading","id":"aaa",'
-        '"progressDetail":{"current":5,"total":10}}\n',
+        (
+            '{"status":"Pulling from team/app","id":"1.0"}\n'
+            '{"status":"Already exists","id":"aaa"}\n'
+            '{"status":"Digest: sha256:' + "0" * 64 + '"}\n'
+            '{"status":"Status: Image is up to date for registry.lab:5000/team/app:1.0"}\n'
+        ),
+        (
+            '{"status":"Pulling fs layer","id":"aaa"}\n'
+            '{"error":"pull access denied","errorDetail":{"message":"denied"}}\n'
+        ),
+        (
+            '{"status":"Pulling fs layer","id":"aaa"}\n{"status":"Downloading","id":"aaa",'
+            '"progressDetail":{"current":5,"total":10}}\n'
+        ),
         "[1]\nnot json\n{}\n" + '{"status":"Digest: sha256:' + "f" * 64 + '"}\n',
     ],
 }
