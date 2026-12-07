@@ -149,8 +149,9 @@ for Linux x86-64 only and no source archive. Below 3.14 it installs Atheris
 3.0.0, which builds from source where no wheel fits (that needs Clang with
 libFuzzer).
 
-On any other platform, fuzz with Python 3.13 instead, with Clang and libFuzzer
-installed (Apple's Clang does not include libFuzzer):
+On macOS, or on Linux on another processor, fuzz with Python 3.13 instead, with
+Clang and libFuzzer installed (Apple's Clang does not include libFuzzer).
+Atheris does not support Windows.
 
 ```bash
 export UV_PYTHON=3.13
