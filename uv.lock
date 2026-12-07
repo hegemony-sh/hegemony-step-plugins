@@ -2,7 +2,8 @@ version = 1
 revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
-    "python_full_version >= '3.12'",
+    "python_full_version >= '3.14'",
+    "python_full_version >= '3.12' and python_full_version < '3.14'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12'",
     "python_full_version < '3.11.5'",
 ]
@@ -74,6 +75,7 @@ name = "atheris"
 version = "3.0.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
+    "python_full_version >= '3.12' and python_full_version < '3.14'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12'",
     "python_full_version < '3.11.5'",
 ]
@@ -89,7 +91,7 @@ name = "atheris"
 version = "3.1.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "python_full_version >= '3.12'",
+    "python_full_version >= '3.14'",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0a/88/fd6ad595dafa9c7ce56dbfcaff0c7244988dac3af86c771166c6516ccf6b/atheris-3.1.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:ec5e11f21a4c197fe91f7aea2b2de88e623c73a21fc07b105ac6329a1588457b", size = 36875908, upload-time = "2026-06-17T00:04:01.104Z" },
@@ -534,8 +536,8 @@ dev = [
     { name = "ty" },
 ]
 fuzz = [
-    { name = "atheris", version = "3.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "atheris", version = "3.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "atheris", version = "3.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.14'" },
+    { name = "atheris", version = "3.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.14'" },
     { name = "coverage" },
 ]
 
@@ -554,8 +556,8 @@ dev = [
     { name = "ty", specifier = ">=0.0.14" },
 ]
 fuzz = [
-    { name = "atheris", marker = "python_full_version < '3.12'", specifier = "==3.0.0" },
-    { name = "atheris", marker = "python_full_version >= '3.12'", specifier = "==3.1.0" },
+    { name = "atheris", marker = "python_full_version < '3.14'", specifier = "==3.0.0" },
+    { name = "atheris", marker = "python_full_version >= '3.14'", specifier = "==3.1.0" },
     { name = "coverage", specifier = "==7.13.1" },
 ]
 
@@ -1368,7 +1370,8 @@ name = "pysnmp"
 version = "7.1.33"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "python_full_version >= '3.12'",
+    "python_full_version >= '3.14'",
+    "python_full_version >= '3.12' and python_full_version < '3.14'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12'",
 ]
 dependencies = [

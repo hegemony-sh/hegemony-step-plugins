@@ -144,6 +144,11 @@ uv sync --frozen --all-packages --group fuzz
 uv run --frozen --group fuzz python fuzz/run_campaign.py --seconds 60
 ```
 
+On Python 3.14 the `fuzz` group installs Atheris 3.1.0, which publishes wheels
+for Linux x86-64 only and no source archive. Below 3.14 it installs Atheris
+3.0.0, which builds from source where no wheel fits (that needs Clang with
+libFuzzer).
+
 Use `--seconds 0` to replay the corpus without mutation. Read
 `build/fuzz-coverage/html/index.html` to see which branches remain unvisited;
 the report includes the whole NETCONF client, SOCKS client and pull-stream
