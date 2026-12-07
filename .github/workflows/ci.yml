@@ -19,7 +19,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PYTHON_VERSION: "3.12"
+  # The Python the Hegemony images run, so CI tests what is deployed. uv reads
+  # UV_PYTHON; without it, it may pick another interpreter on the runner.
+  PYTHON_VERSION: "3.14"
+  UV_PYTHON: "3.14"
 
 # Runner selection, as in the platform repository: the CI_RUNNER repository or
 # organization variable names the runner label (e.g. `self-hosted`); unset,
