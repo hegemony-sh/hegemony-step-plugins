@@ -231,9 +231,11 @@ test check they match.
 
 Step handlers are one of several plugin kinds this repo ships. All kinds
 build on `hegemony-step-sdk` and live in **this monorepo**, and every wheel
-except the SDK is released together, under the release version (this is why
-they are *not* split into per-domain repos the way
-inventory/notification/secret plugins are).
+except the SDK takes the release version when a release publishes it (this
+is why they are *not* split into per-domain repos the way
+inventory/notification/secret plugins are). A release publishes only the
+wheels that changed and those that pin them
+([CONTRIBUTING.md](CONTRIBUTING.md#releasing)).
 
 The SDK has **its own version**, which changes only when the SDK changes
 (see [CONTRIBUTING.md](CONTRIBUTING.md#the-sdks-own-version)). Its major
@@ -255,7 +257,8 @@ device-transport interface is first-party only, with no stability promise,
 so a transport is only ever installed with the SDK it was built with. Pins
 between the other wheels (`hegemony-steps-netbox` on `hegemony-steps-http`,
 the tool handlers on `hegemony-steps-container`, the transports on
-`hegemony-transport-support`) are exact pins on the release version. Nobody
+`hegemony-transport-support`) are exact pins on that wheel's version, so a
+release of the wheel releases the ones that pin it. Nobody
 writes these pins by hand: `scripts/sdk_version.py` and
 `scripts/set_version.py` write them, and `scripts/verify_release_version.py`,
 `tests/test_sdk_version.py` and the wheel smoke test check them.
@@ -288,9 +291,10 @@ in the images and are omitted from the demo manifest).
   (`packages/transport_support`, module `hegemony_transport_support`), for
   example `hegemony_transport_support.ssh`, which maps the SDK's SSH policy
   onto Paramiko and AsyncSSH. It is internal, with no stability promise, for
-  the built-in transports only; it carries the release version, pins the SDK
-  exactly (`==<SDK version>`), and the transports pin it exactly
-  (`==<release version>`).
+  the built-in transports only; it carries the version of the release that
+  last published it, pins the SDK exactly (`==<SDK version>`), and the
+  transports pin it exactly (`==<its version>`), so a release of it releases
+  them too.
   The dependency direction is
   `steps → SDK ← transport-support ← transports`: the SDK never imports it,
   step plugins never import it or any transport, and no transport imports

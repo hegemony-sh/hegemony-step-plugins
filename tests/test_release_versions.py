@@ -3,9 +3,11 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""Sibling wheels release in lockstep: set_version pins them, the verifier insists.
+"""Sibling wheels pin each other exactly: set_version pins them, the verifier insists.
 
-The SDK is the exception: it has its own version (tests/test_sdk_version.py).
+A release publishes only some packages (tests/test_release_scope.py), so a pin
+names its sibling's own version. The SDK has its own version
+(tests/test_sdk_version.py).
 """
 
 from __future__ import annotations
@@ -70,6 +72,17 @@ def test_set_version_pins_every_sibling_constraint_exactly():
     assert '"hegemony-step-sdk==0.5.0"' in pinned
     assert '"pydantic>=2"' in pinned
     assert "hegemony-steps-container = { workspace = true }" in pinned
+
+
+def test_set_version_pins_each_sibling_to_its_own_version():
+    text = '[project]\ndependencies = ["hegemony-steps-container>=0.5", "hegemony-steps-http==0.4.0"]\n'
+    versions = {"hegemony-steps-container": "0.6.0", "hegemony-steps-http": "0.5.2"}
+    pinned = _script("set_version").set_sibling_pins(text, versions)
+
+    assert '"hegemony-steps-container==0.6.0"' in pinned
+    assert '"hegemony-steps-http==0.5.2"' in pinned
+    with pytest.raises(SystemExit, match="hegemony-steps-gone is not a package"):
+        _script("set_version").set_sibling_pins('"hegemony-steps-gone==1"', versions)
 
 
 @pytest.mark.parametrize(
@@ -143,14 +156,11 @@ def test_the_verifier_insists_on_the_release_minor_image_tag(text, ok):
     assert (failures == []) is ok
 
 
-def test_every_runner_image_is_a_step_default_named_by_the_current_minor_version():
-    """Between releases too: the release commit moves both together."""
+def test_every_runner_image_is_a_step_default_named_by_its_steps_minor_version():
+    """Between releases too: the release commit moves both together, for the
+    step package it releases."""
     import tomllib
 
-    root = Path(__file__).resolve().parents[1]
-    project = tomllib.loads(
-        (root / "plugins" / "steps_ansible" / "pyproject.toml").read_text(encoding="utf-8")
-    )["project"]
     verifier = _script("verify_release_version")
     paths = _script("package_paths")
 
@@ -159,12 +169,23 @@ def test_every_runner_image_is_a_step_default_named_by_the_current_minor_version
         "ghcr.io/hegemony-sh/opentofu-runner",
         "ghcr.io/hegemony-sh/git-runner",
     ]
+    assert [image.owner.name for image in paths.RUNNER_IMAGES] == [
+        "steps_ansible",
+        "steps_tf",
+        "steps_git",
+    ]
+    assert all(image.directory.is_dir() for image in paths.RUNNER_IMAGES)
+
+    def version(image) -> str:
+        text = (image.owner / "pyproject.toml").read_text(encoding="utf-8")
+        return tomllib.loads(text)["project"]["version"]
+
     failures = [
         failure
         for image in paths.RUNNER_IMAGES
         for path in image.files
         for failure in verifier.runner_image_failures(
-            path, path.read_text(encoding="utf-8"), project["version"], image.repository
+            path, path.read_text(encoding="utf-8"), version(image), image.repository
         )
     ]
     failures += [
@@ -367,6 +388,8 @@ def test_the_release_commit_carries_every_file_set_version_writes():
     # it, and the release leaves it alone.
     written = [package_dir / "pyproject.toml" for package_dir in paths.RELEASE_DIRS]
     written += [path for image in paths.RUNNER_IMAGES for path in image.files]
+    # And every package's own changelog (scripts/package_changelog.py), the SDK's too.
+    written += [package_dir / "CHANGELOG.md" for package_dir in paths.PACKAGE_DIRS]
     relative = [path.relative_to(paths.ROOT).as_posix() for path in written]
 
     missing = [path for path in relative if not any(_asset_matches(path, a) for a in assets)]
@@ -392,18 +415,23 @@ def test_set_version_leaves_the_sdk_version_alone(tmp_path, monkeypatch):
     all of them in their kind's form, but never touches the SDK itself."""
     set_version = _script("set_version")
     plugin = tmp_path / "plugins" / "steps_x"
-    plugin.mkdir(parents=True)
-    (plugin / "pyproject.toml").write_text(
-        '[project]\nname = "hegemony-steps-x"\nversion = "0.55.0"\n'
-        'dependencies = ["hegemony-step-sdk==0.55.0", "hegemony-steps-http==0.55.0"]\n',
-        encoding="utf-8",
-    )
+    http = tmp_path / "plugins" / "steps_http"
+    for package_dir, dependencies in (
+        (plugin, '"hegemony-step-sdk==0.55.0", "hegemony-steps-http==0.55.0"'),
+        (http, '"hegemony-step-sdk==0.55.0"'),
+    ):
+        package_dir.mkdir(parents=True)
+        (package_dir / "pyproject.toml").write_text(
+            f'[project]\nname = "hegemony-{package_dir.name.replace("_", "-")}"\n'
+            f'version = "0.55.0"\ndependencies = [{dependencies}]\n',
+            encoding="utf-8",
+        )
     written: list[str] = []
-    monkeypatch.setattr(set_version, "RELEASE_DIRS", (plugin,))
-    monkeypatch.setattr(set_version, "PLUGIN_DIRS", (plugin,))
+    monkeypatch.setattr(set_version, "RELEASE_DIRS", (plugin, http))
+    monkeypatch.setattr(set_version, "PLUGIN_DIRS", (plugin, http))
     monkeypatch.setattr(set_version, "read_sdk_version", lambda: "1.2.3")
     monkeypatch.setattr(set_version, "write_pins", written.append)
-    monkeypatch.setattr(set_version, "_set_runner_image_tags", lambda version: None)
+    monkeypatch.setattr(set_version, "_set_runner_image_tags", lambda bumped, version: None)
     monkeypatch.setattr(sys, "argv", ["set_version.py", "0.56.0"])
 
     set_version.main()

@@ -179,7 +179,13 @@ docker run --rm -v "$PWD/build/fuzz:/out" cflite /out/netconf_fuzzer -max_total_
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/);
 `commitlint.config.mjs` holds the rules, and the pull request's commits are
-linted. The type decides whether a merge releases (see [Releasing](#releasing)).
+linted. The type and the paths a commit touches decide what the next release
+publishes (see [Releasing](#releasing)): a `fix`, `perf` or `feat` commit, or
+a revert, releases each package whose directory it touches, and the other
+types release nothing. A revert counts only when its message carries the
+`This reverts commit <sha>.` line that `git revert` writes. Use `docs`, `ci`,
+`test`, `refactor` and `chore` for changes that must not ship, and `fix` or
+`feat` only for a change to the packages themselves.
 
 ## Documentation
 
@@ -208,36 +214,68 @@ wheels and asserts one page per registered handler.
 
 ## Releasing
 
-A merge to `main` is a release. The `Release` workflow calls the shared
+A maintainer starts a release with `task release:run` (the `Release` workflow
+on `main`); merges collect on `main` until then. `task release:scope` shows
+beforehand what a release would publish, and why.
+
+The workflow first lists the packages to release (`scripts/release_scope.py`):
+
+- each package with a releasable commit (see the table below) that touches
+  its directory since the last tag; a commit under `images/<name>` counts for
+  the step whose default image it is (`ansible-runner` for
+  `hegemony-steps-ansible`, `opentofu-runner` for `hegemony-steps-tf`,
+  `git-runner` for `hegemony-steps-git`). The paths decide, not the scope: a
+  `fix(ci)` touching only workflows releases nothing;
+- the SDK when its own version moved since the last tag (next section),
+  whatever the commit types;
+- every package whose requirement on a released package of this repository
+  moves with it: an exact pin always (the transports and
+  `hegemony-transport-support` on the SDK, the transports on
+  `hegemony-transport-support`, `hegemony-steps-ansible`, `-tf` and `-git` on
+  `hegemony-steps-container`, `hegemony-steps-netbox` on
+  `hegemony-steps-http`), a step's or probe's SDK range only when the range
+  changed, after an SDK minor or major. This repeats until nothing is added;
+- a package the last tag did not have.
+
+When no package qualifies the run stops there. Otherwise it calls the shared
 [`plugin-release.yml`](https://github.com/hegemony-sh/hegemony-github-workflows)
 workflow, which runs [semantic-release](https://semantic-release.gitbook.io/):
 it reads the Conventional Commits since the last tag, derives the next
-version from them, sets it on every package except the SDK and rewrites
-every SDK pin from the SDK's own version (`scripts/set_version.py`),
-refreshes `uv.lock`, builds the wheels and sdists, smoke-installs the wheels,
-prepends `CHANGELOG.md`, commits `chore(release): X.Y.Z [skip ci]`, tags
-`vX.Y.Z` and publishes the wheels, the sdists and `SHA256SUMS` as the GitHub
-Release. Once that Release is published, the `pypi` job of `release.yml`
+version from them, sets it on the packages to release except the SDK, pins
+every sibling wheel to that wheel's version and rewrites every SDK pin from
+the SDK's own version (`scripts/set_version.py --since`), refreshes
+`uv.lock`, prepends each released package's own `CHANGELOG.md`
+(`scripts/package_changelog.py`) and the repository's, builds and
+smoke-installs every package together, keeps only the released packages'
+wheels and sdists (`scripts/prune_dist.py`), commits
+`chore(release): X.Y.Z [skip ci]`, tags `vX.Y.Z` and publishes those files
+and `SHA256SUMS` as the GitHub Release. The release notes end with a table of
+every package and its version at the tag, marking the ones the release
+publishes (`scripts/release_scope.py --notes`). A package left out keeps its
+version, so versions can skip numbers (a plugin can go from 0.59.2 to
+0.62.0); the tag names a snapshot of the repository, which the Hegemony
+platform pins, and is always the version of at least one package it
+publishes (an SDK release also releases `hegemony-transport-support`). Once that Release is published, the `pypi` job of `release.yml`
 uploads the same wheels and sdists to PyPI with trusted publishing and PEP 740
 attestations. That job is in this repository's workflow, not the shared one,
 because trusted publishing does not work inside a reusable workflow; it runs
 in the `pypi` environment, which waits for a required reviewer. The SDK's
-wheel and sdist carry the SDK's own version; when it has not changed, PyPI
-already holds them and the upload skips them. If the job fails (a package
+wheel and sdist, when the release publishes them, carry the SDK's own
+version. If the job fails (a package
 without a matching trusted publisher, say), fix the cause and re-run the
 failed job; it downloads the files from the published Release, so a re-run
 works for as long as GitHub re-runs the run (30 days), and files PyPI already
 holds are skipped. After that, upload by hand as described below. Publishing the
 Release also starts the `Images` workflow, which publishes the steps' runner
 images (`ansible-runner`, `opentofu-runner`, `git-runner`) as `X.Y.Z` and
-`X.Y` from the tag; the release commit carries the steps' defaults moved to
-`X.Y`. There is no manual step any more: do not bump the release version or
-push `v*` tags by hand. The one version you do set by hand is the SDK's (next
-section).
+`X.Y` from the tag; the release commit moves the default of each released
+step to its `X.Y`, and a step the release leaves out keeps naming the `X.Y`
+of its own version. Do not bump the release version or push `v*` tags by
+hand. The one version you do set by hand is the SDK's (next section).
 
-| Commits since the last tag | Release |
+| Commits since the last tag (touching a package) | Release |
 |---|---|
-| `fix`, `perf`, `revert` | patch |
+| `fix`, `perf`, a revert with its `This reverts commit <sha>.` line | patch |
 | `feat` | minor |
 | breaking change (any type with `!`, such as `feat!:` or `refactor!:`, or a `BREAKING CHANGE:` footer) | **minor, while the major is 0** |
 | `chore`, `docs`, `ci`, `test`, `refactor`, `build`, `style` | none |
@@ -296,7 +334,9 @@ from a checkout of the tag, as the shared workflow's
 [README](https://github.com/hegemony-sh/hegemony-github-workflows#recovering-a-tag-without-a-release)
 describes (`gh release create vX.Y.Z --verify-tag ... dist/*.whl
 dist/*.tar.gz dist/SHA256SUMS` after rebuilding the wheels and sdists at that
-tag, with `SHA256SUMS` covering `*.whl *.tar.gz`). The `pypi` job does not run
+tag and keeping only that release's packages with `uv run python
+scripts/prune_dist.py X.Y.Z --since <the tag before it>`, with `SHA256SUMS`
+covering `*.whl *.tar.gz`). The `pypi` job does not run
 for such a tag, so that release reaches PyPI only if its files are uploaded
 separately.
 
@@ -338,9 +378,10 @@ carries no PEP 740 attestations.
 
 `hegemony-step-sdk` does not take the release version. Its version changes
 only when the SDK changes, so a new SDK version always means a new contract
-or an SDK fix, and a plugin-only release keeps it. Every release still
-attaches the SDK wheel; an unchanged SDK builds to the same bytes, so the
-same version is always the same wheel.
+or an SDK fix, and a plugin-only release keeps it. The release that follows
+a new SDK version publishes it, whatever the types of the commits that
+changed the SDK, together with the wheels that pin it exactly; its
+`CHANGELOG.md` names that release.
 
 Set it in the pull request that changes anything in `packages/step_sdk`:
 
@@ -377,8 +418,9 @@ bump than it requires. Only one bump per release: a second pull request
 before the next release keeps the version the first one set unless it needs
 a larger bump.
 
-Commit an SDK change with a type that releases (`feat(sdk):`, `fix(sdk):`),
-so the new SDK version is published.
+Commit an SDK change with a type that releases (`feat(sdk):`, `fix(sdk):`)
+when it is one, so the next release happens and its notes say what changed;
+the new SDK version is published by the next release either way.
 
 The shared workflow is pinned by commit in `.github/workflows/release.yml`;
 a change merged to it reaches this repository through a pull request that

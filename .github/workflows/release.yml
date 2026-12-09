@@ -3,30 +3,54 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# A merge to main is a release. The shared workflow runs semantic-release,
-# which reads the Conventional Commits since the last tag and decides whether
-# there is anything to release; .releaserc.json in this repository holds the
-# version bump, wheel build and asset list. There is no tag to push by hand.
+# A maintainer starts a release by hand (`task release:run`); merges to main
+# collect until then. The scope job lists the packages a release would publish
+# (scripts/release_scope.py): those with a feat, fix, perf, revert or breaking
+# commit touching their directory since the last tag, the SDK when its own
+# version moved, and every package whose pin on a released package of this
+# repository moves with it. With none, nothing runs. Otherwise the shared
+# workflow runs semantic-release, which derives the version from the commits;
+# .releaserc.json in this repository bumps, builds and publishes only those
+# packages. There is no tag to push by hand. A published release is then
+# uploaded to PyPI by the pypi job below. A dispatch on an already released
+# tip finds nothing to release, so re-running is safe.
 
 name: Release
 
 on:
-  push:
-    branches: [main]
-  # Re-run without a push: after adding the release credential, or when a run failed
-  # after the merge. semantic-release decides from the commits whether there
-  # is anything to release, so a dispatch on an already released tip is a
-  # no-op rather than a duplicate.
   workflow_dispatch:
 
 permissions: {}
 
 jobs:
+  scope:
+    name: Choose packages
+    # semantic-release releases from main only.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # read the history and tags
+    outputs:
+      any: ${{ steps.scope.outputs.any }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the history and tags since the last release
+      - name: List the packages to release
+        id: scope
+        run: |
+          python3 scripts/release_scope.py
+          python3 scripts/release_scope.py --github-output >> "$GITHUB_OUTPUT"
+          if grep -qx 'any=false' "$GITHUB_OUTPUT"; then
+            echo "::notice::No package has a releasable change since the last release; nothing to do."
+          fi
+
   release:
     name: Release
-    # Belt and braces: GitHub already skips push runs whose head commit says
-    # [skip ci], which the release commit semantic-release pushes does.
-    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    needs: scope
+    if: needs.scope.outputs.any == 'true'
     # Pinned to a commit, never a branch: the called workflow receives the
     # release credential, so what runs must be the reviewed code. The comment names the branch the pin was taken from; bump
     # the SHA in a pull request to pick up a change merged there (the

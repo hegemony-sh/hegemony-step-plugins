@@ -34,13 +34,17 @@ entry-point group and the platform discovers them at startup.
   [Packages](#packages) section says which wheels the platform's images
   install.
 - **The platform pins a release of this repository.** Its
-  `.github/plugin-pins.json` names a release tag and commit, and its
-  `pyproject.toml` accepts only the matching version range of each wheel.
-  A release of the platform is built against exactly that tag.
-- **Two version numbers.** Every plugin, probe and transport wheel carries
-  the release version, the release tag `vX.Y.Z`. The SDK,
-  `hegemony-step-sdk`, has its own version, which changes only when the SDK
-  changes; its major version is the SDK's ABI version. Step-handler and
+  `.github/plugin-pins.json` names a release tag and commit. A release of
+  the platform is built against exactly that tag, with each wheel at the
+  version it has at that tag.
+- **Release tags and package versions.** A release, tag `vX.Y.Z`, is
+  started by a maintainer and publishes only the packages that changed since
+  the last one; each gets the release version. Every plugin, probe and
+  transport wheel therefore carries the version of the release that last
+  published it, which can be older than the newest tag, and its versions can
+  skip numbers. The SDK, `hegemony-step-sdk`, has its own version, which
+  changes only when the SDK changes; its major version is the SDK's ABI
+  version. Step-handler and
   probe wheels accept a range of SDK versions (`>=X.Y,<X+1`), transport
   wheels one exact SDK version. Neither number follows the platform's own
   version. The pins and the release workflow are described in
@@ -129,20 +133,23 @@ newest is on the
 [Releases page](https://github.com/hegemony-sh/hegemony-step-plugins/releases).
 The SDK has its own version: each plugin declares the range of
 `hegemony-step-sdk` it accepts (one major, from the minor it needs, such as
-`>=1.1,<2`), and the built-in transports pin it exactly. Install packages of
-the same release together.
+`>=1.1,<2`), and the built-in transports pin it exactly. Install the packages
+at the versions they have at one release tag: the notes of each GitHub Release
+end with a table, "Package versions at this tag", of every package and its
+version, marking the ones that release published.
 
 ### From PyPI
 
-Each release uploads every package to [PyPI](https://pypi.org/) as a wheel
-and an sdist, under the package names (`hegemony-step-sdk`,
+Each release uploads the packages it publishes to [PyPI](https://pypi.org/)
+as a wheel and an sdist, under the package names (`hegemony-step-sdk`,
 `hegemony-steps-http`, ...; [Packages](#packages) links each one):
 
 ```bash
 uv pip install hegemony-steps-netbox==X.Y.Z   # or: pip install hegemony-steps-netbox==X.Y.Z
 ```
 
-The installer pulls in the dependencies of the same release
+Here `X.Y.Z` is the package's version, not necessarily the newest tag. The
+installer pulls in the dependencies at the versions it pins
 (`hegemony-step-sdk` and, here, `hegemony-steps-http`). The release workflow
 uploads the files with PyPI's trusted publishing, together with PEP 740
 attestations that PyPI shows on each file's page. They are the same files as
@@ -155,24 +162,29 @@ attestations. Earlier releases are only on their GitHub Release.
 
 Each release also attaches the same wheels and sdists to its
 [GitHub Release](https://github.com/hegemony-sh/hegemony-step-plugins/releases)
-`vX.Y.Z`, with a `SHA256SUMS` file listing every one of them. Installing from
-local files, name the SDK wheel of the same release in the same command,
-together with any wheel that the wheels you install depend on
-(`hegemony-steps-netbox` needs `hegemony-steps-http`; `hegemony-steps-ansible`,
-`hegemony-steps-tf` and `hegemony-steps-git` need `hegemony-steps-container`),
-so the installer does not look for them on an index. The SDK wheel has its own
-version, so take each wheel's file name from the release's `SHA256SUMS`:
+`vX.Y.Z`, with a `SHA256SUMS` file listing every one of them. A package's wheel
+is in the Release that published it: Release `v<version>` for a plugin, probe
+or transport at that version, and for the SDK the Release whose notes mark it
+published (its `CHANGELOG.md` names that Release). Installing from local
+files, name the SDK wheel in the same command, together with any wheel that
+the wheels you install depend on (`hegemony-steps-netbox` needs
+`hegemony-steps-http`; `hegemony-steps-ansible`, `hegemony-steps-tf` and
+`hegemony-steps-git` need `hegemony-steps-container`), so the installer does
+not look for them on an index. Take each wheel's file name from its Release's
+`SHA256SUMS`:
 
 ```bash
-version=X.Y.Z   # a release tag without the leading v
-base="https://github.com/hegemony-sh/hegemony-step-plugins/releases/download/v${version}"
+# wheel=the tag of the Release that published it (see above)
+releases="hegemony_step_sdk=vA.B.C hegemony_steps_http=vX.Y.Z hegemony_steps_netbox=vX.Y.Z"
 mkdir wheels && cd wheels
-curl -fsSLO "${base}/SHA256SUMS"
-for wheel in hegemony_step_sdk hegemony_steps_http hegemony_steps_netbox; do
-  file=$(awk -v w="${wheel}-" 'index($2, w) == 1 && $2 ~ /\.whl$/ {print $2}' SHA256SUMS)
+for entry in $releases; do
+  wheel=${entry%%=*} tag=${entry#*=}
+  base="https://github.com/hegemony-sh/hegemony-step-plugins/releases/download/${tag}"
+  curl -fsSL "${base}/SHA256SUMS" -o "SHA256SUMS-${tag}"
+  file=$(awk -v w="${wheel}-" 'index($2, w) == 1 && $2 ~ /\.whl$/ {print $2}' "SHA256SUMS-${tag}")
   curl -fsSLO "${base}/${file}"
+  sha256sum -c --ignore-missing "SHA256SUMS-${tag}" || exit 1
 done
-sha256sum -c --ignore-missing SHA256SUMS
 (
   for wheel in ./hegemony_*.whl; do
     gh attestation verify "$wheel" \
@@ -188,7 +200,7 @@ uv pip install ./hegemony_*.whl
 (`hegemony_steps_http-X.Y.Z-py3-none-any.whl`,
 `hegemony_steps_http-X.Y.Z.tar.gz` for the sdist), the package names dashes
 (`hegemony-steps-http`). `SHA256SUMS` is published beside the files in the
-same release, so it detects a damaged download, not a replaced release.
+same Release, so it detects a damaged download, not a replaced release.
 `gh attestation verify` (the GitHub CLI) checks a wheel's or sdist's signed
 provenance, which proves this repository's release workflow built it; the
 install runs only if every wheel passes. Newer releases also attach that
@@ -219,8 +231,19 @@ gh attestation verify oci://ghcr.io/hegemony-sh/ansible-runner:X.Y.Z \
 
 Each Hegemony release pins one release of this repository in its
 `.github/plugin-pins.json` and is built and tested against exactly that
-release. Install the release your platform pins; the newest one is on the
+release. Install the packages at the versions that release holds; the
+newest release is on the
 [Releases page](https://github.com/hegemony-sh/hegemony-step-plugins/releases).
+
+A release bumps only the packages that changed in it, so a package's version
+is the one in its `pyproject.toml` at the pinned tag, which can be older than
+the tag; the Release's notes list them all. To read one, for example
+`hegemony-steps-netbox` at `v0.60.0`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hegemony-sh/hegemony-step-plugins/v0.60.0/plugins/steps_netbox/pyproject.toml \
+  | grep -m1 '^version'
+```
 
 | Hegemony | hegemony-step-plugins |
 | --- | --- |
@@ -229,8 +252,9 @@ release. Install the release your platform pins; the newest one is on the
 Hegemony versions before 1.0.0 were not released publicly.
 
 Up to v0.55.0 the SDK carried the release version. From the release that
-gave it its own version on, the SDK version is in the name of the release's
-`hegemony_step_sdk-*.whl`. A plugin wheel from a newer release installs
+gave it its own version on, the SDK version is in the name of the
+`hegemony_step_sdk-*.whl`, which is attached to the releases that publish
+that version. Up to v0.59.2 every release published every package. A plugin wheel from a newer release installs
 with any SDK its requirement accepts, so it can also install on an older
 platform whose SDK is in that range. It runs there only if that platform
 provides the services its handlers call, or the handlers fall back when a
@@ -275,9 +299,10 @@ runs the tests; the commands CI runs are in
 ## Contributing, security and licence
 
 - Read [Contributing](CONTRIBUTING.md) first. Every commit needs a DCO sign-off
-  (`git commit -s`) and follows Conventional Commits, because merges to `main`
-  drive releases: `feat`, `fix`, `perf` and `revert` commits publish a new
-  version.
+  (`git commit -s`) and follows Conventional Commits, because commits drive
+  releases: a `feat`, `fix` or `perf` commit, or a `git revert` (with its
+  `This reverts commit <sha>.` line), touching a package publishes a new
+  version of it at the next release.
 - Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes
   ([security@hegemony.sh](mailto:security@hegemony.sh)), and do not open
   public issues for them.
