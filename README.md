@@ -183,7 +183,7 @@ mkdir wheels && cd wheels
 for entry in $releases; do
   wheel=${entry%%=*} tag=${entry#*=}
   base="https://github.com/hegemony-sh/hegemony-step-plugins/releases/download/${tag}"
-  curl -fsSL "${base}/SHA256SUMS" -o "SHA256SUMS-${tag}"
+  curl -fsSL "${base}/SHA256SUMS" -o "SHA256SUMS-${tag}" || exit 1
   file=$(awk -v w="${wheel}-" 'index($2, w) == 1 && $2 ~ /\.whl$/ {print $2}' "SHA256SUMS-${tag}")
   [ -n "$file" ] && curl -fsSLO "${base}/${file}" || exit 1
   grep -F "  ${file}" "SHA256SUMS-${tag}" | sha256sum -c - || exit 1

@@ -302,6 +302,18 @@ def test_a_reverted_revert_since_the_tag_restores_the_commit(repo):
     assert [c.subject for c in released[repo / GENERAL]] == ["feat(general): add"]
 
 
+def test_an_edited_revert_message_cancels_nothing(repo):
+    _commit(repo, f"{GENERAL}/src.py", "feat(general): add")
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    _git(repo, "revert", "--no-commit", "HEAD")
+    _git(repo, "commit", "-m", f"revert: disable it\n\nThis reverts commit {head}.")
+    released = release_scope.scope("v0.1.0")
+    assert _names(repo, released) == [GENERAL]
+    assert len(released[repo / GENERAL]) == 2
+
+
 def test_the_first_release_releases_everything(repo):
     assert len(release_scope.scope(None)) == len(LAYOUT)
 
@@ -473,6 +485,15 @@ def test_changelog_files_a_breaking_footer_with_its_note():
         "### Breaking changes\n\n- bump: needs Python 3.13 and a new uv. (aaa1111)\n"
         "- mend: drops the old flag (bbb2222)\n" in text
     )
+
+
+def test_changelog_reads_a_breaking_note_that_starts_on_the_next_line():
+    message = (
+        "chore(deps)!: bump\n\nBREAKING CHANGE:\nneeds Python 3.13.\n\nRun uv sync.\n\n"
+        "Signed-off-by: Test <test@example.invalid>"
+    )
+    text = package_changelog.section("0.2.0", "2026-12-10", [Commit("bbb2222", message)], [])
+    assert "- bump: needs Python 3.13. Run uv sync. (bbb2222)\n" in text
 
 
 def test_changelog_keeps_a_fix_that_only_mentions_breaking_change_a_fix():

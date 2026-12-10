@@ -97,16 +97,18 @@ def is_breaking(message: str) -> bool:
 def breaking_note(message: str) -> str | None:
     """The text of a ``BREAKING CHANGE:`` footer on one line, or None.
 
-    It ends at a blank line or a trailer such as ``Signed-off-by:``.
+    The text may start on the next line and run over several paragraphs; it
+    ends at a trailer such as ``Signed-off-by:``.
     """
     match = _BREAKING_FOOTER.search(message)
     if match is None:
         return None
     lines = []
     for line in message[match.end() :].splitlines():
-        if not line.strip() or (lines and _TRAILER.match(line)):
+        if lines and _TRAILER.match(line):
             break
-        lines.append(line.strip())
+        if line.strip():
+            lines.append(line.strip())
     return " ".join(lines) or None
 
 
@@ -179,17 +181,25 @@ def commits_since(
         sha, _, message = rest.partition("\x1f")
         if full:
             entries.append((full, Commit(sha, message.strip())))
-    in_range = {full for full, _ in entries}
+    headers = {full: commit.message.split("\n", 1)[0] for full, commit in entries}
     cancelled: set[str] = set()
-    # Newest first, as semantic-release reads them: a revert already cancelled
-    # by a later revert of it cancels nothing, so a reverted revert restores
-    # the original commit.
+    # Newest first, as semantic-release reads them. A revert cancels the commit
+    # whose full hash and header it names, once: a revert already cancelled by a
+    # later revert of it cancels nothing, so a reverted revert restores the
+    # original commit, and an edited revert message cancels nothing.
     for full, commit in entries:
         if full in cancelled:
             continue
         revert = _REVERT.match(commit.message)
-        if revert and revert.group(2) in in_range:
-            cancelled.update((full, revert.group(2)))
+        if revert is None:
+            continue
+        reverted = revert.group(2)
+        if (
+            reverted != full
+            and reverted not in cancelled
+            and headers.get(reverted) == revert.group(1).strip()
+        ):
+            cancelled.update((full, reverted))
     return [
         commit
         for full, commit in entries
