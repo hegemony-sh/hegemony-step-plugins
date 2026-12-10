@@ -14,7 +14,9 @@
 # which the steps' version settings name.
 #
 # Publishing the GitHub Release vX.Y.Z (the Release workflow does, with
-# the release GitHub App) publishes X.Y.Z and X.Y from its tag. Not the tag push: the
+# the release GitHub App) publishes X.Y.Z and X.Y from its tag, for each image
+# whose step (matrix.owner) the release publishes; the others keep the image
+# of the release that last published their step. Not the tag push: the
 # tagged release commit says [skip ci], which stops every push-triggered run,
 # tag pushes included. The steps' defaults name X.Y, which
 # scripts/set_version.py moves with every release and the release commit
@@ -87,6 +89,9 @@ jobs:
       matrix:
         include:
           - image: ansible-runner
+            # The step package that defaults to the image: a release
+            # publishes the image only when it publishes that package.
+            owner: plugins/steps_ansible
             description: Default execution image of the Hegemony ansible.playbook step
             # What the image contains (no Hegemony code); its notices list each component.
             licenses: GPL-3.0-or-later AND GPL-2.0-only AND GPL-2.0-or-later AND LGPL-2.1-or-later AND Python-2.0 AND Apache-2.0 AND MIT AND BSD-3-Clause AND MPL-2.0 AND SSH-OpenSSH
@@ -102,22 +107,26 @@ jobs:
             # entries against variants.json.
             variant: "2.19"
           - image: ansible-runner
+            owner: plugins/steps_ansible
             name: ansible-runner (ansible-core 2.21)
             description: Execution image of the Hegemony ansible.playbook step with ansible-core 2.21
             licenses: GPL-3.0-or-later AND GPL-2.0-only AND GPL-2.0-or-later AND LGPL-2.1-or-later AND Python-2.0 AND Apache-2.0 AND MIT AND BSD-3-Clause AND MPL-2.0 AND SSH-OpenSSH
             variant: "2.21"
           - image: opentofu-runner
+            owner: plugins/steps_tf
             description: Default OpenTofu image of the Hegemony tf.plan and tf.apply steps
             licenses: MPL-2.0 AND BSD-3-Clause AND Apache-2.0 AND MIT AND GPL-2.0-only AND GPL-2.0-or-later AND SSH-OpenSSH
             default_file: plugins/steps_tf/src/hegemony_steps_tf/common.py
             default_line: '    "opentofu": "{image}",'
             variant: "1.12"
           - image: opentofu-runner
+            owner: plugins/steps_tf
             name: opentofu-runner (OpenTofu 1.13)
             description: OpenTofu 1.13 image of the Hegemony tf.plan and tf.apply steps
             licenses: MPL-2.0 AND BSD-3-Clause AND Apache-2.0 AND MIT AND GPL-2.0-only AND GPL-2.0-or-later AND SSH-OpenSSH
             variant: "1.13"
           - image: git-runner
+            owner: plugins/steps_git
             description: Default execution image of the Hegemony git.commit step
             licenses: GPL-2.0-only AND GPL-2.0-or-later AND MIT AND MPL-2.0 AND Apache-2.0
             default_file: plugins/steps_git/src/hegemony_steps_git/commit.py
@@ -171,10 +180,30 @@ jobs:
           ref: ${{ steps.release.outputs.ref }}
           persist-credentials: false
 
+      # A release publishes only the packages that changed; the others keep
+      # the version of the release that last published them. An image whose
+      # step this release does not publish keeps that release's image too:
+      # the job skips every later step and succeeds.
+      - name: Is the image's step in this release
+        id: owner
+        if: steps.release.outputs.publish == 'true'
+        env:
+          OWNER: ${{ matrix.owner }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          owner_version="$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["project"]["version"])' "${OWNER}/pyproject.toml")"
+          if [ "$owner_version" = "$VERSION" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::${OWNER} stays at ${owner_version}, so ${IMAGE} keeps that release's image"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # The tag's own step must name this minor version, or the release would
       # publish an image its wheels never pull.
       - name: Check the step names this release's image
-        if: steps.release.outputs.publish == 'true' && matrix.default_file
+        if: steps.owner.outputs.skip == 'false' && matrix.default_file
         env:
           EXPECTED: ${{ env.IMAGE }}:${{ steps.release.outputs.minor }}
           DEFAULT_FILE: ${{ matrix.default_file }}
@@ -192,6 +221,7 @@ jobs:
       # defaults and gets the plain tags only.
       - name: Variant
         id: variant
+        if: steps.owner.outputs.skip != 'true'
         env:
           NAME: ${{ matrix.image }}
           VARIANT: ${{ matrix.variant }}
@@ -230,10 +260,12 @@ jobs:
           PY
 
       - name: Set up Docker Buildx
+        if: steps.owner.outputs.skip != 'true'
         uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3
 
       - name: Image labels
         id: labels
+        if: steps.owner.outputs.skip != 'true'
         env:
           VERSION: ${{ steps.release.outputs.version }}
           REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
@@ -266,7 +298,7 @@ jobs:
           push: false
 
       - name: Log in to GHCR
-        if: steps.release.outputs.publish == 'true'
+        if: steps.release.outputs.publish == 'true' && steps.owner.outputs.skip != 'true'
         uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3
         with:
           registry: ghcr.io
@@ -276,7 +308,7 @@ jobs:
       # Reachable only as IMAGE@sha256:... until the promote step below.
       - name: Build and push by digest
         id: build
-        if: steps.release.outputs.publish == 'true'
+        if: steps.release.outputs.publish == 'true' && steps.owner.outputs.skip != 'true'
         uses: docker/build-push-action@14487ce63c7a62a4a324b0bfb37086795e31c6c1 # v6
         with:
           context: images/${{ matrix.image }}
@@ -289,6 +321,7 @@ jobs:
 
       - name: Image reference
         id: ref
+        if: steps.owner.outputs.skip != 'true'
         env:
           PUBLISH: ${{ steps.release.outputs.publish }}
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -304,6 +337,7 @@ jobs:
       # variant it also checks the tool has the version variants.json names,
       # so a build that ignored its build arguments never gets a variant's tag.
       - name: Smoke test
+        if: steps.owner.outputs.skip != 'true'
         env:
           IMAGE_REF: ${{ steps.ref.outputs.image }}
           NAME: ${{ matrix.image }}
@@ -315,6 +349,7 @@ jobs:
       # request the same way, so an image the release would refuse is caught
       # before it merges. Findings with no fix are reported by the next step.
       - name: Scan with Trivy
+        if: steps.owner.outputs.skip != 'true'
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
         with:
           image-ref: ${{ steps.ref.outputs.image }}
@@ -340,14 +375,14 @@ jobs:
       # Every publishing run starts at its release tag (checked above), so
       # the README's verify commands accept only images.yml@refs/tags/vX.Y.Z.
       - name: Install cosign
-        if: steps.release.outputs.publish == 'true'
+        if: steps.release.outputs.publish == 'true' && steps.owner.outputs.skip != 'true'
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
 
       # SLSA build provenance (no predicate given), kept with the repository's
       # attestations and pushed to the registry beside the image. It names
       # the run's commit, which is the tag's commit built here.
       - name: Attest build provenance
-        if: steps.release.outputs.publish == 'true'
+        if: steps.release.outputs.publish == 'true' && steps.owner.outputs.skip != 'true'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
@@ -356,7 +391,7 @@ jobs:
           create-storage-record: false
 
       - name: Sign the scanned digest
-        if: steps.release.outputs.publish == 'true'
+        if: steps.release.outputs.publish == 'true' && steps.owner.outputs.skip != 'true'
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "${IMAGE}@${DIGEST}"
@@ -367,7 +402,7 @@ jobs:
       # before its own run starts, and that run needs minutes to get here, so
       # an older run that passed this check has written its tags long before.
       - name: Promote the scanned digest to the release tags
-        if: steps.release.outputs.publish == 'true'
+        if: steps.release.outputs.publish == 'true' && steps.owner.outputs.skip != 'true'
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
           VERSION: ${{ steps.release.outputs.version }}

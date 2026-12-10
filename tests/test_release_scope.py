@@ -288,6 +288,36 @@ def test_notes_give_the_sdk_its_own_version(repo, capsys):
     )
 
 
+def _add_new_package(repo, monkeypatch):
+    """A package added since v0.1.0 by a commit that releases nothing."""
+    _commit(
+        repo,
+        "plugins/steps_new/pyproject.toml",
+        "chore: add a package",
+        _pyproject("hegemony-steps-new", "0.1.0", ["hegemony-step-sdk>=1.1,<2"]),
+    )
+    new = repo / "plugins" / "steps_new"
+    monkeypatch.setattr(release_scope, "PACKAGE_DIRS", (*release_scope.PACKAGE_DIRS, new))
+
+
+def test_notes_publish_a_new_package_without_commits_of_its_own(repo, monkeypatch, capsys):
+    _add_new_package(repo, monkeypatch)
+    _commit(repo, f"{GENERAL}/src.py", "fix(general): mend")
+    assert release_scope.main(["--since", "v0.1.0", "--notes", "0.1.1"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "| `hegemony-steps-general` | 0.1.1 | yes |" in lines
+    assert lines[-1] == "| `hegemony-steps-new` | 0.1.1 | yes |"
+
+
+def test_the_listing_says_a_package_is_new(repo, monkeypatch, capsys):
+    _add_new_package(repo, monkeypatch)
+    assert release_scope.main(["--since", "v0.1.0"]) == 0
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        "  plugins/steps_new",
+        "    - new since v0.1.0",
+    ]
+
+
 def test_notes_are_empty_when_nothing_is_released(repo, capsys):
     assert release_scope.main(["--since", "v0.1.0", "--notes", "0.2.0"]) == 0
     assert capsys.readouterr().out == ""

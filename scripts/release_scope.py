@@ -269,10 +269,12 @@ def notes(planned: Scope, version: str) -> str:
             mark, package_version = "", project["version"]
         else:
             package_version = release_version(package_dir, version)
-            if planned.released[package_dir] or package_dir == SDK_DIR:
+            dependencies = planned.dependencies[package_dir]
+            # A package with no commit of its own and no moved dependency is
+            # new since the last release (or this is the first one).
+            if planned.released[package_dir] or package_dir == SDK_DIR or not dependencies:
                 mark = "yes"
             else:
-                dependencies = planned.dependencies[package_dir]
                 plural = "s" if len(dependencies) > 1 else ""
                 mark = f"yes, for the new {_dependency_names(dependencies)} version{plural}"
         lines.append(f"| `{project['name']}` | {package_version} | {mark} |")
@@ -316,6 +318,8 @@ def main(argv: list[str] | None = None) -> int:
         dependencies = planned.dependencies[package_dir]
         if dependencies:
             reasons.append(f"new version of {_dependency_names(dependencies)}")
+        if not reasons:
+            reasons = ["first release" if since is None else f"new since {since}"]
         print(f"  {name}")
         for reason in reasons:
             print(f"    - {reason}")

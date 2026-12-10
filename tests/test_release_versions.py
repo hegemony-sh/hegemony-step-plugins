@@ -268,6 +268,20 @@ def test_the_images_workflow_builds_every_series_and_only_the_default_gets_the_p
     assert all("variant" not in entry for entry in entries if entry["image"] == "git-runner")
 
 
+def test_each_image_entry_names_the_step_that_defaults_to_it():
+    """The Images workflow publishes an image only when the release publishes
+    its owner, the step package whose version it compares with the tag."""
+    paths = _script("package_paths")
+    workflow = yaml.safe_load(
+        (paths.ROOT / ".github" / "workflows" / "images.yml").read_text(encoding="utf-8")
+    )
+    entries = workflow["jobs"]["image"]["strategy"]["matrix"]["include"]
+    owners = {image.directory.name: image.owner for image in paths.RUNNER_IMAGES}
+    assert {entry["image"] for entry in entries} == set(owners)
+    for entry in entries:
+        assert paths.ROOT / entry["owner"] == owners[entry["image"]], entry
+
+
 def test_a_patch_release_may_not_drop_a_series_a_step_can_choose():
     verifier = _script("verify_release_version")
     paths = _script("package_paths")
