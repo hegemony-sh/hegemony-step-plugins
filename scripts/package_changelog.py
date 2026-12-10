@@ -48,6 +48,9 @@ _KEYS = {key for key, _ in _SECTIONS}
 def _section_of(commit: Commit) -> tuple[str, str]:
     """(section key, entry text) of a commit."""
     match = _TYPE.match(commit.subject)
+    if match is None and is_breaking(commit.message):
+        note = breaking_note(commit.message)
+        return ("breaking", f"{commit.subject}: {note}" if note else commit.subject)
     if match is None:
         # A plain git revert (Revert "..."), or a subject with no type.
         key = "revert" if commit.subject.startswith("Revert ") else "other"

@@ -22,9 +22,10 @@ Since the last release tag:
 - A package that depends on a released package of this repository is
   released too when its requirement on it moves: always for an exact pin
   (``==``: the transports and ``hegemony-transport-support`` on the SDK, a
-  step on a sibling step wheel such as ``hegemony-steps-container``), and for
-  a range (a step's ``>=X.Y,<X+1`` on the SDK) when the range differs from the
-  last tag's. This repeats until nothing more is added.
+  step on a sibling step wheel such as ``hegemony-steps-container``) and for
+  any requirement on a sibling wheel (scripts/set_version.py pins those
+  exactly, whatever they say), and for a range on the SDK (a step's
+  ``>=X.Y,<X+1``) when the range differs from the last tag's. This repeats until nothing more is added.
 
 Every package but the SDK that is released takes the release version, so a
 release always publishes at least one package at the tag's version: an SDK
@@ -273,7 +274,13 @@ def plan(since: str | None) -> Scope:
                 by_name[name]
                 for name, requirement in requirements.items()
                 if by_name.get(name) in released
-                and (_is_exact(requirement) or requirement != old_requirements.get(name))
+                and (
+                    # set_version pins every sibling wheel exactly, whatever
+                    # the requirement says; only the SDK keeps a range.
+                    by_name[name] != SDK_DIR
+                    or _is_exact(requirement)
+                    or requirement != old_requirements.get(name)
+                )
             ]
             if moved and dependencies.get(package_dir) != moved:
                 dependencies[package_dir] = moved

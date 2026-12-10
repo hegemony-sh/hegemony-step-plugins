@@ -145,12 +145,15 @@ as a wheel and an sdist, under the package names (`hegemony-step-sdk`,
 `hegemony-steps-http`, ...; [Packages](#packages) links each one):
 
 ```bash
-uv pip install hegemony-steps-netbox==X.Y.Z   # or: pip install hegemony-steps-netbox==X.Y.Z
+uv pip install hegemony-steps-netbox==X.Y.Z hegemony-step-sdk==A.B.C
+# or: pip install hegemony-steps-netbox==X.Y.Z hegemony-step-sdk==A.B.C
 ```
 
-Here `X.Y.Z` is the package's version, not necessarily the newest tag. The
-installer pulls in the dependencies at the versions it pins
-(`hegemony-step-sdk` and, here, `hegemony-steps-http`). The release workflow
+Here `X.Y.Z` is the package's version, not necessarily the newest tag, and
+`A.B.C` the SDK's version in the same table: a plugin accepts a range of SDK
+versions, so without the pin the installer may take a newer SDK than the
+tag holds. It pulls in the other dependencies at the versions they are
+pinned to (here `hegemony-steps-http`). The release workflow
 uploads the files with PyPI's trusted publishing, together with PEP 740
 attestations that PyPI shows on each file's page. They are the same files as
 the GitHub Release's, so `gh attestation verify` below works on a file
@@ -182,8 +185,8 @@ for entry in $releases; do
   base="https://github.com/hegemony-sh/hegemony-step-plugins/releases/download/${tag}"
   curl -fsSL "${base}/SHA256SUMS" -o "SHA256SUMS-${tag}"
   file=$(awk -v w="${wheel}-" 'index($2, w) == 1 && $2 ~ /\.whl$/ {print $2}' "SHA256SUMS-${tag}")
-  curl -fsSLO "${base}/${file}"
-  sha256sum -c --ignore-missing "SHA256SUMS-${tag}" || exit 1
+  [ -n "$file" ] && curl -fsSLO "${base}/${file}" || exit 1
+  grep -F "  ${file}" "SHA256SUMS-${tag}" | sha256sum -c - || exit 1
 done
 (
   for wheel in ./hegemony_*.whl; do

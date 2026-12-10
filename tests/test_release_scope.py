@@ -188,6 +188,21 @@ def test_a_released_step_releases_the_steps_that_pin_it(repo):
     assert planned.dependencies[repo / ANSIBLE] == [repo / CONTAINER]
 
 
+def test_a_range_on_a_released_sibling_releases_the_step_too(repo):
+    # scripts/set_version.py pins it exactly, so the step must be released
+    # with it, or the release check would then expect a version it lacks.
+    name, version, _ = LAYOUT[ANSIBLE]
+    ranged = _pyproject(
+        name, version, ["hegemony-step-sdk>=1.1,<2", "hegemony-steps-container>=0.1"]
+    )
+    _commit(repo, f"{ANSIBLE}/pyproject.toml", "chore: range pin", ranged)
+    _git(repo, "tag", "-f", "v0.1.0")
+    _commit(repo, f"{CONTAINER}/src.py", "fix(container): mend")
+    planned = release_scope.plan("v0.1.0")
+    assert _names(repo, planned.released) == [CONTAINER, ANSIBLE]
+    assert planned.dependencies[repo / ANSIBLE] == [repo / CONTAINER]
+
+
 def test_released_transport_support_releases_the_transports(repo):
     _commit(repo, f"{SUPPORT}/src.py", "fix(ssh): mend")
     assert _names(repo, release_scope.scope("v0.1.0")) == [SUPPORT, NETMIKO]
@@ -446,6 +461,19 @@ def test_changelog_keeps_a_fix_that_only_mentions_breaking_change_a_fix():
     text = package_changelog.section("0.2.0", "2026-01-02", commits, [])
     assert "### Bug fixes\n\n- handle the literal BREAKING CHANGE: token (aaa1111)" in text
     assert "Breaking changes" not in text
+
+
+def test_changelog_files_a_breaking_footer_on_a_plain_revert():
+    commits = [
+        Commit(
+            "aaa1111",
+            'Revert "feat: add"\n\nThis reverts commit 0123abc.\n\nBREAKING CHANGE: drops add',
+        ),
+        Commit("bbb2222", 'Revert "fix: mend"\n\nThis reverts commit 4567def.'),
+    ]
+    text = package_changelog.section("0.2.0", "2026-01-02", commits, [])
+    assert '### Breaking changes\n\n- Revert "feat: add": drops add (aaa1111)\n' in text
+    assert '### Reverts\n\n- Revert "fix: mend" (bbb2222)\n' in text
 
 
 def test_changelog_names_the_dependencies_that_moved():

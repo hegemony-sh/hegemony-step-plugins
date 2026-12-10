@@ -185,7 +185,9 @@ a revert, releases each package whose directory it touches, and the other
 types release nothing. A revert counts only when its message carries the
 `This reverts commit <sha>.` line that `git revert` writes. Use `docs`, `ci`,
 `test`, `refactor` and `chore` for changes that must not ship, and `fix` or
-`feat` only for a change to the packages themselves.
+`feat` only for a change to the packages themselves. A breaking change ships
+whatever its type: `chore!:`, `refactor!:` or a `BREAKING CHANGE:` footer
+releases each package the commit touches.
 
 ## Documentation
 
@@ -226,7 +228,9 @@ The workflow first lists the packages to release (`scripts/release_scope.py`):
   `hegemony-steps-ansible`, `opentofu-runner` for `hegemony-steps-tf`,
   `git-runner` for `hegemony-steps-git`). The paths decide, not the scope: a
   `fix(ci)` touching only workflows releases nothing, and a commit reverted
-  (by `git revert`) before the release counts for neither side;
+  (by `git revert`) before the release counts for neither side when both
+  are since the last tag (the revert of a commit an earlier release
+  published still releases the package);
 - the SDK when its own version moved since the last tag (next section),
   whatever the commit types;
 - every package whose requirement on a released package of this repository
