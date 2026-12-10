@@ -181,7 +181,12 @@ def commits_since(
             entries.append((full, Commit(sha, message.strip())))
     in_range = {full for full, _ in entries}
     cancelled: set[str] = set()
+    # Newest first, as semantic-release reads them: a revert already cancelled
+    # by a later revert of it cancels nothing, so a reverted revert restores
+    # the original commit.
     for full, commit in entries:
+        if full in cancelled:
+            continue
         revert = _REVERT.match(commit.message)
         if revert and revert.group(2) in in_range:
             cancelled.update((full, revert.group(2)))

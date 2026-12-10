@@ -268,6 +268,16 @@ def _revert_last(repo: Path) -> None:
     _git(repo, "revert", "--no-edit", "HEAD")
 
 
+def _revert_the_revert(root: Path) -> None:
+    """Revert HEAD with the message git before 2.43 wrote ("Reapply" since)."""
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    _git(root, "revert", "--no-commit", "HEAD")
+    subject = 'Revert "Revert "feat(general): add""'
+    _git(root, "commit", "-m", f"{subject}\n\nThis reverts commit {head}.")
+
+
 def test_a_commit_and_its_revert_since_the_tag_release_nothing(repo):
     _commit(repo, f"{GENERAL}/src.py", "feat(general): add")
     _revert_last(repo)
@@ -281,6 +291,15 @@ def test_a_revert_of_a_commit_before_the_tag_releases(repo):
     released = release_scope.scope("v0.2.0")
     assert _names(repo, released) == [GENERAL]
     assert released[repo / GENERAL][0].subject == 'Revert "feat(general): add"'
+
+
+def test_a_reverted_revert_since_the_tag_restores_the_commit(repo):
+    _commit(repo, f"{GENERAL}/src.py", "feat(general): add")
+    _revert_last(repo)
+    _revert_the_revert(repo)
+    released = release_scope.scope("v0.1.0")
+    assert _names(repo, released) == [GENERAL]
+    assert [c.subject for c in released[repo / GENERAL]] == ["feat(general): add"]
 
 
 def test_the_first_release_releases_everything(repo):
