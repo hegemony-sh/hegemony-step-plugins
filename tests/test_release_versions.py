@@ -473,3 +473,21 @@ def test_a_breaking_change_of_any_type_releases():
 
     assert {"breaking": True, "release": "minor"} in rules
     assert [rule for rule in rules if rule.get("release") is False] == []
+
+
+def test_semantic_release_asks_the_scope_for_a_release_too():
+    """The commit analyzer alone would release nothing for a package the scope
+    releases without a releasable commit (an SDK version moved by a refactor, a
+    package added by a chore); the exec plugin's analyzer asks for a patch."""
+    paths = _script("package_paths")
+    releaserc = json.loads((paths.ROOT / ".releaserc.json").read_text(encoding="utf-8"))
+    names = [plugin[0] if isinstance(plugin, list) else plugin for plugin in releaserc["plugins"]]
+    (command,) = [
+        plugin[1]["analyzeCommitsCmd"]
+        for plugin in releaserc["plugins"]
+        if isinstance(plugin, list) and plugin[0] == "@semantic-release/exec"
+    ]
+
+    assert names.index("@semantic-release/commit-analyzer") < names.index("@semantic-release/exec")
+    assert command.startswith("python3 scripts/release_scope.py --since ")
+    assert command.endswith(" --release-type")

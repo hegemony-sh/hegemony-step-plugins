@@ -16,8 +16,8 @@ Since the last release tag:
   ``feat``, ``fix``, ``perf``, a revert that names the reverted commit (as
   ``git revert`` writes it) or a breaking change, as ``.releaserc.json``
   releases. A ``ci``, ``test`` or ``docs`` commit, or a ``fix`` that touches
-  no package directory, releases nothing. So does a package the last tag did
-  not have yet.
+  no package directory, releases nothing. A package the last tag did not
+  have yet is released whatever its commits.
 - A package that depends on a released package of this repository is
   released too when its requirement on it moves: always for an exact pin
   (``==``: the transports and ``hegemony-transport-support`` on the SDK, a
@@ -34,6 +34,12 @@ Usage:
     python scripts/release_scope.py --since v0.59.2
     python scripts/release_scope.py --github-output    # any=… and packages=… lines
     python scripts/release_scope.py --notes 0.60.0     # the release notes' package table
+    python scripts/release_scope.py --release-type     # patch when anything is released
+
+``--release-type`` is semantic-release's second commit analyzer. The first
+reads only the commit types, so an SDK version moved by a ``refactor`` or a
+package added by a ``chore`` would release nothing; this one asks for at
+least a patch whenever a package is released, and the larger of the two wins.
 
 The default output lists one package directory per line with the commit
 subjects that release it, for a person to read.
@@ -290,6 +296,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Print any=true|false and packages=<space-separated directories>",
     )
     parser.add_argument(
+        "--release-type",
+        action="store_true",
+        help="Print patch when a package is released, else nothing (for semantic-release)",
+    )
+    parser.add_argument(
         "--notes",
         metavar="VERSION",
         help="Print the release notes' table of every package, the released ones at VERSION",
@@ -299,6 +310,10 @@ def main(argv: list[str] | None = None) -> int:
     planned = plan(since)
     released = planned.released
     names = [_rel(package_dir) for package_dir in released]
+    if args.release_type:
+        if released:
+            print("patch")
+        return 0
     if args.notes:
         if released:
             print(notes(planned, args.notes.removeprefix("v")))

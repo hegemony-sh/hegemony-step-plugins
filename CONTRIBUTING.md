@@ -241,7 +241,9 @@ When no package qualifies the run stops there. Otherwise it calls the shared
 [`plugin-release.yml`](https://github.com/hegemony-sh/hegemony-github-workflows)
 workflow, which runs [semantic-release](https://semantic-release.gitbook.io/):
 it reads the Conventional Commits since the last tag, derives the next
-version from them, sets it on the packages to release except the SDK, pins
+version from them (at least a patch whenever a package qualifies, so an SDK
+version moved by a `refactor` or a package added by a `chore` still
+releases), sets it on the packages to release except the SDK, pins
 every sibling wheel to that wheel's version and rewrites every SDK pin from
 the SDK's own version (`scripts/set_version.py --since`), refreshes
 `uv.lock`, prepends each released package's own `CHANGELOG.md`

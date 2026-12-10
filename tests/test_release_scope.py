@@ -318,6 +318,26 @@ def test_the_listing_says_a_package_is_new(repo, monkeypatch, capsys):
     ]
 
 
+def test_release_type_asks_for_a_patch_when_only_a_new_package_is_released(
+    repo, monkeypatch, capsys
+):
+    # The commit analyzer finds no releasable commit here; this keeps the release.
+    _add_new_package(repo, monkeypatch)
+    assert release_scope.main(["--since", "v0.1.0", "--release-type"]) == 0
+    assert capsys.readouterr().out == "patch\n"
+
+
+def test_release_type_asks_for_a_patch_for_an_sdk_version_moved_by_a_refactor(repo, capsys):
+    _bump_sdk(repo, "1.1.1", "hegemony-step-sdk>=1.1,<2", "refactor(sdk): tidy")
+    assert release_scope.main(["--since", "v0.1.0", "--release-type"]) == 0
+    assert capsys.readouterr().out == "patch\n"
+
+
+def test_release_type_is_empty_when_nothing_is_released(repo, capsys):
+    assert release_scope.main(["--since", "v0.1.0", "--release-type"]) == 0
+    assert capsys.readouterr().out == ""
+
+
 def test_notes_are_empty_when_nothing_is_released(repo, capsys):
     assert release_scope.main(["--since", "v0.1.0", "--notes", "0.2.0"]) == 0
     assert capsys.readouterr().out == ""
