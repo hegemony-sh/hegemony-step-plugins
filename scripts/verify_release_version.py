@@ -3,7 +3,14 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""Verify a release tag matches every package version, sibling-wheel pin, and image tag.
+"""Verify a release tag matches the package versions, sibling-wheel pins, and image tags.
+
+Without ``--since`` every package but the SDK must carry the tag's version.
+With ``--since LAST_TAG`` (what the release does) the packages
+``release_scope.py`` picks must carry it and every other package must keep
+its version from LAST_TAG. Either way each pin on a sibling wheel names that
+wheel's version, and each runner image tag the minor version of the step
+package that defaults to it.
 
 The SDK has its own version (scripts/sdk_version.py): it must agree with its
 ABI version, every wheel must pin it in the form its kind takes, and it must
@@ -33,22 +40,29 @@ from package_paths import (
     ROOT,
     RUNNER_IMAGES,
 )
+from release_scope import scope
 
 #: A requirement's name, extras and version constraint (markers split off first).
 REQUIREMENT = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)")
-#: Another wheel of this monorepo, by normalized name, apart from the SDK: they
-#: release in lockstep, so each must be pinned exactly, whatever its
-#: constraint says.
+#: Another wheel of this monorepo, by normalized name, apart from the SDK: each
+#: must be pinned exactly to that wheel's version, whatever its constraint says.
 SIBLING_NAME = re.compile(r"hegemony-(?:steps|probe|transport)-[a-z0-9-]+")
 
 
-def sibling_pin_failure(package: str, dependency: str, version: str) -> str | None:
-    """Why ``dependency`` of ``package`` is not an exact pin on ``version``, if it is a sibling."""
+def sibling_name(dependency: str) -> str | None:
+    """The normalized name ``dependency`` requires, if it is a sibling wheel."""
     match = REQUIREMENT.fullmatch(dependency.split(";", 1)[0].strip())
     if match is None:
         return None
     name = re.sub(r"[-_.]+", "-", match.group(1)).lower()
-    if not SIBLING_NAME.fullmatch(name) or "".join(match.group(3).split()) == f"=={version}":
+    return name if SIBLING_NAME.fullmatch(name) else None
+
+
+def sibling_pin_failure(package: str, dependency: str, version: str) -> str | None:
+    """Why ``dependency`` of ``package`` is not an exact pin on ``version``, if it is a sibling."""
+    name = sibling_name(dependency)
+    match = REQUIREMENT.fullmatch(dependency.split(";", 1)[0].strip())
+    if name is None or match is None or "".join(match.group(3).split()) == f"=={version}":
         return None
     return f"{package} must pin {name}=={version}, not {dependency}"
 
@@ -254,6 +268,12 @@ def _name_and_dependencies(package_dir) -> tuple[str, list[str]]:
     return metadata["name"], list(metadata.get("dependencies", []))
 
 
+def _version_at(tag: str, pyproject) -> str | None:
+    """The version of ``pyproject`` at ``tag``; None when the tag has no such package."""
+    text = _read_at(tag, pyproject.relative_to(ROOT).as_posix())
+    return tomllib.loads(text)["project"]["version"] if text is not None else None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -262,6 +282,10 @@ def main() -> None:
         default=os.environ.get("GITHUB_REF_NAME", ""),
         help="Release tag, usually vX.Y.Z",
     )
+    parser.add_argument(
+        "--since",
+        help="Last release tag: only the packages released since it carry the new version",
+    )
     args = parser.parse_args()
     version = args.tag.removeprefix("v")
     if not version:
@@ -269,18 +293,37 @@ def main() -> None:
 
     failures: list[str] = []
 
+    since = args.since or None
+    bumped = set(RELEASE_DIRS) if since is None else set(scope(since))
+    if not bumped & set(RELEASE_DIRS):
+        # The tag must be the version of at least one package it publishes.
+        failures.append(f"no package but the SDK is released since {since}")
     for package_dir in RELEASE_DIRS:
-        metadata = _project_metadata(package_dir / "pyproject.toml")
-        if metadata["version"] != version:
+        pyproject = package_dir / "pyproject.toml"
+        metadata = _project_metadata(pyproject)
+        expected = version
+        if package_dir not in bumped and since is not None:
+            expected = _version_at(since, pyproject) or version
+        if metadata["version"] != expected:
             failures.append(
-                f"{metadata['name']} version is {metadata['version']}, expected {version}"
+                f"{metadata['name']} version is {metadata['version']}, expected {expected}"
             )
 
+    versions = {
+        re.sub(r"[-_.]+", "-", metadata["name"]).lower(): metadata["version"]
+        for metadata in (_project_metadata(path / "pyproject.toml") for path in PLUGIN_DIRS)
+    }
     for plugin_dir in PLUGIN_DIRS:
         metadata = _project_metadata(plugin_dir / "pyproject.toml")
-        # Pins on sibling wheels of this monorepo release in lockstep.
+        # Each pin on a sibling wheel names that wheel's version.
         for dependency in metadata["dependencies"]:
-            failure = sibling_pin_failure(metadata["name"], dependency, version)
+            name = sibling_name(dependency)
+            if name is None:
+                continue
+            if name not in versions:
+                failures.append(f"{metadata['name']} requires {name}, not a package here")
+                continue
+            failure = sibling_pin_failure(metadata["name"], dependency, versions[name])
             if failure:
                 failures.append(failure)
 
@@ -289,9 +332,11 @@ def main() -> None:
     failures.extend(sdk_version.check(release=version))
 
     for image in RUNNER_IMAGES:
+        # The step's own version: the image was published for that release's tag.
+        owner_version = _project_metadata(image.owner / "pyproject.toml")["version"]
         for path in image.files:
             text = path.read_text(encoding="utf-8")
-            failures.extend(runner_image_failures(path, text, version, image.repository))
+            failures.extend(runner_image_failures(path, text, owner_version, image.repository))
         failure = default_image_failure(image)
         if failure:
             failures.append(failure)
