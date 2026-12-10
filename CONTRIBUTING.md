@@ -229,8 +229,12 @@ The workflow first lists the packages to release (`scripts/release_scope.py`):
   `git-runner` for `hegemony-steps-git`). The paths decide, not the scope: a
   `fix(ci)` touching only workflows releases nothing, and a commit reverted
   (by `git revert`) before the release counts for neither side when both
-  are since the last tag (the revert of a commit an earlier release
-  published still releases the package);
+  are since the last tag and the revert keeps the message `git revert`
+  writes, quoting the original subject and its full hash (the revert of a
+  commit an earlier release published still releases the package, and so
+  does a revert whose subject was edited; git 2.43 and later write a revert
+  of a revert as `Reapply "..."`, which is not a revert and releases
+  nothing, so the original commit and its revert still cancel);
 - the SDK when its own version moved since the last tag (next section),
   whatever the commit types;
 - every package whose requirement on a released package of this repository

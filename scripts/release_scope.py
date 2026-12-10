@@ -81,8 +81,8 @@ _BREAKING_FOOTER = re.compile(r"^BREAKING[ -]CHANGE:\s", re.MULTILINE)
 _REVERT = re.compile(
     r'^(?:Revert|revert:)\s"?([\s\S]+?)"?\s*This reverts commit (\w*)\.', re.IGNORECASE
 )
-# A git trailer line, such as Signed-off-by: or Co-Authored-By:.
-_TRAILER = re.compile(r"^[A-Za-z][A-Za-z0-9-]*: ")
+# A git trailer line (Signed-off-by:, Refs:) or an issue reference (Closes #12).
+_TRAILER = re.compile(r"^[A-Za-z][A-Za-z0-9-]*(?::\s| #\d)")
 #: A requirement's distribution name; the rest is its extras, constraint and marker.
 _REQUIREMENT_NAME = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 
@@ -181,7 +181,7 @@ def commits_since(
         sha, _, message = rest.partition("\x1f")
         if full:
             entries.append((full, Commit(sha, message.strip())))
-    headers = {full: commit.message.split("\n", 1)[0] for full, commit in entries}
+    headers = {full: commit.message.split("\n", 1)[0].strip() for full, commit in entries}
     cancelled: set[str] = set()
     # Newest first, as semantic-release reads them. A revert cancels the commit
     # whose full hash and header it names, once: a revert already cancelled by a
