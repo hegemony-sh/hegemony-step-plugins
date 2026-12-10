@@ -17,7 +17,8 @@ Since the last release tag:
   ``git revert`` writes it) or a breaking change, as ``.releaserc.json``
   releases. A ``ci``, ``test`` or ``docs`` commit, or a ``fix`` that touches
   no package directory, releases nothing. A package the last tag did not
-  have yet is released whatever its commits.
+  have yet is released whatever its commits. A commit and its ``git revert``
+  both since the tag cancel out, as they do for semantic-release.
 - A package that depends on a released package of this repository is
   released too when its requirement on it moves: always for an exact pin
   (``==``: the transports and ``hegemony-transport-support`` on the SDK, a
@@ -79,8 +80,33 @@ _BREAKING_FOOTER = re.compile(r"^BREAKING[ -]CHANGE:\s", re.MULTILINE)
 _REVERT = re.compile(
     r'^(?:Revert|revert:)\s"?([\s\S]+?)"?\s*This reverts commit (\w*)\.', re.IGNORECASE
 )
+# A git trailer line, such as Signed-off-by: or Co-Authored-By:.
+_TRAILER = re.compile(r"^[A-Za-z][A-Za-z0-9-]*: ")
 #: A requirement's distribution name; the rest is its extras, constraint and marker.
 _REQUIREMENT_NAME = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
+
+
+def is_breaking(message: str) -> bool:
+    """Whether a commit message marks a breaking change: ``!`` before the
+    header's colon, or a ``BREAKING CHANGE:`` footer."""
+    header = message.split("\n", 1)[0]
+    return bool(_BREAKING_HEADER.match(header) or _BREAKING_FOOTER.search(message))
+
+
+def breaking_note(message: str) -> str | None:
+    """The text of a ``BREAKING CHANGE:`` footer on one line, or None.
+
+    It ends at a blank line or a trailer such as ``Signed-off-by:``.
+    """
+    match = _BREAKING_FOOTER.search(message)
+    if match is None:
+        return None
+    lines = []
+    for line in message[match.end() :].splitlines():
+        if not line.strip() or (lines and _TRAILER.match(line)):
+            break
+        lines.append(line.strip())
+    return " ".join(lines) or None
 
 
 def is_releasable(message: str) -> bool:
@@ -129,17 +155,40 @@ def commits_since(
 ) -> list[Commit]:
     """Non-merge commits since ``since`` touching ``package_dir``'s sources, newest first.
 
-    Only the releasable ones unless ``releasable_only`` is false.
+    Only the releasable ones unless ``releasable_only`` is false. A commit and
+    its ``git revert`` both in the range cancel out and are left out, as
+    semantic-release's commit analyzer leaves them out. ``--full-history``
+    keeps a branch's commit that a merge identical to its first parent would
+    otherwise hide from a path-limited log.
     """
     revisions = f"{since}..HEAD" if since else "HEAD"
     paths = [_rel(path) for path in source_paths(package_dir)]
-    log = _git("log", "--no-merges", "--format=%h%x1f%B%x1e", revisions, "--", *paths)
-    commits = []
+    log = _git(
+        "log",
+        "--no-merges",
+        "--full-history",
+        "--format=%H%x1f%h%x1f%B%x1e",
+        revisions,
+        "--",
+        *paths,
+    )
+    entries = []
     for entry in log.split("\x1e"):
-        sha, _, message = entry.strip().partition("\x1f")
-        if sha and (not releasable_only or is_releasable(message.strip())):
-            commits.append(Commit(sha, message.strip()))
-    return commits
+        full, _, rest = entry.strip().partition("\x1f")
+        sha, _, message = rest.partition("\x1f")
+        if full:
+            entries.append((full, Commit(sha, message.strip())))
+    in_range = {full for full, _ in entries}
+    cancelled: set[str] = set()
+    for full, commit in entries:
+        revert = _REVERT.match(commit.message)
+        if revert and revert.group(2) in in_range:
+            cancelled.update((full, revert.group(2)))
+    return [
+        commit
+        for full, commit in entries
+        if full not in cancelled and (not releasable_only or is_releasable(commit.message))
+    ]
 
 
 def releasable_commits(since: str | None, package_dir: Path) -> list[Commit]:

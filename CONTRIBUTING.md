@@ -225,7 +225,8 @@ The workflow first lists the packages to release (`scripts/release_scope.py`):
   the step whose default image it is (`ansible-runner` for
   `hegemony-steps-ansible`, `opentofu-runner` for `hegemony-steps-tf`,
   `git-runner` for `hegemony-steps-git`). The paths decide, not the scope: a
-  `fix(ci)` touching only workflows releases nothing;
+  `fix(ci)` touching only workflows releases nothing, and a commit reverted
+  (by `git revert`) before the release counts for neither side;
 - the SDK when its own version moved since the last tag (next section),
   whatever the commit types;
 - every package whose requirement on a released package of this repository

@@ -29,7 +29,7 @@ import tomllib
 from pathlib import Path
 
 from package_paths import ROOT
-from release_scope import Commit, plan, release_version
+from release_scope import Commit, breaking_note, is_breaking, plan, release_version
 
 HEADER = "# Changelog\n"
 
@@ -48,13 +48,13 @@ _KEYS = {key for key, _ in _SECTIONS}
 def _section_of(commit: Commit) -> tuple[str, str]:
     """(section key, entry text) of a commit."""
     match = _TYPE.match(commit.subject)
-    breaking = "BREAKING CHANGE:" in commit.message or "BREAKING-CHANGE:" in commit.message
     if match is None:
         # A plain git revert (Revert "..."), or a subject with no type.
         key = "revert" if commit.subject.startswith("Revert ") else "other"
         return (key, commit.subject)
-    if match["bang"] or breaking:
-        return ("breaking", match["text"])
+    if is_breaking(commit.message):
+        note = breaking_note(commit.message)
+        return ("breaking", f"{match['text']}: {note}" if note else match["text"])
     key = match["type"] if match["type"] in _KEYS else "other"
     return (key, match["text"])
 

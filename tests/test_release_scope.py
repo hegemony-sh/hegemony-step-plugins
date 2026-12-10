@@ -236,6 +236,38 @@ def test_a_package_new_since_the_tag_is_released(repo, monkeypatch):
     assert _names(repo, release_scope.scope("v0.1.0")) == ["plugins/steps_new"]
 
 
+def test_a_branch_commit_behind_an_identical_merge_is_found(repo):
+    # The branch's feat and a main commit with the same content: the merge
+    # equals its first parent, and plain history simplification would drop
+    # the branch, hiding the feat.
+    _git(repo, "checkout", "-q", "-b", "topic")
+    _commit(repo, f"{GENERAL}/src.py", "feat(general): add", "same\n")
+    _git(repo, "checkout", "-q", "-")
+    _commit(repo, f"{GENERAL}/src.py", "chore: sync tree", "same\n")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "Merge branch topic", "topic")
+    released = release_scope.scope("v0.1.0")
+    assert [commit.subject for commit in released[repo / GENERAL]] == ["feat(general): add"]
+
+
+def _revert_last(repo: Path) -> None:
+    _git(repo, "revert", "--no-edit", "HEAD")
+
+
+def test_a_commit_and_its_revert_since_the_tag_release_nothing(repo):
+    _commit(repo, f"{GENERAL}/src.py", "feat(general): add")
+    _revert_last(repo)
+    assert release_scope.scope("v0.1.0") == {}
+
+
+def test_a_revert_of_a_commit_before_the_tag_releases(repo):
+    _commit(repo, f"{GENERAL}/src.py", "feat(general): add")
+    _git(repo, "tag", "v0.2.0")
+    _revert_last(repo)
+    released = release_scope.scope("v0.2.0")
+    assert _names(repo, released) == [GENERAL]
+    assert released[repo / GENERAL][0].subject == 'Revert "feat(general): add"'
+
+
 def test_the_first_release_releases_everything(repo):
     assert len(release_scope.scope(None)) == len(LAYOUT)
 
@@ -391,6 +423,29 @@ def test_changelog_section_groups_commits():
     assert "### Other changes\n\n- tidy (ddd4444)" in text
     assert "Dependencies" not in text
     assert text.index("Breaking") < text.index("Features") < text.index("Bug fixes")
+
+
+def test_changelog_files_a_breaking_footer_with_its_note():
+    commits = [
+        Commit(
+            "aaa1111",
+            "chore(deps): bump\n\nBREAKING CHANGE: needs Python 3.13\nand a new uv.\n"
+            "Signed-off-by: A Person <a@example.invalid>",
+        ),
+        Commit("bbb2222", "fix(netcli): mend\n\nBREAKING-CHANGE: drops the old flag"),
+    ]
+    text = package_changelog.section("0.2.0", "2026-01-02", commits, [])
+    assert (
+        "### Breaking changes\n\n- bump: needs Python 3.13 and a new uv. (aaa1111)\n"
+        "- mend: drops the old flag (bbb2222)\n" in text
+    )
+
+
+def test_changelog_keeps_a_fix_that_only_mentions_breaking_change_a_fix():
+    commits = [Commit("aaa1111", "fix: handle the literal BREAKING CHANGE: token")]
+    text = package_changelog.section("0.2.0", "2026-01-02", commits, [])
+    assert "### Bug fixes\n\n- handle the literal BREAKING CHANGE: token (aaa1111)" in text
+    assert "Breaking changes" not in text
 
 
 def test_changelog_names_the_dependencies_that_moved():
