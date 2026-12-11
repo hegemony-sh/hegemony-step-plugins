@@ -255,7 +255,6 @@ async def test_the_session_rides_the_jump_host_with_both_hops_checked(servers):
 
 
 async def test_a_cancelled_open_closes_the_login_that_finishes_after_it(monkeypatch):
-    import asyncio
     import threading
     import types
 
@@ -413,7 +412,6 @@ async def test_a_failure_after_the_login_still_closes_the_connection(monkeypatch
 
 
 async def test_close_waits_for_a_driver_call_its_caller_gave_up_on():
-    import asyncio
     import threading
 
     release, started = threading.Event(), threading.Event()
@@ -490,7 +488,6 @@ async def test_cancelling_a_pending_commit_uses_each_platforms_own_command():
 
 
 async def test_a_cancelled_call_reports_the_cancellation_even_if_the_driver_then_fails():
-    import asyncio
     import threading
 
     release, started = threading.Event(), threading.Event()
