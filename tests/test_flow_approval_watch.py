@@ -116,7 +116,6 @@ def _ctx(api: FakeApi, **config: Any) -> HandlerContext:
         progress.append(message)
 
     ctx._emit_progress = emit  # type: ignore[attr-defined]
-    ctx.progress = progress  # type: ignore[attr-defined]
     return ctx
 
 
