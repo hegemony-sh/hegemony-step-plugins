@@ -126,12 +126,16 @@ def config_errors(config: JiraApprovalConfig, *, allow_templates: bool) -> list[
     return errors
 
 
-def decision_option_errors(config: JiraApprovalConfig, approval: Mapping[str, Any]) -> list[str]:
+def decision_option_errors(
+    config: JiraApprovalConfig, approval: Mapping[str, Any], *, allow_templates: bool = False
+) -> list[str]:
     """Problems with a decision node's option map, given the host's view of the approval.
 
     ``approval`` is the host's ``_approval`` entry: ``kind`` and, for a
     decision node, its ``options``. An approval node, or a host that sent no
-    options, has nothing to check here.
+    options, has nothing to check here. With ``allow_templates`` (the check at
+    commit, before templates render), an option that is still a template is
+    not compared with the node's options; ``check()`` sees the rendered value.
     """
     if approval.get("kind") != "decision":
         return []
@@ -140,7 +144,11 @@ def decision_option_errors(config: JiraApprovalConfig, approval: Mapping[str, An
     known = {
         str(item.get("id")) for item in approval.get("options") or [] if isinstance(item, Mapping)
     }
-    unknown = sorted(o for o in option_map.values() if known and o not in known)
+    unknown = sorted(
+        o
+        for o in option_map.values()
+        if known and o not in known and not (allow_templates and is_templated(o))
+    )
     if unknown:
         errors.append(
             f"option_statuses names options the decision does not have: "
@@ -233,7 +241,7 @@ class JiraApprovalProvider(BaseApprovalProvider):
             return errors
         model = JiraApprovalConfig.model_validate(settings)
         return config_errors(model, allow_templates=True) + decision_option_errors(
-            model, _approval_info(config)
+            model, _approval_info(config), allow_templates=True
         )
 
     async def check(self, config: Mapping[str, Any], ctx: HandlerContext) -> ApprovalVerdict:

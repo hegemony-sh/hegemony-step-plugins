@@ -1057,6 +1057,34 @@ def test_provider_validation_checks_a_decision_nodes_option_map():
     )
 
 
+async def test_a_templated_option_id_waits_for_rendering_before_it_is_checked():
+    """At commit a template may still render to a real option; after rendering it may not."""
+    provider = JiraApprovalProvider()
+    approval = {"id": "d1", "kind": "decision", "options": [{"id": "go"}, {"id": "stop"}]}
+    templated = {
+        **_config(issue_key="HAPPR-1"),
+        "option_statuses": {"Approved": "{{ inputs.approved_option }}", "Rejected": "gone"},
+        "_approval": approval,
+    }
+    # The template is let through; the plain unknown option next to it is still refused.
+    assert provider.validate_config(templated) == [
+        "option_statuses names options the decision does not have: gone (it has go, stop)"
+    ]
+    assert provider.validate_config({**templated, "option_statuses": {"Approved": "{{ x }}"}}) == []
+    # A template that reaches check() unrendered is not an option the node has.
+    with pytest.raises(ApprovalCheckError) as caught:
+        await _check(
+            {
+                "issue_key": "HAPPR-12",
+                "option_statuses": {"Approved": "{{ inputs.approved_option }}"},
+                "_approval": approval,
+            },
+            lambda request, body: _json(_issue()),
+        )
+    assert caught.value.permanent is True
+    assert "inputs.approved_option" in str(caught.value)
+
+
 # --- secrets --------------------------------------------------------------------------------
 
 
