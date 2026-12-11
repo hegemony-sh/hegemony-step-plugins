@@ -142,3 +142,48 @@ async def emit_run_event(
             f"the run event was not recorded (HTTP {response.status_code})",
             status_code=response.status_code,
         )
+
+
+async def report_external_approval_check(
+    ctx: HandlerContext, approval_id: str, report: dict[str, Any]
+) -> str | None:
+    """Report one check of an externally decided approval; return the approval's status.
+
+    For the ``flow.approval_watch`` step that the platform starts under the
+    approval's step run. ``report`` holds ``ref``, ``url``, ``checked_at``,
+    ``error``, ``error_permanent`` and ``verdict`` (see
+    :mod:`hegemony_step_sdk.approvals`). Returns the status the approval has
+    after the report (``"PENDING"`` while it still waits), or None when it no
+    longer exists. Raises :class:`PlatformRequestError` when the platform does
+    not take the report. An id that is not a UUID answers None: it could
+    change the request's path.
+    """
+    try:
+        approval_id = str(UUID(str(approval_id)))
+    except ValueError:
+        return None
+    services = ctx.require_services()
+    method = _host_method(services, "report_external_approval_check")
+    if method is not None:
+        try:
+            return await method(approval_id, report)
+        except PlatformRequestError:
+            raise
+        except Exception as exc:  # the host's own error type
+            raise PlatformRequestError(f"the platform did not take the report: {exc}") from exc
+    try:
+        async with services.open_api_client(timeout=_TIMEOUT_SECONDS) as client:
+            response = await client.post(
+                f"/internal/approvals/{approval_id}/external-check", json=report
+            )
+    except Exception as exc:  # the host's client: httpx or another transport
+        raise PlatformRequestError(f"the platform did not answer: {exc}") from exc
+    if response.status_code == 404:
+        return None
+    if response.status_code != 200:
+        raise PlatformRequestError(
+            f"the approval check was not recorded (HTTP {response.status_code})",
+            status_code=response.status_code,
+        )
+    status = response.json().get("status")
+    return str(status) if status is not None else None

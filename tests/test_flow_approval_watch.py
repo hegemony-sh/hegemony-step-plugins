@@ -27,6 +27,7 @@ from hegemony_step_sdk import (
 from hegemony_steps_flow import approval_watch as watch_module
 from hegemony_steps_flow.approval_watch import ApprovalWatchHandler, next_delay_seconds
 
+APPROVAL_ID = "6f1c2b9a-3d4e-4f50-8a61-7b8c9d0e1f23"
 REF = ExternalApprovalRef(ref="HAPPR-12", url="https://jira.example/browse/HAPPR-12")
 
 
@@ -94,7 +95,7 @@ def no_sleep(monkeypatch) -> list[float]:
 
 def _ctx(api: FakeApi, **config: Any) -> HandlerContext:
     base = {
-        "approval_id": "a-1",
+        "approval_id": APPROVAL_ID,
         "provider": "scripted",
         "poll_interval_seconds": 60,
         "provider_config": {"issue_key": "HAPPR-12"},
@@ -166,7 +167,7 @@ async def test_provider_sees_the_approval_info(provider) -> None:
 
     seen = provider.seen_configs[0]
     assert seen["issue_key"] == "HAPPR-12"
-    assert seen["_approval"] == {"kind": "decision", "options": options, "id": "a-1"}
+    assert seen["_approval"] == {"kind": "decision", "options": options, "id": APPROVAL_ID}
 
 
 async def test_an_error_never_decides_and_a_permanent_one_slows_down(provider, no_sleep) -> None:
@@ -236,3 +237,32 @@ def test_poll_interval_uses_the_provider_default_and_minimum(provider) -> None:
     assert poll_interval(None, p) == 60
     assert poll_interval(120, p) == 120
     assert poll_interval(1, p) == 15
+
+
+async def test_a_host_with_the_named_method_takes_the_report(provider) -> None:
+    provider.script = [ApprovalVerdict(state=ApprovalVerdictState.APPROVED, ref=REF)]
+    reports: list[tuple[str, dict[str, Any]]] = []
+
+    class NamedServices:
+        async def report_external_approval_check(self, approval_id, report):
+            reports.append((approval_id, report))
+            return "APPROVED"
+
+    ctx = _ctx(FakeApi([]))
+    ctx.services = cast(HandlerServices, NamedServices())
+
+    result = await ApprovalWatchHandler().execute(ctx)
+
+    assert result.success
+    assert reports[0][0] == APPROVAL_ID
+    assert reports[0][1]["verdict"]["state"] == "approved"
+
+
+async def test_an_approval_id_that_is_not_a_uuid_makes_no_request(provider) -> None:
+    provider.script = [_pending()]
+    api = FakeApi([])
+
+    result = await ApprovalWatchHandler().execute(_ctx(api, approval_id="../../runs/x"))
+
+    assert result.success
+    assert api.reports == []

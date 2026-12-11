@@ -12,9 +12,9 @@ created, the workflow starts this step next to the approval's wait, under the
 approval's step run. It runs until the approval is no longer pending:
 
 * every ``poll_interval_seconds`` it calls the provider's ``check``;
-* it reports every check to the platform's
-  ``POST /internal/approvals/{id}/external-check``, where the API records it
-  and, on a verdict, decides the approval exactly as a person's decision
+* it reports every check to the platform
+  (``run_access.report_external_approval_check``), which records it and, on
+  a verdict, decides the approval exactly as a person's decision
   would (one race-safe write, audit, the workflow's signal, notifications);
 * it ends when the API says the approval is no longer pending, whoever
   decided it; the workflow also cancels it when the approval ends another way
@@ -52,8 +52,10 @@ from hegemony_step_sdk import (
     HandlerContext,
     HandlerResult,
     OutputField,
+    PlatformRequestError,
     StepKind,
     load_approval_providers,
+    run_access,
 )
 
 logger = logging.getLogger(__name__)
@@ -241,26 +243,13 @@ class ApprovalWatchHandler(BaseHandler):
             "verdict": verdict_payload(verdict),
         }
         try:
-            async with ctx.require_services().open_api_client() as client:
-                response = await client.post(
-                    f"/internal/approvals/{approval_id}/external-check", json=payload
-                )
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
+            status = await run_access.report_external_approval_check(ctx, approval_id, payload)
+        except PlatformRequestError as exc:
             logger.warning(
-                "Could not report external approval check (approval_id=%s): %s",
+                "Could not report external approval check (approval_id=%s): HTTP %s",
                 approval_id,
-                type(exc).__name__,
+                exc.status_code,
             )
             return True
-        if response.status_code == 404:
-            return False
-        if response.status_code != 200:
-            logger.warning(
-                "API refused external approval check (approval_id=%s): HTTP %s",
-                approval_id,
-                response.status_code,
-            )
-            return True
-        return response.json().get("status") == "PENDING"
+        # None: the approval no longer exists (its run was deleted).
+        return status == "PENDING"
