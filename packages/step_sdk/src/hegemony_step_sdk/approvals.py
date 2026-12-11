@@ -240,9 +240,14 @@ def load_approval_providers() -> dict[str, BaseApprovalProvider]:
 
     registry = _LoaderRegistry()
     for ep in entry_points(group=APPROVAL_PROVIDER_ENTRY_POINT_GROUP):
+        before = dict(registry.providers)
         try:
             ep.load()(registry)
         except Exception:
+            # Undo what the plugin registered before it failed: a half-loaded
+            # plugin must not answer checks, nor hold an id another one needs.
+            registry.providers.clear()
+            registry.providers.update(before)
             logging.getLogger(__name__).exception(
                 "Could not load approval provider plugin %s", ep.name
             )

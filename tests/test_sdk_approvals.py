@@ -84,3 +84,24 @@ def test_a_duplicate_provider_id_is_refused(entry_points) -> None:
     registry.register_approval_provider(_Provider)
     with pytest.raises(ValueError, match="already registered"):
         registry.register_approval_provider(_Provider)
+
+
+def test_a_plugin_that_fails_halfway_leaves_nothing_registered(entry_points) -> None:
+    """Its provider would answer checks for a broken plugin and hold the id."""
+
+    def half(registry) -> None:
+        registry.register_approval_provider(_Provider)
+        raise RuntimeError("failed after registering")
+
+    class _Working(_Provider):
+        pass
+
+    def good(registry) -> None:
+        registry.register_approval_provider(_Working)
+
+    entry_points.extend([_ep("half", half), _ep("good", good)])
+
+    providers = load_approval_providers()
+
+    assert set(providers) == {"demo"}
+    assert type(providers["demo"]) is _Working

@@ -50,7 +50,7 @@ class ScriptedProvider(BaseApprovalProvider):
 class FakeApi:
     """The platform's external-check route: records reports, answers a status per call."""
 
-    def __init__(self, statuses: list[int | str]) -> None:
+    def __init__(self, statuses: list[Any]) -> None:
         self.statuses = statuses
         self.reports: list[dict[str, Any]] = []
 
@@ -63,6 +63,10 @@ class FakeApi:
             answer = self.statuses.pop(0)
             if isinstance(answer, int):
                 return httpx.Response(answer, json={"detail": "x"})
+            if isinstance(answer, bytes):  # a 200 that is not the route's JSON
+                return httpx.Response(200, content=answer)
+            if isinstance(answer, dict):  # JSON without the expected fields
+                return httpx.Response(200, json=answer)
             return httpx.Response(200, json={"status": answer, "applied": answer != "PENDING"})
 
         return httpx.AsyncClient(base_url="http://api", transport=httpx.MockTransport(handle))
@@ -196,6 +200,20 @@ async def test_a_report_the_api_does_not_take_keeps_watching(provider, no_sleep)
     approved = ApprovalVerdict(state=ApprovalVerdictState.APPROVED, ref=REF)
     provider.script = [approved, approved]
     api = FakeApi([503, "APPROVED"])
+
+    result = await ApprovalWatchHandler().execute(_ctx(api))
+
+    assert result.success
+    assert len(api.reports) == 2
+    assert {report["step_run_id"] for report in api.reports} == {"sr"}
+
+
+@pytest.mark.parametrize("answer", [{}, {"status": None}, b"<html>gateway</html>"])
+async def test_an_answer_without_a_status_keeps_watching(provider, no_sleep, answer) -> None:
+    """Only a clear status, or a 404, ends the watch: a malformed 200 is no answer."""
+    approved = ApprovalVerdict(state=ApprovalVerdictState.APPROVED, ref=REF)
+    provider.script = [approved, approved]
+    api = FakeApi([answer, "APPROVED"])
 
     result = await ApprovalWatchHandler().execute(_ctx(api))
 

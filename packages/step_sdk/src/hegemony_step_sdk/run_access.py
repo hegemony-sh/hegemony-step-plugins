@@ -155,8 +155,9 @@ async def report_external_approval_check(
     :mod:`hegemony_step_sdk.approvals`). Returns the status the approval has
     after the report (``"PENDING"`` while it still waits), or None when it no
     longer exists. Raises :class:`PlatformRequestError` when the platform does
-    not take the report. An id that is not a UUID answers None: it could
-    change the request's path.
+    not take the report, also when the step does not run under the
+    approval's own step run (the platform refuses a report from any other).
+    An id that is not a UUID answers None: it could change the request's path.
     """
     try:
         approval_id = str(UUID(str(approval_id)))
@@ -174,7 +175,9 @@ async def report_external_approval_check(
     try:
         async with services.open_api_client(timeout=_TIMEOUT_SECONDS) as client:
             response = await client.post(
-                f"/internal/approvals/{approval_id}/external-check", json=report
+                f"/internal/approvals/{approval_id}/external-check",
+                # The platform takes a report only from the approval's own step run.
+                json={**report, "step_run_id": ctx.step_run_id},
             )
     except Exception as exc:  # the host's client: httpx or another transport
         raise PlatformRequestError(f"the platform did not answer: {exc}") from exc
@@ -185,5 +188,18 @@ async def report_external_approval_check(
             f"the approval check was not recorded (HTTP {response.status_code})",
             status_code=response.status_code,
         )
-    status = response.json().get("status")
-    return str(status) if status is not None else None
+    try:
+        status = response.json().get("status")
+    except Exception as exc:  # not JSON, or not an object
+        raise PlatformRequestError(
+            "the platform's answer to the approval check was not understood",
+            status_code=response.status_code,
+        ) from exc
+    if not isinstance(status, str) or not status:
+        # None means "no such approval" and ends the watch: an answer that
+        # names no status must not.
+        raise PlatformRequestError(
+            "the platform's answer to the approval check named no status",
+            status_code=response.status_code,
+        )
+    return status
