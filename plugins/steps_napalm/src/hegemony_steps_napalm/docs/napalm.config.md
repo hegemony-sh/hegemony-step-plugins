@@ -51,9 +51,14 @@ What each platform needs:
 
 - Cisco IOS and IOS XE: loading a candidate writes it to the device's flash
   through the same session, with the device's TCL shell (`tclsh`), so no SCP
-  server is needed. Confirm Within needs the `archive` feature. NAPALM turns on `file prompt quiet` during
-  the session and turns it off again when it closes.
+  server is needed. Confirm Within needs the `archive` feature. A device
+  without `file prompt quiet` gets it for the session only; one that has it
+  keeps it.
 - Arista EOS: uses configuration sessions; nothing extra is needed.
+
+On both, a line the device refuses fails the device and the candidate is
+discarded, and a commit, confirmation or rollback the device refuses is an
+error, not a success.
 - Cisco NX-OS: Merge only. Replace would copy the file with SCP, outside
   the secured session, so the device fails with that reason. Confirm Within
   is not supported either.

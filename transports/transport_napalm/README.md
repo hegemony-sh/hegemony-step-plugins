@@ -34,6 +34,13 @@ Nothing opens a second SSH connection. netmiko's SCP would, without the
 trusted keys and without the jump host, so IOS candidates go through the
 session's TCL shell and NX-OS replace (SCP only) is refused.
 
+NAPALM's SSH drivers do not check every device reply. This wheel does: a
+line EOS refuses fails the load and the candidate is discarded; a refused EOS
+commit, confirmation, rollback or discard, and a refused IOS confirmation or
+rollback, raise instead of passing as success. A read timeout is reported
+without the command it waited on, which netmiko quotes regex-escaped, where
+the platform's redaction of secret values would miss a secret.
+
 Getter results never carry credentials: `config` is read with NAPALM's
 sanitizing, which masks passwords, keys and community strings, and fields
 such as `authentication_key` (BGP neighbor passwords) are dropped from every
@@ -47,7 +54,7 @@ version. It is the one transport allowed to build on another
 
 | Device platform | NAPALM driver | Notes |
 | --- | --- | --- |
-| `ios-xe`, `ios` | `ios` | Loading a candidate sends it through the session with the device's TCL shell (`tclsh`), not SCP. Commit with automatic rollback needs the `archive` feature. NAPALM turns on `file prompt quiet` for the session and turns it off again when it closes. |
+| `ios-xe`, `ios` | `ios` | Loading a candidate sends it through the session with the device's TCL shell (`tclsh`), not SCP. Commit with automatic rollback needs the `archive` feature. A device without `file prompt quiet` gets it for the session only; one that has it keeps it (NAPALM alone would remove it). |
 | `eos` | `eos` (over SSH) | Uses EOS configuration sessions. The eAPI (HTTPS) mode is never used. |
 | `nxos` | `nxos_ssh` | Merge only: replace copies the file with SCP and is refused. No commit with automatic rollback. |
 

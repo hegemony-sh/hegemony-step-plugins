@@ -33,6 +33,8 @@ import re
 from collections.abc import Callable
 from typing import Any, TypeVar
 
+from netmiko.exceptions import ReadTimeout
+
 from hegemony_step_sdk import NAPALM_GETTERS
 from hegemony_transport_netmiko.transport import SSHTransport, _LoginHandoff
 
@@ -68,6 +70,24 @@ _NO_REPLACE = {"nxos_ssh": "Cisco NX-OS copies a replacement configuration with 
 #: returns BGP neighbor passwords as ``authentication_key``). They are dropped
 #: from every result, whatever the getter, before it leaves the session.
 _SECRET_FIELDS = frozenset({"authentication_key", "auth_key", "password", "secret"})
+
+#: A line a device prints for a command it refused (``% Invalid input``,
+#: ``%Error opening ...``); a ``% Warning`` is not a refusal. NAPALM's SSH
+#: drivers do not look for these: the EOS driver loads a candidate without an
+#: error pattern and drops ``% Invalid input`` from command replies, and
+#: neither driver reads the replies to confirm or rollback.
+_REFUSED = re.compile(r"^%(?!\s*Warning)", re.MULTILINE)
+
+#: The operations whose command replies are checked for a refusal, per
+#: driver. IOS's commit checks its own replies (and rolls a refused merge
+#: back), so only its confirm and rollback are checked here.
+_CHECKED = {
+    "eos": frozenset({"commit", "confirm", "rollback", "discard"}),
+    "ios": frozenset({"confirm", "rollback"}),
+}
+
+#: Set on the netmiko connection while replies are checked.
+_CHECK_REPLIES = "_hegemony_check_replies"
 
 
 def _without_secrets(value: Any) -> Any:
@@ -112,6 +132,7 @@ def _driver_class(name: str, transport: NapalmTransport) -> type:
         # netmiko would wait its own 10 s default; the step's Command Timeout
         # applies instead.
         connection.read_timeout_override = transport.command_timeout
+        _guard_replies(connection, name)
         return connection
 
     def _netmiko_close(self: Any) -> None:
@@ -130,6 +151,10 @@ def _driver_class(name: str, transport: NapalmTransport) -> type:
 
 class NapalmSessionClosedError(RuntimeError):
     """A call on a session that was closed."""
+
+
+class DeviceRefusedError(RuntimeError):
+    """The device answered a configuration command with an error."""
 
 
 class NapalmDriverSession:
@@ -154,7 +179,18 @@ class NapalmDriverSession:
             # A running executor call cannot be stopped. If the caller is
             # cancelled, the lock stays held until the call returns, so
             # close() never tears the driver down under a commit in progress.
-            future = asyncio.ensure_future(self._transport._run_in_thread(lambda: func(driver)))
+            timeout = self._transport.command_timeout
+
+            def run() -> _T:
+                try:
+                    return func(driver)
+                except Exception as exc:
+                    safe = _safe_error(exc, timeout)
+                    if safe is None:
+                        raise
+                    raise safe from None
+
+            future = asyncio.ensure_future(self._transport._run_in_thread(run))
             try:
                 return await asyncio.shield(future)
             except asyncio.CancelledError:
@@ -193,21 +229,50 @@ class NapalmDriverSession:
         diff = await self._call(lambda driver: driver.compare_config())
         return diff or ""
 
+    async def _checked(self, operation: str, func: Callable[[Any], _T]) -> _T:
+        """Run ``func`` with the device's command replies checked for a refusal."""
+        check = operation in _CHECKED.get(self.driver, ())
+
+        def run(driver: Any) -> _T:
+            connection = getattr(driver, "_netmiko_device", None)
+            if not check or connection is None:
+                return func(driver)
+            setattr(connection, _CHECK_REPLIES, True)
+            try:
+                return func(driver)
+            finally:
+                setattr(connection, _CHECK_REPLIES, False)
+
+        return await self._call(run)
+
     async def discard_config(self) -> None:
-        await self._call(lambda driver: driver.discard_config())
+        await self._checked("discard", lambda driver: driver.discard_config())
 
     async def commit_config(self, *, message: str = "", revert_in: int | None = None) -> None:
-        await self._call(lambda driver: driver.commit_config(message=message, revert_in=revert_in))
+        await self._checked(
+            "commit", lambda driver: driver.commit_config(message=message, revert_in=revert_in)
+        )
 
     async def has_pending_commit(self) -> bool:
         name = self.driver
         return await self._call(lambda driver: _pending(name, driver))
 
     async def confirm_commit(self) -> None:
-        await self._call(lambda driver: driver.confirm_commit())
+        name = self.driver
+
+        def _confirm(driver: Any) -> None:
+            driver.confirm_commit()
+            # NAPALM does not read the reply; the commit still pending is
+            # what tells a refused confirmation.
+            if _pending(name, driver):
+                raise DeviceRefusedError(
+                    "the device did not confirm the commit; it is still pending"
+                )
+
+        await self._checked("confirm", _confirm)
 
     async def rollback(self) -> None:
-        await self._call(lambda driver: driver.rollback())
+        await self._checked("rollback", lambda driver: driver.rollback())
 
     async def cancel_pending_commit(self) -> None:
         # The platforms' own commands for "undo the pending confirmed commit".
@@ -290,6 +355,8 @@ class NapalmTransport(SSHTransport):
         def _open() -> Any:
             try:
                 driver.open()
+                if name == "ios":
+                    _keep_file_prompt(driver)
             except BaseException:
                 # A login that worked before the driver failed (EOS reads the
                 # version first) must not stay open.
@@ -349,3 +416,63 @@ def _reply_text(reply: Any) -> str:
 def _quiet_close(driver: Any) -> None:
     with contextlib.suppress(Exception):
         driver._netmiko_close()
+
+
+def _guard_replies(connection: Any, driver_name: str) -> None:
+    """Make refused configuration commands raise on ``connection``.
+
+    The EOS driver's candidate load gets an error pattern, so a refused line
+    raises and NAPALM discards the candidate (it otherwise loads the lines
+    the device accepted). Command replies are checked while a session
+    operation in ``_CHECKED`` runs.
+    """
+    if driver_name not in _CHECKED:
+        return
+    send = connection.send_command
+
+    def send_checked(command_string: str, *args: Any, **kwargs: Any) -> Any:
+        reply = send(command_string, *args, **kwargs)
+        checking = getattr(connection, _CHECK_REPLIES, False)
+        if checking and isinstance(reply, str) and _REFUSED.search(reply):
+            raise DeviceRefusedError(f"the device refused {command_string!r}: {_reply_text(reply)}")
+        return reply
+
+    connection.send_command = send_checked
+    if driver_name == "eos":
+        send_config_set = connection.send_config_set
+
+        def send_config_set_checked(*args: Any, **kwargs: Any) -> Any:
+            kwargs.setdefault("error_pattern", _REFUSED.pattern)
+            return send_config_set(*args, **kwargs)
+
+        connection.send_config_set = send_config_set_checked
+
+
+def _keep_file_prompt(driver: Any) -> None:
+    """Leave IOS's ``file prompt quiet`` as the session found it.
+
+    NAPALM turns it on before a file operation and off when it closes,
+    without looking first, so a device that had it would lose it. When it is
+    already there, NAPALM is told not to touch it.
+    """
+    output = str(driver.device.send_command("show running-config | include ^file prompt") or "")
+    if re.search(r"^file prompt quiet\b", output, re.MULTILINE):
+        driver.auto_file_prompt = False
+
+
+def _safe_error(exc: BaseException, timeout: float) -> BaseException | None:
+    """An error to raise instead of ``exc`` when its text could leak a secret.
+
+    netmiko's read timeout names the pattern it waited for, and for a
+    configuration line that is the line itself, regex-escaped: a secret in
+    it would no longer match the host's redaction of secret values. NAPALM
+    sometimes copies that text into its own exception.
+    """
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, ReadTimeout) or "Pattern not detected" in str(current):
+            return TimeoutError(f"Timed out after {timeout:g} seconds reading the device's answer")
+        current = current.__cause__ or current.__context__
+    return None

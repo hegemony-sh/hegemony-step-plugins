@@ -15,6 +15,7 @@ never on its own.
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -563,3 +564,173 @@ async def test_an_ios_pending_state_it_cannot_read_is_unknown_not_none(reply):
     # A cancel it cannot confirm is not reported as done.
     with pytest.raises(RuntimeError, match="cannot tell"):
         await session.cancel_pending_commit()
+
+
+# --- review findings: file prompt, secrets in errors, refused commands ---------------------
+
+
+class _Cli:
+    """A netmiko connection as NAPALM's SSH drivers use it: canned replies, every command kept."""
+
+    def __init__(self, replies: dict[str, str] | None = None) -> None:
+        self.replies = replies or {}
+        self.sent: list[str] = []
+
+    def send_command(self, command_string: str, *args: Any, **kwargs: Any) -> str:
+        self.sent.append(command_string)
+        return self.replies.get(command_string, "")
+
+    def send_command_expect(self, command_string: str, *args: Any, **kwargs: Any) -> str:
+        return self.send_command(command_string)
+
+    def send_config_set(self, commands: list[str], *args: Any, **kwargs: Any) -> str:
+        # netmiko's own behaviour: with an error pattern, a matching reply raises.
+        from netmiko import ConfigInvalidException
+
+        pattern = kwargs.get("error_pattern")
+        for command in commands:
+            self.sent.append(command)
+            reply = self.replies.get(command, "")
+            if pattern and re.search(pattern, reply, flags=re.MULTILINE):
+                raise ConfigInvalidException(f"Invalid input: {reply}")
+        return ""
+
+    def disconnect(self) -> None:
+        self.sent.append("<disconnect>")
+
+
+def _real_driver(name: str, cli: _Cli) -> Any:
+    """NAPALM's own driver ``name``, wired to ``cli`` as the transport wires it."""
+    from napalm import get_network_driver
+
+    driver = get_network_driver(name)(
+        hostname="r1",
+        username="admin",
+        password="",
+        optional_args=dict(napalm_transport._DRIVER_OPTIONS[name]),
+    )
+    napalm_transport._guard_replies(cli, name)
+    driver.device = driver._netmiko_device = cli
+    return driver
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_ios_file_prompt_quiet_is_left_as_the_session_found_it(configured):
+    cli = _Cli(
+        {
+            "show running-config | include ^file prompt": (
+                "file prompt quiet" if configured else ""
+            ),
+            "show running-config | inc file prompt quiet": (
+                "file prompt quiet" if configured else ""
+            ),
+        }
+    )
+    driver = _real_driver("ios", cli)
+    driver._dest_file_system = "flash:"
+
+    napalm_transport._keep_file_prompt(driver)
+    driver._discard_config()  # a file operation, as a dry run makes
+    driver.close()
+
+    if configured:
+        # NAPALM turned it on and off again without looking, so a device that
+        # had it lost it, even after a dry run.
+        assert "file prompt quiet" not in cli.sent
+        assert "no file prompt quiet" not in cli.sent
+    else:
+        assert cli.sent.count("file prompt quiet") == 1
+        assert cli.sent.count("no file prompt quiet") == 1
+
+
+async def test_a_read_timeout_never_carries_the_regex_escaped_command():
+    from napalm.base.exceptions import MergeConfigException
+    from netmiko.exceptions import ReadTimeout
+
+    escaped = r"Pattern not detected: 'username\ admin\ secret\ s3cr\.t' in output."
+
+    class TimingOut(_FakeDriver):
+        def load_merge_candidate(self, config: str) -> None:
+            raise ReadTimeout(escaped)
+
+    class Wrapping(_FakeDriver):
+        def load_merge_candidate(self, config: str) -> None:
+            # NAPALM copies the text into its own exception, unchained.
+            raise MergeConfigException(escaped)
+
+    for driver in (TimingOut(), Wrapping()):
+        with pytest.raises(TimeoutError) as caught:
+            await _session(driver).load_config("username admin secret s3cr.t")
+        assert "s3cr" not in str(caught.value)
+        assert caught.value.__cause__ is None and caught.value.__suppress_context__
+
+    class Refusing(_FakeDriver):
+        def load_merge_candidate(self, config: str) -> None:
+            raise MergeConfigException("% Invalid input detected")
+
+    with pytest.raises(MergeConfigException, match="Invalid input"):
+        await _session(Refusing()).load_config("bogus")
+
+
+async def test_a_refused_eos_line_fails_the_load_and_discards_the_candidate():
+    cli = _Cli({"bogus line": "% Invalid input (at token 0: 'bogus')"})
+    driver = _real_driver("eos", cli)
+    driver.lock_disable = True
+    session = napalm_transport.NapalmDriverSession(
+        _transport(22, FakeVerifier(), platform="eos"), "eos", driver
+    )
+
+    from napalm.base.exceptions import MergeConfigException
+
+    # NAPALM's EOS SSH load gave no error pattern: the good line stayed loaded
+    # and the step went on to commit it.
+    with pytest.raises(MergeConfigException, match="Invalid input"):
+        await session.load_config("hostname r1\nbogus line")
+
+    assert cli.sent[-1].endswith(" abort")
+    assert driver.config_session is None
+
+
+async def test_a_refused_eos_commit_is_an_error_and_nothing_is_saved():
+    cli = _Cli({"configure session napalm_1 commit": "% Commit failed: lock held"})
+    driver = _real_driver("eos", cli)
+    driver.config_session = "napalm_1"
+    session = napalm_transport.NapalmDriverSession(
+        _transport(22, FakeVerifier(), platform="eos"), "eos", driver
+    )
+
+    with pytest.raises(napalm_transport.DeviceRefusedError, match="Commit failed"):
+        await session.commit_config()
+
+    assert "write memory" not in cli.sent
+    # A getter's reply is not checked: NAPALM's getters read "% ..." themselves.
+    assert not getattr(cli, napalm_transport._CHECK_REPLIES)
+
+
+async def test_a_confirmation_the_device_ignored_is_an_error():
+    class Ios(_FakeDriver):
+        device = _IosCli("Time configured: 10:02:11 UTC\nTimer value: 2 min\nUser: admin")
+
+        def confirm_commit(self) -> None:
+            self.calls.append(("confirm", None))  # NAPALM does not read the reply
+
+    session = napalm_transport.NapalmDriverSession(_transport(22, FakeVerifier()), "ios", Ios())
+
+    with pytest.raises(napalm_transport.DeviceRefusedError, match="still pending"):
+        await session.confirm_commit()
+
+
+async def test_a_refused_ios_rollback_is_an_error():
+    cli = _Cli({"configure revert now": "% Rollback not permitted for this user"})
+
+    class Ios(_FakeDriver):
+        _netmiko_device = cli
+
+        def rollback(self) -> None:
+            cli.send_command("configure revert now")  # NAPALM ignores the reply
+
+    napalm_transport._guard_replies(cli, "ios")
+    session = napalm_transport.NapalmDriverSession(_transport(22, FakeVerifier()), "ios", Ios())
+
+    with pytest.raises(napalm_transport.DeviceRefusedError, match="not permitted"):
+        await session.rollback()
