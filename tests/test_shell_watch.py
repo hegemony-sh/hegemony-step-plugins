@@ -15,7 +15,7 @@ from typing import Any, cast
 
 import pytest
 
-from hegemony_step_sdk import HandlerContext, HandlerServices
+from hegemony_step_sdk import MAX_CHAIN_OUTPUT_CHARS, HandlerContext, HandlerServices
 from hegemony_steps_shell.watch import (
     KILL_AFTER_SECONDS,
     RUN_GRACE_SECONDS,
@@ -366,6 +366,30 @@ async def test_one_failing_host_keeps_the_others_results():
     assert [item["name"] for item in result.evidence] == ["tail -F /var/log/syslog (web1)"]
     assert result.error == "web2: could not open a shell connection (ConnectionRefusedError)"
     assert "[Errno 111] Connection refused" in _log(events)
+
+
+async def test_each_host_keeps_only_the_end_of_its_output(monkeypatch):
+    from hegemony_steps_shell import watch as watch_module
+
+    kept: list[Any] = []
+    fan_out = watch_module.for_each_target_device
+
+    async def recording(*args, **kwargs):
+        watches = await fan_out(*args, **kwargs)
+        kept.extend(watches)
+        return watches
+
+    monkeypatch.setattr(watch_module, "for_each_target_device", recording)
+    big1 = "a" * (3 * MAX_CHAIN_OUTPUT_CHARS) + "end1\n"
+    big2 = "b" * (3 * MAX_CHAIN_OUTPUT_CHARS) + "end2\n"
+    results = {"192.0.2.10": (124, big1, ""), "192.0.2.11": (124, big2, "")}
+
+    result, _, _ = await _run(results, devices=[SW1, SW2])
+
+    assert result.success is True
+    assert [len(watch.stdout) for watch in kept] == [MAX_CHAIN_OUTPUT_CHARS] * 2
+    # The reported end is the same as the end of everything joined.
+    assert result.output["stdout"] == ("\n".join([big1, big2]))[-MAX_CHAIN_OUTPUT_CHARS:]
 
 
 async def test_hosts_are_watched_at_the_same_time():

@@ -412,7 +412,9 @@ class ShellWatchHandler(BaseHandler):
                 # command is over, leaves its exit code in charge.
                 stopped_early = streaming and live.should_stop
                 outcome.exit_code = result.exit_code
-                outcome.stdout = stdout
+                # Only the end of the combined output is reported, and each
+                # host's end is enough to build it, so the rest is not kept.
+                outcome.stdout = stdout[-MAX_CHAIN_OUTPUT_CHARS:]
                 if stopped_early and live.stopped_on_fail:
                     outcome.ended = "fail_pattern"
                 elif stopped_early:
