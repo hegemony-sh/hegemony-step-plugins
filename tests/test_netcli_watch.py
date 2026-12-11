@@ -155,6 +155,8 @@ async def test_a_watch_that_runs_to_the_end_passes():
     assert result.output["devices"]["r1"] == {
         "ended": "duration",
         "elapsed_seconds": 60,
+        "reconnects": 0,
+        "disconnected_seconds": 0,
         "lines": 2,
         "fail_matches": [],
         "expect_matched": None,
@@ -295,6 +297,158 @@ async def test_a_device_that_closes_the_session_fails():
     device = result.output["devices"]["r1"]
     assert device["ended"] == "disconnected"
     assert device["error"] == "the device closed the session after 12 s"
+
+
+class ReconnectingTransport(FakeTransport):
+    """Each watch call takes the next of ``sessions``; each login, the next of ``logins``.
+
+    A login item is None (it works) or the exception it raises. Without held
+    sessions (``held=False``) the step logs in through ``watch_output`` alone.
+    """
+
+    def __init__(self, sessions: list[Watched], logins=(), *, held: bool = True) -> None:
+        super().__init__(sessions[0])
+        self.sessions = list(sessions)
+        self.logins = list(logins)
+        self.supports_held_session = held
+        self.opened = 0
+        self.closed = 0
+
+    async def open_session(self) -> None:
+        item = self.logins.pop(0) if self.logins else None
+        if item is not None:
+            raise item
+        self.opened += 1
+
+    async def close_session(self) -> None:
+        self.closed += 1
+
+    async def watch_output(self, commands, **kwargs):
+        self.watched = self.sessions.pop(0)
+        return await super().watch_output(commands, **kwargs)
+
+
+@pytest.fixture
+def no_pause(monkeypatch):
+    pauses: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        pauses.append(seconds)
+
+    monkeypatch.setattr("hegemony_steps_netcli.watch._pause", pause)
+    return pauses
+
+
+async def test_reconnect_logs_in_again_and_watches_to_the_end(no_pause):
+    first = _watched("%SYS-5-RELOAD: Reload requested\r\n", disconnected=True, elapsed_seconds=12)
+    second = _watched("%BGP-5-ADJCHANGE: neighbor 10.0.0.1 Up\r\n", elapsed_seconds=40)
+    transport = ReconnectingTransport([first, second], [ConnectionRefusedError()])
+    events: list = []
+
+    result, _, _ = await _run(
+        {"r1": transport},
+        events,
+        reconnect=True,
+        reconnect_interval_seconds=5,
+        expect_pattern="ADJCHANGE.*Up",
+    )
+
+    assert result.success is True, result.error
+    device = result.output["devices"]["r1"]
+    assert device["ended"] == "duration"
+    assert device["reconnects"] == 1
+    assert device["elapsed_seconds"] == 52
+    # The expected line came only after the reconnect; the check spans both sessions.
+    assert device["expect_matched"] is True
+    assert device["lines"] == 2
+    # The setup commands run again on the new session, for the time that is left.
+    assert [call[0] for call in transport.calls] == [["terminal monitor"]] * 2
+    assert transport.calls[0][1] == 60.0
+    assert transport.calls[1][1] < 60.0
+    assert no_pause == [5, 5]  # the first login attempt was refused
+    assert transport.opened == 1
+    assert transport.closed == 1
+    log = _log(events)
+    assert "the device closed the session after 12 s; reconnecting every 5 s" in log
+    assert "still not reachable (ConnectionRefusedError); trying again in 5 s" in log
+    assert "reconnected; watching for the remaining" in log
+    [evidence] = result.evidence
+    assert "-- the device closed the session; reconnecting" in evidence["content_text"]
+    assert "-- reconnected (reconnect 1)" in evidence["content_text"]
+    assert evidence["content_json"]["reconnects"] == 1
+    assert "Reload requested" in result.output["stdout"]
+    assert "neighbor 10.0.0.1 Up" in result.output["stdout"]
+
+
+async def test_reconnect_stops_at_a_refused_login(no_pause):
+    first = _watched(disconnected=True, elapsed_seconds=12)
+    transport = ReconnectingTransport([first], [PermissionError("no credentials for r1")])
+
+    result, _, _ = await _run({"r1": transport}, reconnect=True)
+
+    assert result.success is False
+    device = result.output["devices"]["r1"]
+    assert device["ended"] == "failed"
+    assert device["error"] == "cannot log in again: no credentials for r1"
+    assert device["reconnects"] == 0
+    assert len(transport.calls) == 1
+
+
+async def test_reconnect_fails_a_device_that_is_not_back_in_time():
+    first = _watched(disconnected=True, elapsed_seconds=0.2)
+    down = [ConnectionRefusedError()] * 10
+    transport = ReconnectingTransport([first], down)
+
+    result, _, _ = await _run(
+        {"r1": transport}, duration_seconds=1, reconnect=True, reconnect_interval_seconds=1
+    )
+
+    assert result.success is False
+    device = result.output["devices"]["r1"]
+    assert device["ended"] == "disconnected"
+    assert device["error"] == (
+        "the device closed the session after 0 s and was not back before Duration was up"
+    )
+    assert device["disconnected_seconds"] >= 0
+
+
+async def test_a_failed_line_before_the_reconnect_still_fails_the_device(no_pause):
+    first = _watched(LOG, disconnected=True, elapsed_seconds=12)
+    second = _watched("", elapsed_seconds=40)
+    transport = ReconnectingTransport([first, second])
+
+    result, _, _ = await _run({"r1": transport}, reconnect=True, fail_pattern="UPDOWN.*down")
+
+    assert result.success is False
+    device = result.output["devices"]["r1"]
+    assert device["reconnects"] == 1
+    assert device["error"] == "1 line(s) matched fail_pattern"
+
+
+async def test_reconnect_without_held_sessions_retries_through_the_watch(no_pause):
+    first = _watched(disconnected=True, elapsed_seconds=12)
+    refused = Watched(error="SSH connection failed: [Errno 111] Connection refused")
+    second = _watched(elapsed_seconds=40)
+    transport = ReconnectingTransport([first, refused, second], held=False)
+
+    result, _, events = await _run({"r1": transport}, reconnect=True)
+
+    assert result.success is True, result.error
+    assert result.output["devices"]["r1"]["reconnects"] == 1
+    assert len(transport.calls) == 3
+    assert "still not reachable; trying again in 15 s" in _log(events)
+
+
+async def test_reconnect_without_held_sessions_stops_at_a_refused_login(no_pause):
+    first = _watched(disconnected=True, elapsed_seconds=12)
+    refused = Watched(error="Authentication failed: bad password")
+    transport = ReconnectingTransport([first, refused], held=False)
+
+    result, _, _ = await _run({"r1": transport}, reconnect=True)
+
+    device = result.output["devices"]["r1"]
+    assert device["ended"] == "failed"
+    assert device["error"] == "cannot log in again: the device refused the login"
 
 
 async def test_a_failed_setup_command_fails_the_device():
@@ -490,3 +644,24 @@ async def test_the_step_watches_a_real_session(servers):
     assert device["expect_matched"] is True
     for message in MONITOR_MESSAGES:
         assert message in _log(events)
+
+
+async def test_the_step_reconnects_to_a_real_device_that_reloads(servers):
+    port = await servers.device(asyncssh.generate_private_key("ssh-ed25519"))
+    events: list = []
+    config = {
+        "commands": ["terminal monitor", "reload once"],
+        "duration_seconds": 3,
+        "reconnect": True,
+        "reconnect_interval_seconds": 1,
+        "fail_pattern": "%SYS-5-RELOAD",
+    }
+
+    result = await WatchCliHandler().execute(_ctx(config, RealServices(port), events))
+
+    device = result.output["devices"]["r1"]
+    assert device["reconnects"] == 1
+    assert device["ended"] == "duration"
+    # The reload line came before the session closed; Fail Pattern still sees it.
+    assert device["error"] == "1 line(s) matched fail_pattern"
+    assert "reconnected; watching for the remaining" in _log(events)

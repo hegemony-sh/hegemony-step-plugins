@@ -41,6 +41,8 @@ from hegemony_step_sdk.ssh import SshSecurityConfig, configure_ssh_security
 
 from . import linewatch
 from .transcript import command_transcript
+from .wait_for import _LOGIN_FAILURES
+from .waiting import is_permanent, safe_reason
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +52,11 @@ MAX_COMMAND_TIMEOUT_SECONDS = 120
 MAX_SETUP_COMMANDS = 10
 #: Time the handler gives the transport past all of its own limits.
 CALL_GRACE_SECONDS = 30
+
+
+async def _pause(seconds: float) -> None:
+    """Wait between reconnect attempts (a seam for tests)."""
+    await asyncio.sleep(seconds)
 
 
 class WatchCliConfig(SshSecurityConfig):
@@ -130,6 +137,27 @@ class WatchCliConfig(SshSecurityConfig):
             "0 = off. Defaults to 300."
         ),
     )
+    reconnect: bool = Field(
+        default=False,
+        title="Reconnect when the device closes the session",
+        description=(
+            "When the device closes the session before Duration is up, such as "
+            "when it reloads, log in again, send the setup commands again and keep "
+            "watching until Duration is up. The device then passes unless it is not "
+            "back in time. What it prints while it is away is not seen. Defaults "
+            "to off: a closed session fails the device."
+        ),
+    )
+    reconnect_interval_seconds: int = Field(
+        default=15,
+        ge=1,
+        le=600,
+        title="Reconnect Interval (sec)",
+        description=(
+            "With Reconnect on, how long to wait before each new login attempt, in "
+            "seconds. Defaults to 15."
+        ),
+    )
     connect_timeout_seconds: int = Field(
         default=10,
         ge=1,
@@ -187,8 +215,9 @@ _OUTPUT_FIELDS = (
     ),
     OutputField(
         "devices",
-        "Each device's result by name: ended, elapsed_seconds, lines, fail_matches, "
-        "expect_matched, expect_match, stop_match and error",
+        "Each device's result by name: ended, elapsed_seconds, reconnects, "
+        "disconnected_seconds, lines, fail_matches, expect_matched, expect_match, "
+        "stop_match and error",
         "object",
     ),
     OutputField("stdout", "The end of the combined output of every device", "string"),
@@ -203,6 +232,8 @@ class _DeviceWatch:
     device_id: Any = None
     ended: str | None = None
     elapsed_seconds: int = 0
+    reconnects: int = 0
+    disconnected_seconds: int = 0
     checks: dict[str, Any] = field(
         default_factory=lambda: {
             "lines": 0,
@@ -220,6 +251,8 @@ class _DeviceWatch:
         return {
             "ended": self.ended,
             "elapsed_seconds": self.elapsed_seconds,
+            "reconnects": self.reconnects,
+            "disconnected_seconds": self.disconnected_seconds,
             **self.checks,
             "error": self.error,
         }
@@ -287,12 +320,6 @@ class WatchCliHandler(BaseHandler):
                 ),
                 summary="Step timeout too short",
             )
-        call_limit = (
-            duration
-            + config.connect_timeout_seconds
-            + len(commands) * config.command_timeout_seconds
-            + CALL_GRACE_SECONDS
-        )
         label = "watch" + (f" after {commands[-1]}" if commands else "")
         services = ctx.require_services()
 
@@ -330,57 +357,181 @@ class WatchCliHandler(BaseHandler):
 
             await ctx.emit_output(f"watching for {duration} s\n", device=device, command=label)
             watch_started_at = linewatch.utc_now()
+            began = time.monotonic()
+            deadline = began + duration
             # Checked as the output arrives: a Stop Pattern line (or a Fail
-            # Pattern line with stop_on_fail) ends the watch at once.
+            # Pattern line with stop_on_fail) ends the watch at once. One check
+            # spans every session, so a reconnect keeps what was seen before it.
             live = linewatch.LiveLines(
                 fail=fail, expect=expect, stop=stop, stop_on_fail=config.stop_on_fail
             )
-            try:
-                result = await asyncio.wait_for(
-                    cast(CliWatchTransport, transport).watch_output(
-                        commands,
-                        duration_seconds=float(duration),
-                        keepalive_seconds=float(config.keepalive_seconds),
-                        on_output=live.feed,
-                    ),
-                    timeout=call_limit,
-                )
-            except TimeoutError:
-                outcome.error = "the watch did not end in time"
-                return outcome
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001 - reported as the device's error
-                outcome.error = f"the watch failed ({type(exc).__name__})"
-                detail = str(exc)
-                if detail:
-                    await ctx.emit_output(
-                        detail + "\n", stream="stderr", device=device, command=label
-                    )
-                return outcome
-
-            setup = list(result.setup)
-            for item in setup:
-                await ctx.emit_output(
-                    command_transcript(item.command, item.output),
-                    device=device,
-                    command=item.command,
-                )
-            output = result.output or ""
-            if output and not getattr(transport, "streams_watch_output", False):
-                await ctx.emit_output(output, device=device, command=label)
-
-            outcome.output = output
-            outcome.elapsed_seconds = round(result.elapsed_seconds)
-            live.close()
             # A log message that arrived while a setup command ran lands in
-            # that command's output, which comes back only now: check it too.
+            # that command's output, which comes back only after the watch.
             during_setup = linewatch.LiveLines(fail=fail, expect=expect)
-            for item in setup:
-                during_setup.feed((item.output or "") + "\n", at=watch_started_at)
+            setup: list[Any] = []
+            tail = ""
+            # Reconnects log in with a held session, so a refused login is told
+            # apart from a device that is still down. Without one, each watch
+            # call logs in by itself and says only in its error text.
+            held = getattr(transport, "supports_held_session", False) is True
+            watcher = cast(CliWatchTransport, transport)
+            sessions: Any = transport  # open_session / close_session, with held sessions
+            opened = False
+            result: Any = None
+            down_since: float | None = None
+            down_for = 0.0
+            watched = 0.0  # time spent reading, summed over the sessions
+            closed_after = 0
+            gave_up: str | None = None
+
+            async def emit(text: str) -> None:
+                await ctx.emit_output(text + "\n", device=device, command=label)
+
+            try:
+                while True:
+                    if down_since is not None:
+                        # The device closed the session: wait, then log in again.
+                        pause = min(config.reconnect_interval_seconds, deadline - time.monotonic())
+                        if pause > 0:
+                            await _pause(pause)
+                        if time.monotonic() >= deadline:
+                            break
+                        if held:
+                            try:
+                                await sessions.open_session()
+                                opened = True
+                            except asyncio.CancelledError:
+                                raise
+                            except Exception as exc:  # noqa: BLE001 - reported below
+                                if is_permanent(exc):
+                                    gave_up = f"cannot log in again: {safe_reason(exc)}"
+                                    await emit(f"cannot log in again ({exc or type(exc).__name__})")
+                                    break
+                                await emit(
+                                    f"still not reachable ({type(exc).__name__}); trying again "
+                                    f"in {config.reconnect_interval_seconds} s"
+                                )
+                                continue
+                    # The first session gets the whole Duration; a reconnect, what is left.
+                    remaining = float(duration) if result is None else deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    call_limit = (
+                        remaining
+                        + config.connect_timeout_seconds
+                        + len(commands) * config.command_timeout_seconds
+                        + CALL_GRACE_SECONDS
+                    )
+                    session_at = linewatch.utc_now()
+                    try:
+                        result = await asyncio.wait_for(
+                            watcher.watch_output(
+                                commands,
+                                duration_seconds=float(remaining),
+                                keepalive_seconds=float(config.keepalive_seconds),
+                                on_output=live.feed,
+                            ),
+                            timeout=call_limit,
+                        )
+                    except TimeoutError:
+                        outcome.ended = "failed"
+                        outcome.error = "the watch did not end in time"
+                        break
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:  # noqa: BLE001 - reported as the device's error
+                        outcome.ended = "failed"
+                        outcome.error = f"the watch failed ({type(exc).__name__})"
+                        detail = str(exc)
+                        if detail:
+                            await ctx.emit_output(
+                                detail + "\n", stream="stderr", device=device, command=label
+                            )
+                        break
+                    if down_since is not None and not held and not result.setup:
+                        # This call logged in by itself, and the login failed.
+                        error = result.error or ""
+                        if error.startswith("Authentication failed"):
+                            gave_up = "cannot log in again: the device refused the login"
+                            break
+                        if error.startswith(_LOGIN_FAILURES) and not result.cancelled:
+                            await emit(
+                                "still not reachable; trying again in "
+                                f"{config.reconnect_interval_seconds} s"
+                            )
+                            continue
+                    if down_since is not None:
+                        down_for += time.monotonic() - down_since
+                        down_since = None
+                        outcome.reconnects += 1
+                        live.mark(f"reconnected (reconnect {outcome.reconnects})")
+                        await emit(f"reconnected; watching for the remaining {round(remaining)} s")
+
+                    watched += result.elapsed_seconds or 0.0
+                    session_setup = list(result.setup)
+                    setup.extend(session_setup)
+                    for item in session_setup:
+                        await ctx.emit_output(
+                            command_transcript(item.command, item.output),
+                            device=device,
+                            command=item.command,
+                        )
+                        during_setup.feed((item.output or "") + "\n", at=session_at)
+                    output = result.output or ""
+                    if output and not getattr(transport, "streams_watch_output", False):
+                        await ctx.emit_output(output, device=device, command=label)
+                    # Only the end of the combined output is reported; each
+                    # device's end is enough to build it.
+                    tail = (tail + output)[-MAX_CHAIN_OUTPUT_CHARS:]
+
+                    settled = (
+                        result.cancelled
+                        or result.error
+                        or result.stopped
+                        or any(item.exit_code != 0 for item in session_setup)
+                    )
+                    if (
+                        config.reconnect
+                        and result.disconnected
+                        and not settled
+                        and time.monotonic() < deadline
+                    ):
+                        down_since = time.monotonic()
+                        closed_after = round(watched)
+                        live.mark("the device closed the session; reconnecting")
+                        await emit(
+                            f"the device closed the session after {closed_after} s; "
+                            f"reconnecting every {config.reconnect_interval_seconds} s"
+                        )
+                        continue
+                    break
+            finally:
+                if opened:
+                    try:
+                        await sessions.close_session()
+                    except Exception:  # noqa: BLE001 - closing is best-effort
+                        logger.debug("closing the held session failed", exc_info=True)
+
+            if down_since is not None:
+                down_for += time.monotonic() - down_since
+            outcome.output = tail
+            outcome.elapsed_seconds = round(watched)
+            outcome.disconnected_seconds = round(down_for)
+            live.close()
             outcome.checks, problem = linewatch.combined([during_setup, live])
             failed_setup = next((item for item in setup if item.exit_code != 0), None)
-            if result.cancelled:
+            if outcome.ended is not None:
+                pass  # the call itself failed or timed out, set above
+            elif gave_up is not None:
+                outcome.ended = "failed"
+                outcome.error = gave_up
+            elif down_since is not None:
+                outcome.ended = "disconnected"
+                outcome.error = (
+                    f"the device closed the session after {closed_after} s and was not "
+                    "back before Duration was up"
+                )
+            elif result.cancelled:
                 # Checked first: a cancel can also fail the command it cut short.
                 outcome.ended = "cancelled"
                 outcome.error = "the run was cancelled"
@@ -419,6 +570,8 @@ class WatchCliHandler(BaseHandler):
                         "commands": commands,
                         "duration_seconds": duration,
                         "elapsed_seconds": outcome.elapsed_seconds,
+                        "reconnects": outcome.reconnects,
+                        "disconnected_seconds": outcome.disconnected_seconds,
                         "started_at": watch_started_at,
                         "ended": outcome.ended,
                         "success": outcome.error is None,

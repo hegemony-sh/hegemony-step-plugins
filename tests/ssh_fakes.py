@@ -169,6 +169,10 @@ async def _reload_soon(process: asyncssh.SSHServerProcess) -> None:
     process.exit(0)
 
 
+#: Ports of the servers that already went down for ``reload once``.
+RELOADED_ONCE: set[int] = set()
+
+
 async def _session(process: asyncssh.SSHServerProcess) -> None:
     """An exec command answers once; a shell is a router-like prompt loop."""
     background: list[asyncio.Task] = []
@@ -210,6 +214,13 @@ async def _session(process: asyncssh.SSHServerProcess) -> None:
             continue
         elif command == "terminal monitor":
             background.append(asyncio.create_task(_log_messages(process)))
+        elif command == "reload once":
+            # Goes down a moment later, the first time on this server only: a
+            # watch that logs in again finds it back up.
+            port = process.get_extra_info("sockname")[1]
+            if port not in RELOADED_ONCE:
+                RELOADED_ONCE.add(port)
+                background.append(asyncio.create_task(_reload_soon(process)))
         elif command == "reload in 1":
             # Confirms at once and goes down a moment later.
             background.append(asyncio.create_task(_reload_soon(process)))

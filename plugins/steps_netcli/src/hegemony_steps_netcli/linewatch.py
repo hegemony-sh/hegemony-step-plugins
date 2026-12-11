@@ -157,6 +157,21 @@ class LiveLines:
                 self._line(at, line, stream)
             self.stopped_on_fail = False
 
+    def mark(self, note: str, *, at: str | None = None) -> None:
+        """Put a note of the step's own in the timeline, such as a reconnect.
+
+        Ends a line left open first, as a line break would. The note is not
+        counted as a line and is not checked against the patterns.
+        """
+        self.feed("\n")
+        with self._lock:
+            entry = f"{at or self._now()}  -- {note}\n"
+            self._timeline.append(entry)
+            self._timeline_chars += len(entry)
+            while self._timeline_chars > MAX_TIMELINE_CHARS and len(self._timeline) > 1:
+                self._timeline_chars -= len(self._timeline.popleft())
+                self.truncated = True
+
     def _line(self, at: str, line: str, stream: str) -> None:
         if not line.strip():
             return

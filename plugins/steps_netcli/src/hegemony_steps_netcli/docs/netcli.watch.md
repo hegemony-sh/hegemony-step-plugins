@@ -35,6 +35,19 @@ the time since the device last received input, so it would end a long watch.
 Keepalive (sec), 300 by default, sends an empty line that often, which makes
 the device print its prompt into the output. Set it to 0 to send nothing.
 
+A device that closes the session before Duration is up, such as one that
+reloads, fails by default. With **Reconnect when the device closes the
+session** on, the step waits Reconnect Interval (sec) (15 by default), logs
+in again, sends the setup commands again and watches for the rest of
+Duration. It keeps trying at that interval while the device is not
+reachable. The device then passes, as long as it is back before Duration is
+up and the patterns pass. The checks span every session: a Fail Pattern
+line printed before the reload still fails the device, and an Expect Pattern
+line printed after it counts. What the device prints while it is away is
+not seen. A login the device or the platform refuses (a wrong password, a
+host key that changed, missing credentials) stops the retries at once,
+rather than trying a wrong password again and again, and fails the device.
+
 All selected devices are watched together, so a step takes at most 32
 devices. Connect Timeout (sec) bounds each login (10 s by default). Allow
 legacy SSH works as in `netcli.execute`.
@@ -80,7 +93,9 @@ several devices are watched). It holds the setup commands' transcript and
 then each line the device printed during the watch, after the time it
 arrived (UTC, ISO 8601 with milliseconds, such as
 `2026-11-28T10:00:01.123Z  %LINK-3-UPDOWN: ...`), so the records of several
-devices line up in time. It keeps the last million characters of these
+devices line up in time. A reconnect shows among them as two lines of the
+step's own, `-- the device closed the session; reconnecting` and
+`-- reconnected (reconnect 1)`, which the patterns do not read. It keeps the last million characters of these
 lines when there are more. Its data records the commands, the time the watch
 started (`started_at`), the time watched, how the watch ended and the
 pattern results named below.
@@ -93,7 +108,9 @@ pattern results named below.
   Pattern, `fail_pattern` when a Fail Pattern line ended it,
   `disconnected` when the device closed the session first, `cancelled`
   when the run was cancelled, `failed` when the device had no address, the login or a setup command
-  failed, or its transport cannot follow output), `elapsed_seconds` (the time watched), `lines` (lines checked
+  failed, or its transport cannot follow output), `elapsed_seconds` (the time watched, over every session),
+  `reconnects` (how many times the step logged in again),
+  `disconnected_seconds` (the time the device was away), `lines` (lines checked
   that are not blank), `fail_matches` (the first 20 lines that matched Fail
   Pattern), `expect_matched` (true or false, or null without Expect
   Pattern), `expect_match` (the first line that matched Expect Pattern),
@@ -114,6 +131,7 @@ than 32 devices are selected, when more than 10 setup commands are given,
 or when a pattern is not a valid regular expression. A device fails when it
 has no management address, when its transport cannot follow output, when
 the login fails, when a setup command fails, when the device closes the
-session before Duration is up (it reloads), when the run is cancelled, when
+session before Duration is up (it reloads) and Reconnect is off or it is
+not back in time, when it refuses a new login, when the run is cancelled, when
 a line matches Fail Pattern, and when no line matches Expect Pattern. One
 failing device fails the step; the others' results and evidence are kept.
