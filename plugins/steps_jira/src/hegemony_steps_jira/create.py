@@ -177,19 +177,20 @@ class CreateIssueHandler(JiraStepHandler):
             if search:
                 await asyncio.sleep(RETRY_SEARCH_PAUSE_SECONDS)
             reply = await self._search(client, label)
-            if not reply.ok:
+            issues = reply.data.get("issues") if isinstance(reply.data, dict) else None
+            if not reply.ok or not isinstance(issues, list):
                 # Creating without knowing could make a second issue: fail, and
-                # let the step's retry search again.
+                # let the step's retry search again. A 200 that is not a search
+                # result (a proxy's HTML page, an empty object) is no answer either.
+                why = reply.error if not reply.ok else "Jira's answer was not a search result"
                 return client.result(
                     success=False,
                     summary=f"create in {project} failed",
                     output={"key": None, "id": None, "url": None, "reused": False, "label": label},
-                    error=f"could not search Jira for an issue this step already created: "
-                    f"{reply.error}",
+                    error=f"could not search Jira for an issue this step already created: {why}",
                     record=record,
                 )
-            issues = reply.data.get("issues") if isinstance(reply.data, dict) else None
-            if isinstance(issues, list) and issues and isinstance(issues[0], dict):
+            if issues and isinstance(issues[0], dict):
                 found = issues[0]
                 break
         if found is not None:

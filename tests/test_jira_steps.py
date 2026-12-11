@@ -345,6 +345,22 @@ async def test_create_creates_nothing_when_the_search_fails():
     assert "The JQL is broken" in (result.error or "")
 
 
+@pytest.mark.parametrize("answer", [{}, {"issues": None}, "<html>proxy login</html>"])
+async def test_create_creates_nothing_when_the_search_answer_is_not_a_result(answer):
+    """A 200 that is not a search result says nothing about an earlier issue."""
+
+    def respond(request: httpx.Request, body: Any) -> httpx.Response:
+        if isinstance(answer, str):
+            return httpx.Response(200, text=answer, headers={"content-type": "text/html"})
+        return _json(answer)
+
+    jira = Jira(respond)
+    result = await _run(CreateIssueHandler, jira, _config(project_key="NET", summary="x"))
+    assert result.success is False
+    assert jira.calls == ["POST /rest/api/3/search/jql"]
+    assert "not a search result" in (result.error or "")
+
+
 async def test_create_reports_jira_field_errors():
     def respond(request: httpx.Request, body: Any) -> httpx.Response:
         if request.url.path.endswith("/search/jql"):
@@ -670,6 +686,24 @@ async def test_wait_reads_again_after_a_transient_error(clock):
     assert result.success, result.error
     assert len(jira.requests) == 3  # no retries within a poll: the loop is the retry
     assert messages[0].startswith("could not read HAPPR-12 (Jira refused the request (HTTP 503)")
+
+
+async def test_wait_keeps_the_evidence_of_its_latest_failures_only(clock):
+    """A long wait can fail thousands of polls: the step keeps a few, and counts the rest."""
+    from hegemony_steps_jira.client import MAX_FAILURE_EVIDENCE
+
+    failures = 40
+    jira = _statuses(*([503] * failures), "Approved")
+    result = await _run(
+        WaitIssueHandler,
+        jira,
+        _config(issue_key="HAPPR-12", until_statuses=["Approved"], max_wait_seconds=86400),
+    )
+    assert result.success, result.error
+    kept = [r for r in result.evidence if r.get("name") == "http_request"]
+    assert len(kept) == MAX_FAILURE_EVIDENCE
+    [meta] = [r for r in result.evidence if r.get("name") == "jira"]
+    assert meta["content_json"]["failed_requests_evidence_dropped"] == failures - len(kept)
 
 
 @pytest.mark.parametrize("status", [401, 403, 404])

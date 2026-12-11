@@ -69,6 +69,9 @@ MAX_OUTPUT_DATA_BYTES = 64 * 1024
 MAX_ERROR_CHARS = 600
 #: Requests listed in the step's ``jira`` evidence record; the rest are counted.
 MAX_LOGGED_REQUESTS = 200
+#: Failed requests whose full evidence the step keeps (the latest ones); the
+#: rest are counted. A long ``jira.issue.wait`` may fail thousands of polls.
+MAX_FAILURE_EVIDENCE = 5
 #: Statuses a read is retried on: Jira is rate limiting or busy.
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 #: Answers no repeat can change: bad request, no access, no such issue.
@@ -336,9 +339,18 @@ class Reply:
 class _Totals:
     requests: int = 0
     elapsed_ms: int = 0
-    evidence: list[dict[str, Any]] = field(default_factory=list)
     log: list[dict[str, Any]] = field(default_factory=list)
     unlogged: int = 0
+    #: Evidence of each failed request kept, one list per request (the latest).
+    failures: list[list[dict[str, Any]]] = field(default_factory=list)
+    failures_dropped: int = 0
+
+    def keep_failure(self, evidence: list[dict[str, Any]]) -> None:
+        """Keep a failed request's evidence, dropping the oldest past the cap."""
+        self.failures.append(list(evidence))
+        if len(self.failures) > MAX_FAILURE_EVIDENCE:
+            self.failures.pop(0)
+            self.failures_dropped += 1
 
 
 class JiraClient:
@@ -459,7 +471,7 @@ class JiraClient:
         output = result.output or {}
         status = output.get("status")
         if not result.success:
-            self.totals.evidence.extend(result.evidence)
+            self.totals.keep_failure(result.evidence)
             error = self._http_error(result.error or "the request failed")
             transient = bool(response.transient)
             return (
@@ -469,7 +481,7 @@ class JiraClient:
         data = self.scrub.tree(response.data)
         if status is not None and status_matches(status, parse_status_spec(expected_status)):
             return Reply(status=status, data=data), None
-        self.totals.evidence.extend(result.evidence)
+        self.totals.keep_failure(result.evidence)
         headers = output.get("headers") or {}
         transient = status is not None and (status in RETRY_STATUSES or status >= 500)
         reply = Reply(
@@ -529,10 +541,14 @@ class JiraClient:
         record: dict[str, Any] | None = None,
     ) -> HandlerResult:
         """The step's result, with the requests' evidence and every credential scrubbed."""
-        evidence = list(self.totals.evidence)
+        evidence: list[dict[str, Any]] = []
+        for failure in self.totals.failures:
+            evidence.extend(failure)
         content: dict[str, Any] = {**(record or {}), "requests": list(self.totals.log)}
         if self.totals.unlogged:
             content["requests_not_listed"] = self.totals.unlogged
+        if self.totals.failures_dropped:
+            content["failed_requests_evidence_dropped"] = self.totals.failures_dropped
         evidence.append({"kind": "transport_meta", "name": "jira", "content_json": content})
         all_metrics = {
             "requests": self.totals.requests,
