@@ -426,3 +426,29 @@ async def test_netmiko_scp_connection_rides_a_fresh_channel_of_the_jump_host(ser
     # One forward for the login, one for SCP; both through the bastion.
     assert servers.seen.forwards == [(HOST, port), (HOST, port)]
     assert servers.seen.passwords == [JUMP_PASSWORD, PASSWORD, PASSWORD]
+
+
+async def test_netmiko_scp_connection_keeps_the_login_key_among_two_of_one_type(servers):
+    presented, also_trusted = _ed25519(), _ed25519()
+    port = await servers.device(presented)
+    verifier = FakeVerifier()
+    # Two trusted keys of one type; the device presents the first. The login
+    # accepts it, so the SCP connection must too (HostKeys.add kept only the last).
+    verifier.trust(HOST, port, presented, also_trusted)
+
+    await _scp_connect(_netmiko_for(port, verifier))
+
+    assert servers.seen.passwords == [PASSWORD, PASSWORD]
+
+
+async def test_netmiko_jump_host_keeps_the_first_key_among_two_of_one_type(servers):
+    device_key, bastion_key, also_trusted = _ed25519(), _ed25519(), _ed25519()
+    port = await servers.device(device_key)
+    jump_port = await servers.bastion(bastion_key)
+    verifier = FakeVerifier()
+    verifier.trust(HOST, jump_port, bastion_key, also_trusted)
+    verifier.trust(HOST, port, device_key)
+
+    await _scp_connect(_netmiko_for(port, verifier, jump_port=jump_port))
+
+    assert servers.seen.forwards == [(HOST, port), (HOST, port)]

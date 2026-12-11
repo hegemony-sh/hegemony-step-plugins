@@ -110,13 +110,21 @@ def _paramiko_keys(host: str, port: int, keys: tuple[str, ...]) -> list[Any]:
 
 
 def _set_host_keys(client: Any, host: str, port: int, keys: tuple[str, ...] | None) -> None:
-    """Make a paramiko client accept only ``keys`` from ``host:port``; None accepts any."""
+    """Make a paramiko client accept only ``keys`` from ``host:port``; None accepts any.
+
+    The keys are loaded from a known_hosts file, as netmiko's login loads
+    them, so the client holds the same entries in the same order. ``HostKeys.add``
+    would keep only the last key of each type, so with two trusted keys of one
+    type this client would refuse the key the login accepted.
+    """
     if keys is None:
         client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         return
-    host_keys = client.get_host_keys()
-    for key in _paramiko_keys(host, port, keys):
-        host_keys.add(_known_hosts_name(host, port), key.get_name(), key)
+    path = _write_known_hosts(host, port, keys)
+    try:
+        client.load_host_keys(path)
+    finally:
+        os.unlink(path)
     client.set_missing_host_key_policy(paramiko.RejectPolicy())
 
 
