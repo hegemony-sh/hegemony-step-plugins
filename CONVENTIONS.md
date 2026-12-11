@@ -56,10 +56,10 @@ platforms, transports, and libraries multiply.
 5. **Integration namespaces** — handlers that speak one external system's own
    API, whose objects and concepts shape the config schema: `netbox`
    (`netbox.request`, the `netbox.ipam.allocate` / `.release` family,
-   `netbox.render_config`). They reach the system through a capability
-   handler's client (`http.request`'s `HttpRequestHandler.send`) rather than
-   their own, so that handler's safeguards apply, and depend on its wheel at
-   the same version.
+   `netbox.render_config`), `jira` (the `jira.issue.*` family). They reach
+   the system through a capability handler's client (`http.request`'s
+   `HttpRequestHandler.send`) rather than their own, so that handler's
+   safeguards apply, and depend on its wheel at the same version.
 
 Third-party plugins claim their own prefix (e.g. `acme.`) and organize
 below it (`acme.ipam.allocate`).
@@ -246,6 +246,7 @@ version is `SDK_ABI_VERSION`, and within a major the contract only grows
 |------|-------------------|---------------|------------|---------------------|
 | Step handlers | `hegemony.step_handlers` | `plugins/steps_*` | `hegemony-steps-<prefix>` | `>=X.Y,<X+1` |
 | Probes | `hegemony.probes` | `probes/probe_*` | `hegemony-probe-<name>` | `>=X.Y,<X+1` |
+| Approval providers | `hegemony.approval_providers` | `plugins/steps_*` (beside the system's step handlers) | the wheel of that system | `>=X.Y,<X+1` |
 | Device transports | `hegemony.device_transports` | `transports/transport_*` | `hegemony-transport-<name>` | `==X.Y.Z` |
 | Transport support (internal) | none | `packages/transport_support` | `hegemony-transport-support` | `==X.Y.Z` |
 
@@ -268,6 +269,17 @@ The group-name constants live in the SDK next to
 entry-point discovery, a pin in the host's `.github/plugin-pins.json`, and a
 release line in the demo's `demo-plugin-wheels.txt` (auto-installed kinds ship
 in the images and are omitted from the demo manifest).
+
+### Approval providers
+
+An approval provider (`BaseApprovalProvider` in `hegemony_step_sdk.approvals`)
+lets an external system decide an approval or decision node; the host polls
+its `check()`. Provider ids are a persistence contract like handler ids. A
+provider for a system that already has an integration namespace ships in
+that wheel and reuses its client, so it gets the same safeguards: the `jira`
+provider lives in `hegemony-steps-jira` (`hegemony_steps_jira.approval`) and
+reads issues through the Jira steps' client. Its page is the wheel README:
+the docs bundle holds one page per step handler only.
 
 ### Transports and probes
 
