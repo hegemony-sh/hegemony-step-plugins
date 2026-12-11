@@ -110,14 +110,87 @@ def _paramiko_keys(host: str, port: int, keys: tuple[str, ...]) -> list[Any]:
 
 
 def _set_host_keys(client: Any, host: str, port: int, keys: tuple[str, ...] | None) -> None:
-    """Make a paramiko client accept only ``keys`` from ``host:port``; None accepts any."""
+    """Make a paramiko client accept only ``keys`` from ``host:port``; None accepts any.
+
+    The client holds no host keys of its own: every key the host presents is
+    checked against all of ``keys``. paramiko's own check compares with one
+    stored key per type (``HostKeys.add`` keeps the last, a known_hosts file
+    the first), so with two trusted keys of one type, as during a key
+    rotation, it would refuse one of them.
+    """
     if keys is None:
         client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         return
-    host_keys = client.get_host_keys()
-    for key in _paramiko_keys(host, port, keys):
-        host_keys.add(_known_hosts_name(host, port), key.get_name(), key)
-    client.set_missing_host_key_policy(paramiko.RejectPolicy())
+    parsed = _paramiko_keys(host, port, keys)  # a key paramiko cannot read fails here, by name
+    client.get_host_keys().clear()
+    system = getattr(client, "_system_host_keys", None)
+    if system is not None:
+        system.clear()
+    client.set_missing_host_key_policy(_TrustedKeysPolicy(parsed))
+    _prefer_trusted_key_types(client, parsed)
+
+
+def _trusted_algorithms(trusted: list[Any]) -> list[str]:
+    """The host-key algorithms of ``trusted``, in order (an RSA key signs with SHA-2)."""
+    algorithms: list[str] = []
+    for key in trusted:
+        name = key.get_name()
+        names = ["rsa-sha2-512", "rsa-sha2-256", name] if name == "ssh-rsa" else [name]
+        algorithms.extend(item for item in names if item not in algorithms)
+    return algorithms
+
+
+def _prefer_trusted_key_types(client: Any, trusted: list[Any]) -> None:
+    """Ask the host for a trusted key's type first, as paramiko does for a stored key.
+
+    paramiko moves a stored key's type to the front of the host-key
+    algorithms it offers; with no stored keys it would agree on the host's
+    default type (often Ed25519) and refuse that key, though the host also
+    has the trusted one. The transport factory already given to ``connect``
+    (the SSH policy) still builds the transport.
+    """
+    connect = client.connect
+    preferred = _trusted_algorithms(trusted)
+
+    def connect_preferring(*args: Any, **kwargs: Any) -> Any:
+        factory = kwargs.get("transport_factory") or getattr(connect, "keywords", {}).get(
+            "transport_factory", paramiko.Transport
+        )
+
+        def transport_preferring(*targs: Any, **tkwargs: Any) -> Any:
+            transport = factory(*targs, **tkwargs)
+            options = transport.get_security_options()
+            offered = list(options.key_types)
+            first = [name for name in preferred if name in offered]
+            if first:
+                options.key_types = first + [name for name in offered if name not in first]
+            return transport
+
+        kwargs["transport_factory"] = transport_preferring
+        return connect(*args, **kwargs)
+
+    client.connect = connect_preferring
+
+
+class _TrustedKeysPolicy:
+    """paramiko's policy for a host key it holds none of: accept only a trusted one.
+
+    A key that is not trusted raises ``BadHostKeyException``, as paramiko does
+    for a changed key, so the refusal carries the presented key.
+    """
+
+    def __init__(self, trusted: list[Any]) -> None:
+        self._trusted = trusted
+        self._lines = frozenset(_key_line(key) for key in trusted)
+
+    def missing_host_key(self, client: Any, hostname: str, key: Any) -> None:
+        if _key_line(key) in self._lines:
+            return
+        expected = next(
+            (known for known in self._trusted if known.get_name() == key.get_name()),
+            self._trusted[0] if self._trusted else key,
+        )
+        raise paramiko.BadHostKeyException(hostname, key, expected)
 
 
 def _write_known_hosts(host: str, port: int, keys: tuple[str, ...]) -> str:
@@ -1175,8 +1248,71 @@ class SSHTransport:
                     os.unlink(known_hosts_file)
         if bastion is not None:
             setattr(connection, _JUMP_CLIENT_ATTR, bastion)
+        self._secure_secondary_connections(connection, keys, bastion)
         self._record_algorithms(getattr(connection, "remote_conn_pre", None), self.host, self.port)
         return connection
+
+    def _secure_secondary_connections(
+        self, connection: Any, keys: tuple[str, ...] | None, bastion: Any
+    ) -> None:
+        """Give the SSH connections netmiko opens later the login's trust and route.
+
+        netmiko's SCP (``file_transfer``) opens a second SSH connection to the
+        device with ``_build_ssh_client`` and ``_connect_params_dict``. Left as
+        they are, that client has no trusted keys (the private known_hosts
+        file is removed once the login is done) and would reuse the jump
+        host's channel the login already holds. Here it accepts only the keys
+        the login accepted (any key only when checks are off for the host),
+        reaches the device through a fresh channel of the same bastion, with a
+        connect timeout of its own, and a refused key is reported to the
+        verifier. The SSH policy already applies: ``_keep_kexinit`` wrapped
+        the builder.
+        """
+        build = connection._build_ssh_client
+        params = connection._connect_params_dict
+        host, port = self.host, self.port
+        timeout = self.connect_timeout
+
+        def build_trusting_login_keys() -> Any:
+            client = build()
+            _set_host_keys(client, host, port, keys)
+            connect = client.connect
+
+            def connect_or_close(*args: Any, **kwargs: Any) -> Any:
+                # netmiko's SCPConn keeps no handle on a client whose connect
+                # failed: close it (and the bastion channel) here, and report
+                # a refused key to the verifier, as the login does.
+                try:
+                    return connect(*args, **kwargs)
+                except Exception as exc:
+                    with contextlib.suppress(Exception):
+                        client.close()
+                    sock = kwargs.get("sock")
+                    if sock is not None:
+                        with contextlib.suppress(Exception):
+                            sock.close()
+                    refusal = self._refusal(exc, host, port, keys)
+                    if refusal is not None:
+                        raise refusal from exc
+                    raise
+
+            client.connect = connect_or_close
+            return client
+
+        def params_through_bastion() -> dict[str, Any]:
+            # A budget of its own: netmiko's params carry what the login had
+            # left after its jump-host hop.
+            result = params()
+            if bastion is None:
+                result["timeout"] = timeout
+            else:
+                started = time.perf_counter()
+                result["sock"] = self._dial_device(bastion, timeout)
+                result["timeout"] = self._remaining_connect_budget(started)
+            return result
+
+        connection._build_ssh_client = build_trusting_login_keys
+        connection._connect_params_dict = params_through_bastion
 
     def _get_connection_params(self, *, connect_timeout: float | None = None) -> dict[str, Any]:
         """Get Netmiko connection parameters."""

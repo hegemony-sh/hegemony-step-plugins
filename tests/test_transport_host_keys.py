@@ -19,9 +19,10 @@ from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import asyncssh
+import paramiko
 import pytest
 
-from hegemony_step_sdk import DeviceConnectionSpec, JumpHostSpec
+from hegemony_step_sdk import DeviceConnectionSpec, HostKeyRejectedError, JumpHostSpec
 from hegemony_transport_asyncssh.transport import AsyncSSHTransport
 from hegemony_transport_netmiko import transport as netmiko_transport
 from hegemony_transport_scrapli.transport import ScrapliTransport
@@ -342,3 +343,218 @@ async def test_netmiko_refuses_to_wait_for_the_verifier_on_its_own_loop():
 
     with pytest.raises(RuntimeError, match="cannot wait for the verifier"):
         transport._from_loop(verifier.trusted_keys(HOST, 22))
+
+
+# --- netmiko's second SSH connection (SCP) ---------------------------------------------------
+
+
+def _netmiko_for(port: int, verifier: FakeVerifier, *, jump_port: int | None = None) -> Any:
+    transport_class, platform = TRANSPORTS["netmiko"]
+    jump = (
+        JumpHostSpec(host=HOST, port=jump_port, username=JUMP_USERNAME, password=JUMP_PASSWORD)
+        if jump_port is not None
+        else None
+    )
+    spec = DeviceConnectionSpec(
+        host=HOST,
+        port=port,
+        username=USERNAME,
+        password=PASSWORD,
+        platform=platform,
+        connect_timeout=5.0,
+        command_timeout=5.0,
+        jump_host=jump,
+    )
+    return transport_class(spec, host_key_verifier=verifier)
+
+
+async def _scp_connect(transport: Any) -> Any:
+    """Log in, then open netmiko's SCP connection as ``file_transfer`` does."""
+    from netmiko.scp_handler import SCPConn
+
+    connection = await transport._run_in_thread(transport._login)
+    try:
+        scp = await transport._run_in_thread(lambda: SCPConn(connection, socket_timeout=5.0))
+        await transport._run_in_thread(scp.close)
+    finally:
+        await transport._run_in_thread(lambda: transport._logout(connection))
+
+
+async def test_netmiko_scp_connection_trusts_the_keys_the_login_trusted(servers):
+    key = _ed25519()
+    port = await servers.device(key)
+    verifier = FakeVerifier()
+    verifier.trust(HOST, port, key)
+
+    # Before the fix, its known_hosts file was gone and RejectPolicy refused
+    # the device's own, trusted key.
+    await _scp_connect(_netmiko_for(port, verifier))
+
+    assert servers.seen.passwords == [PASSWORD, PASSWORD]
+
+
+async def test_netmiko_scp_connection_refuses_a_key_the_login_did_not_trust(servers, monkeypatch):
+    trusted, other = _ed25519(), _ed25519()
+    port = await servers.device(trusted)
+    verifier = FakeVerifier()
+    verifier.trust(HOST, port, trusted)
+    transport = _netmiko_for(port, verifier)
+    closed: list[paramiko.SSHClient] = []
+    close = paramiko.SSHClient.close
+
+    def record_close(client: paramiko.SSHClient) -> None:
+        closed.append(client)
+        close(client)
+
+    monkeypatch.setattr(paramiko.SSHClient, "close", record_close)
+    connection = await transport._run_in_thread(transport._login)
+    try:
+        # The device answers the second connection with another key.
+        await servers.restart(port, other)
+        servers.seen.passwords.clear()
+        from netmiko.scp_handler import SCPConn
+
+        with pytest.raises(HostKeyRejectedError, match="does not match"):
+            await transport._run_in_thread(lambda: SCPConn(connection, socket_timeout=5.0))
+        assert servers.seen.passwords == []
+        # Reported to the verifier, and the failed client is closed.
+        assert verifier.calls[-1] == ("rejected", HOST, port, key_line(other))
+        assert closed
+    finally:
+        await transport._run_in_thread(lambda: transport._logout(connection))
+
+
+async def test_netmiko_scp_connection_rides_a_fresh_channel_of_the_jump_host(servers):
+    device_key, bastion_key = _ed25519(), _ed25519()
+    port = await servers.device(device_key)
+    jump_port = await servers.bastion(bastion_key)
+    verifier = FakeVerifier()
+    verifier.trust(HOST, jump_port, bastion_key)
+    verifier.trust(HOST, port, device_key)
+
+    await _scp_connect(_netmiko_for(port, verifier, jump_port=jump_port))
+
+    # One forward for the login, one for SCP; both through the bastion.
+    assert servers.seen.forwards == [(HOST, port), (HOST, port)]
+    assert servers.seen.passwords == [JUMP_PASSWORD, PASSWORD, PASSWORD]
+
+
+async def test_netmiko_scp_connection_keeps_the_login_key_among_two_of_one_type(servers):
+    presented, also_trusted = _ed25519(), _ed25519()
+    port = await servers.device(presented)
+    verifier = FakeVerifier()
+    # Two trusted keys of one type; the device presents the first, which the
+    # login accepts. The SCP connection checks against every trusted key
+    # (HostKeys.add kept only the last, so it refused this one).
+    verifier.trust(HOST, port, presented, also_trusted)
+
+    await _scp_connect(_netmiko_for(port, verifier))
+
+    assert servers.seen.passwords == [PASSWORD, PASSWORD]
+
+
+@pytest.mark.parametrize("presented_first", [True, False])
+async def test_netmiko_jump_host_accepts_either_key_among_two_of_one_type(servers, presented_first):
+    device_key, bastion_key, also_trusted = _ed25519(), _ed25519(), _ed25519()
+    port = await servers.device(device_key)
+    jump_port = await servers.bastion(bastion_key)
+    verifier = FakeVerifier()
+    keys = (bastion_key, also_trusted) if presented_first else (also_trusted, bastion_key)
+    verifier.trust(HOST, jump_port, *keys)
+    verifier.trust(HOST, port, device_key)
+
+    await _scp_connect(_netmiko_for(port, verifier, jump_port=jump_port))
+
+    assert servers.seen.forwards == [(HOST, port), (HOST, port)]
+
+
+@pytest.mark.parametrize("through_jump_host", [False, True])
+async def test_netmiko_scp_connection_gets_a_connect_timeout_of_its_own(servers, through_jump_host):
+    device_key, bastion_key = _ed25519(), _ed25519()
+    port = await servers.device(device_key)
+    verifier = FakeVerifier()
+    verifier.trust(HOST, port, device_key)
+    jump_port = None
+    if through_jump_host:
+        jump_port = await servers.bastion(bastion_key)
+        verifier.trust(HOST, jump_port, bastion_key)
+    transport = _netmiko_for(port, verifier, jump_port=jump_port)
+    connection = await transport._run_in_thread(transport._login)
+    try:
+        # A slow login left little of its budget; SCP starts a new one.
+        connection.conn_timeout = 1.0
+        params = await transport._run_in_thread(connection._connect_params_dict)
+        assert params["timeout"] > 4.0
+        if params.get("sock") is not None:
+            params["sock"].close()
+    finally:
+        await transport._run_in_thread(lambda: transport._logout(connection))
+
+
+async def test_netmiko_jump_host_offering_two_key_types_is_asked_for_the_trusted_one(servers):
+    device_key = _ed25519()
+    bastion_ed25519, bastion_ecdsa = (
+        _ed25519(),
+        asyncssh.generate_private_key("ecdsa-sha2-nistp256"),
+    )
+    port = await servers.device(device_key)
+    jump_port = await servers.bastion(bastion_ed25519, bastion_ecdsa)
+    verifier = FakeVerifier()
+    # Only the bastion's ECDSA key is trusted. paramiko asks for a stored
+    # key's type first; with no stored keys it would agree on Ed25519 and
+    # refuse that key.
+    verifier.trust(HOST, jump_port, bastion_ecdsa)
+    verifier.trust(HOST, port, device_key)
+
+    await _scp_connect(_netmiko_for(port, verifier, jump_port=jump_port))
+
+    assert servers.seen.forwards == [(HOST, port), (HOST, port)]
+
+
+async def test_netmiko_scp_connection_asks_for_the_trusted_key_type_as_the_login_does(servers):
+    device_ed25519 = _ed25519()
+    device_ecdsa = asyncssh.generate_private_key("ecdsa-sha2-nistp256")
+    port = await servers.device(device_ed25519, device_ecdsa)
+    verifier = FakeVerifier()
+    # The login (known_hosts file) asks for ECDSA first; the SCP connection
+    # must as well, or it agrees on Ed25519 and refuses the device.
+    verifier.trust(HOST, port, device_ecdsa)
+
+    await _scp_connect(_netmiko_for(port, verifier))
+
+    assert servers.seen.passwords == [PASSWORD, PASSWORD]
+
+
+@pytest.mark.parametrize("given", ["partial", "keyword"])
+def test_trusted_key_type_preference_keeps_the_ssh_policy_transport(given):
+    from functools import partial
+
+    built: list[Any] = []
+    trusted = asyncssh.generate_private_key("ecdsa-sha2-nistp256")
+
+    class PolicyTransport:
+        def __init__(self) -> None:
+            self.options = type(
+                "Options", (), {"key_types": ("ssh-ed25519", "ecdsa-sha2-nistp256")}
+            )()
+            built.append(self)
+
+        def get_security_options(self) -> Any:
+            return self.options
+
+    def connect(*args: Any, transport_factory: Any = None, **kwargs: Any) -> None:
+        transport_factory()
+
+    client: Any = paramiko.SSHClient()
+    client.connect = (
+        partial(connect, transport_factory=PolicyTransport) if given == "partial" else connect
+    )
+    netmiko_transport._set_host_keys(client, HOST, 22, (key_line(trusted),))
+    if given == "partial":
+        client.connect(HOST)
+    else:
+        client.connect(HOST, transport_factory=PolicyTransport)
+
+    # The policy's own transport, asked for the trusted type first.
+    assert len(built) == 1
+    assert built[0].options.key_types == ["ecdsa-sha2-nistp256", "ssh-ed25519"]
