@@ -27,6 +27,7 @@ PACKAGE_DIRS = (
     ROOT / "plugins" / "steps_secret",
     ROOT / "plugins" / "steps_inventory",
     ROOT / "plugins" / "steps_netbox",
+    ROOT / "plugins" / "steps_jira",
     ROOT / "plugins" / "steps_git",
     ROOT / "plugins" / "steps_netconf",
     ROOT / "probes" / "probe_net",

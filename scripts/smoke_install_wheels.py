@@ -45,6 +45,7 @@ EXPECTED_MODULES = (
     "hegemony_steps_secret",
     "hegemony_steps_inventory",
     "hegemony_steps_netbox",
+    "hegemony_steps_jira",
     "hegemony_steps_git",
     "hegemony_steps_netconf",
     "hegemony_probe_net",
@@ -69,6 +70,7 @@ EXPECTED_ENTRY_POINTS = {
     "secret",
     "inventory",
     "netbox",
+    "jira",
     "git",
     "netconf",
 }
@@ -86,10 +88,17 @@ EXPECTED_TRANSPORT_ENTRY_POINTS = {
 }
 
 
+# Entry-point names under hegemony.approval_providers (approval provider ids).
+EXPECTED_APPROVAL_PROVIDER_ENTRY_POINTS = {
+    "jira",
+}
+
+
 _EXPECTED_BY_GROUP = {
     "hegemony.step_handlers": EXPECTED_ENTRY_POINTS,
     "hegemony.probes": EXPECTED_PROBE_ENTRY_POINTS,
     "hegemony.device_transports": EXPECTED_TRANSPORT_ENTRY_POINTS,
+    "hegemony.approval_providers": EXPECTED_APPROVAL_PROVIDER_ENTRY_POINTS,
 }
 
 
@@ -213,6 +222,26 @@ transport_names = {{entry.name for entry in transport_entries}}
 transport_expected = {EXPECTED_TRANSPORT_ENTRY_POINTS!r}
 transport_missing = transport_expected - transport_names
 assert not transport_missing, transport_missing
+
+# Approval providers: each entry point registers one provider whose id is the
+# entry point's name.
+from hegemony_step_sdk import BaseApprovalProvider
+
+class _ProviderReg:
+    def __init__(self):
+        self.providers = []
+    def register_approval_provider(self, cls):
+        self.providers.append(cls)
+
+provider_entries = entry_points(group="hegemony.approval_providers")
+provider_expected = {EXPECTED_APPROVAL_PROVIDER_ENTRY_POINTS!r}
+provider_missing = provider_expected - {{entry.name for entry in provider_entries}}
+assert not provider_missing, provider_missing
+for entry in provider_entries:
+    reg = _ProviderReg()
+    entry.load()(reg)
+    assert [cls.provider_id for cls in reg.providers] == [entry.name], (entry.name, reg.providers)
+    assert all(issubclass(cls, BaseApprovalProvider) for cls in reg.providers), entry.name
 
 # The scrapli transport imports even without a usable scrapli (it stubs the
 # names out), so check that the installed release has the API it drives and
