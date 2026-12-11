@@ -1,3 +1,44 @@
+## [0.61.1](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.61.0...v0.61.1) (2026-12-11)
+
+### Bug Fixes
+
+* **jira:** let a templated decision option pass the check at commit ([c48d04d](https://github.com/hegemony-sh/hegemony-step-plugins/commit/c48d04d37463bc718927c37e4879462090ebeb9b))
+* **jira:** refuse a decision node whose statuses pick no option ([55cd83e](https://github.com/hegemony-sh/hegemony-step-plugins/commit/55cd83e9e8b1609543424636f6c23d460be6ddf4))
+* **sdk:** let validate_config see the node's kind and options ([bb89327](https://github.com/hegemony-sh/hegemony-step-plugins/commit/bb89327c586891da62201042518e5a0e363f8e10))
+* **transports:** accept any trusted jump-host key; close and report a refused SCP connection ([f402386](https://github.com/hegemony-sh/hegemony-step-plugins/commit/f402386c4415aff2db1e0400b7573a024c52d666))
+* **transports:** ask the host for a trusted key's type first ([69eebcb](https://github.com/hegemony-sh/hegemony-step-plugins/commit/69eebcb61288f8eb96faa95f6d2de6548989f805))
+* **transports:** hold netmiko's SCP connection to the login's host keys and jump host ([2ab4537](https://github.com/hegemony-sh/hegemony-step-plugins/commit/2ab45376a8f44d37f3afd984bcd0bb3605e5c3af))
+* **transports:** keep every trusted host key of one type, as the login does ([38fd7ee](https://github.com/hegemony-sh/hegemony-step-plugins/commit/38fd7ee93e11dc21355ee4149f89316d40717cbc))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.2.1 | yes |
+| `hegemony-transport-support` | 0.61.1 | yes |
+| `hegemony-steps-general` | 0.60.0 |  |
+| `hegemony-steps-probe` | 0.60.0 |  |
+| `hegemony-steps-netcli` | 0.60.0 |  |
+| `hegemony-steps-evidence` | 0.60.0 |  |
+| `hegemony-steps-container` | 0.61.0 |  |
+| `hegemony-steps-flow` | 0.60.0 |  |
+| `hegemony-steps-shell` | 0.60.0 |  |
+| `hegemony-steps-monitor` | 0.60.0 |  |
+| `hegemony-steps-ansible` | 0.61.0 |  |
+| `hegemony-steps-tf` | 0.61.0 |  |
+| `hegemony-steps-http` | 0.60.0 |  |
+| `hegemony-steps-secret` | 0.60.0 |  |
+| `hegemony-steps-inventory` | 0.60.0 |  |
+| `hegemony-steps-netbox` | 0.60.0 |  |
+| `hegemony-steps-jira` | 0.61.1 | yes |
+| `hegemony-steps-git` | 0.61.0 |  |
+| `hegemony-steps-netconf` | 0.60.0 |  |
+| `hegemony-probe-net` | 0.60.0 |  |
+| `hegemony-transport-netmiko` | 0.61.1 | yes |
+| `hegemony-transport-scrapli` | 0.61.1 | yes |
+| `hegemony-transport-asyncssh` | 0.61.1 | yes |
+
 ## [0.61.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.60.0...v0.61.0) (2026-12-11)
 
 ### Features

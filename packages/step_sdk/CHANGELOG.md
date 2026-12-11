@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1 (2026-12-11, Release v0.61.1)
+
+### Bug fixes
+
+- let validate_config see the node's kind and options (bb89327c)
+
+
 ## 1.2.0 (2026-12-11, Release v0.60.0)
 
 ### Features

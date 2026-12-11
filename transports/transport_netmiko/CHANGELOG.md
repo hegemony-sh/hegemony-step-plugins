@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.61.1 (2026-12-11)
+
+### Bug fixes
+
+- ask the host for a trusted key's type first (69eebcb6)
+- let validate_config see the node's kind and options (bb89327c)
+- accept any trusted jump-host key; close and report a refused SCP connection (f402386c)
+- keep every trusted host key of one type, as the login does (38fd7ee9)
+- hold netmiko's SCP connection to the login's host keys and jump host (2ab45376)
+
+### Dependencies
+
+- hegemony-step-sdk 1.2.1
+- hegemony-transport-support 0.61.1
+
+
 ## 0.60.0 (2026-12-11)
 
 ### Features

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.61.1 (2026-12-11)
+
+### Bug fixes
+
+- let validate_config see the node's kind and options (bb89327c)
+
+### Dependencies
+
+- hegemony-step-sdk 1.2.1
+- hegemony-transport-support 0.61.1
+
+
 ## 0.60.0 (2026-12-11)
 
 ### Features

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.61.1 (2026-12-11)
+
+### Bug fixes
+
+- let a templated decision option pass the check at commit (c48d04d3)
+- refuse a decision node whose statuses pick no option (55cd83e9)
+
+
 ## 0.60.0 (2026-12-11)
 
 ### Features
