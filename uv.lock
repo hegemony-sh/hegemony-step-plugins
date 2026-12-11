@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.14'",
@@ -21,6 +21,7 @@ members = [
     "hegemony-steps-git",
     "hegemony-steps-http",
     "hegemony-steps-inventory",
+    "hegemony-steps-jira",
     "hegemony-steps-monitor",
     "hegemony-steps-netbox",
     "hegemony-steps-netcli",
@@ -563,7 +564,7 @@ fuzz = [
 
 [[package]]
 name = "hegemony-step-sdk"
-version = "1.1.1"
+version = "1.2.0"
 source = { editable = "packages/step_sdk" }
 dependencies = [
     { name = "pydantic" },
@@ -687,6 +688,23 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "hegemony-step-sdk", editable = "packages/step_sdk" }]
+
+[[package]]
+name = "hegemony-steps-jira"
+version = "0.59.2"
+source = { editable = "plugins/steps_jira" }
+dependencies = [
+    { name = "hegemony-step-sdk" },
+    { name = "hegemony-steps-http" },
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hegemony-step-sdk", editable = "packages/step_sdk" },
+    { name = "hegemony-steps-http", editable = "plugins/steps_http" },
+    { name = "httpx", specifier = ">=0.27.0" },
+]
 
 [[package]]
 name = "hegemony-steps-monitor"

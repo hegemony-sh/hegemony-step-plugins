@@ -24,6 +24,7 @@ import hegemony_steps_general
 import hegemony_steps_git
 import hegemony_steps_http
 import hegemony_steps_inventory
+import hegemony_steps_jira
 import hegemony_steps_monitor
 import hegemony_steps_netbox
 import hegemony_steps_netcli
@@ -82,6 +83,17 @@ WHEELS = [
             "netbox.ipam.allocate",
             "netbox.ipam.release",
             "netbox.render_config",
+        },
+    ),
+    (
+        hegemony_steps_jira,
+        "jira",
+        {
+            "jira.issue.create",
+            "jira.issue.comment",
+            "jira.issue.transition",
+            "jira.issue.get",
+            "jira.issue.wait",
         },
     ),
 ]
