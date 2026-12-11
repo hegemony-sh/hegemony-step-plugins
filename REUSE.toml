@@ -19,6 +19,10 @@ path = [
     "images/*/variants.json",
     "packages/step_sdk/api-surface.json",
     "CHANGELOG.md",
+    "packages/*/CHANGELOG.md",
+    "plugins/*/CHANGELOG.md",
+    "probes/*/CHANGELOG.md",
+    "transports/*/CHANGELOG.md",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2025-2026 Rexonix s.r.o."
