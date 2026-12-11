@@ -127,6 +127,49 @@ def _set_host_keys(client: Any, host: str, port: int, keys: tuple[str, ...] | No
     if system is not None:
         system.clear()
     client.set_missing_host_key_policy(_TrustedKeysPolicy(parsed))
+    _prefer_trusted_key_types(client, parsed)
+
+
+def _trusted_algorithms(trusted: list[Any]) -> list[str]:
+    """The host-key algorithms of ``trusted``, in order (an RSA key signs with SHA-2)."""
+    algorithms: list[str] = []
+    for key in trusted:
+        name = key.get_name()
+        names = ["rsa-sha2-512", "rsa-sha2-256", name] if name == "ssh-rsa" else [name]
+        algorithms.extend(item for item in names if item not in algorithms)
+    return algorithms
+
+
+def _prefer_trusted_key_types(client: Any, trusted: list[Any]) -> None:
+    """Ask the host for a trusted key's type first, as paramiko does for a stored key.
+
+    paramiko moves a stored key's type to the front of the host-key
+    algorithms it offers; with no stored keys it would agree on the host's
+    default type (often Ed25519) and refuse that key, though the host also
+    has the trusted one. The transport factory already given to ``connect``
+    (the SSH policy) still builds the transport.
+    """
+    connect = client.connect
+    preferred = _trusted_algorithms(trusted)
+
+    def connect_preferring(*args: Any, **kwargs: Any) -> Any:
+        factory = kwargs.get("transport_factory") or getattr(connect, "keywords", {}).get(
+            "transport_factory", paramiko.Transport
+        )
+
+        def transport_preferring(*targs: Any, **tkwargs: Any) -> Any:
+            transport = factory(*targs, **tkwargs)
+            options = transport.get_security_options()
+            offered = list(options.key_types)
+            first = [name for name in preferred if name in offered]
+            if first:
+                options.key_types = first + [name for name in offered if name not in first]
+            return transport
+
+        kwargs["transport_factory"] = transport_preferring
+        return connect(*args, **kwargs)
+
+    client.connect = connect_preferring
 
 
 class _TrustedKeysPolicy:

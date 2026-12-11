@@ -489,3 +489,72 @@ async def test_netmiko_scp_connection_gets_a_connect_timeout_of_its_own(servers,
             params["sock"].close()
     finally:
         await transport._run_in_thread(lambda: transport._logout(connection))
+
+
+async def test_netmiko_jump_host_offering_two_key_types_is_asked_for_the_trusted_one(servers):
+    device_key = _ed25519()
+    bastion_ed25519, bastion_ecdsa = (
+        _ed25519(),
+        asyncssh.generate_private_key("ecdsa-sha2-nistp256"),
+    )
+    port = await servers.device(device_key)
+    jump_port = await servers.bastion(bastion_ed25519, bastion_ecdsa)
+    verifier = FakeVerifier()
+    # Only the bastion's ECDSA key is trusted. paramiko asks for a stored
+    # key's type first; with no stored keys it would agree on Ed25519 and
+    # refuse that key.
+    verifier.trust(HOST, jump_port, bastion_ecdsa)
+    verifier.trust(HOST, port, device_key)
+
+    await _scp_connect(_netmiko_for(port, verifier, jump_port=jump_port))
+
+    assert servers.seen.forwards == [(HOST, port), (HOST, port)]
+
+
+async def test_netmiko_scp_connection_asks_for_the_trusted_key_type_as_the_login_does(servers):
+    device_ed25519 = _ed25519()
+    device_ecdsa = asyncssh.generate_private_key("ecdsa-sha2-nistp256")
+    port = await servers.device(device_ed25519, device_ecdsa)
+    verifier = FakeVerifier()
+    # The login (known_hosts file) asks for ECDSA first; the SCP connection
+    # must as well, or it agrees on Ed25519 and refuses the device.
+    verifier.trust(HOST, port, device_ecdsa)
+
+    await _scp_connect(_netmiko_for(port, verifier))
+
+    assert servers.seen.passwords == [PASSWORD, PASSWORD]
+
+
+@pytest.mark.parametrize("given", ["partial", "keyword"])
+def test_trusted_key_type_preference_keeps_the_ssh_policy_transport(given):
+    from functools import partial
+
+    built: list[Any] = []
+    trusted = asyncssh.generate_private_key("ecdsa-sha2-nistp256")
+
+    class PolicyTransport:
+        def __init__(self) -> None:
+            self.options = type(
+                "Options", (), {"key_types": ("ssh-ed25519", "ecdsa-sha2-nistp256")}
+            )()
+            built.append(self)
+
+        def get_security_options(self) -> Any:
+            return self.options
+
+    def connect(*args: Any, transport_factory: Any = None, **kwargs: Any) -> None:
+        transport_factory()
+
+    client: Any = paramiko.SSHClient()
+    client.connect = (
+        partial(connect, transport_factory=PolicyTransport) if given == "partial" else connect
+    )
+    netmiko_transport._set_host_keys(client, HOST, 22, (key_line(trusted),))
+    if given == "partial":
+        client.connect(HOST)
+    else:
+        client.connect(HOST, transport_factory=PolicyTransport)
+
+    # The policy's own transport, asked for the trusted type first.
+    assert len(built) == 1
+    assert built[0].options.key_types == ["ecdsa-sha2-nistp256", "ssh-ed25519"]
