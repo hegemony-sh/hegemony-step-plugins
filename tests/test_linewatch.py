@@ -216,3 +216,16 @@ def test_compile_pattern_names_the_setting(linewatch):
 
 def test_utc_now_has_milliseconds_and_z(linewatch):
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", linewatch.utc_now())
+
+
+def test_a_mark_ends_an_open_line_and_is_not_checked(linewatch):
+    live = linewatch.LiveLines(fail=re.compile("reconnect|down"), now=Clock())
+    live.feed("%LINK-3-UPDOWN: Gi1 down")  # no line break yet
+
+    live.mark("the device closed the session; reconnecting")
+
+    assert live.lines == 1
+    assert live.fail_count == 1
+    timeline = live.timeline().splitlines()
+    assert timeline[0].endswith("%LINK-3-UPDOWN: Gi1 down")
+    assert timeline[1].endswith("-- the device closed the session; reconnecting")

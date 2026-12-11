@@ -38,6 +38,21 @@ selected hosts are watched together, so a step takes at most 32 hosts.
 Connect Timeout (sec) bounds each login (10 s by default). Allow legacy SSH
 works as in `shell.execute`.
 
+A host whose connection is lost before Duration is up, such as one that
+reboots, fails by default. With **Reconnect when the connection is lost**
+on, the step waits Reconnect Interval (sec) (15 by default), logs in again
+and runs the command again, under `timeout` for the rest of Duration. It
+keeps trying at that interval while the host is not reachable. The host then
+passes, as long as it is back before Duration is up and the patterns pass.
+A command that ends without an exit status counts as a lost connection
+then. The checks span every connection: a Fail Pattern line printed before
+the reboot still fails the host, and an Expect Pattern line printed after it
+counts. What the host prints while it is away is not seen, and a command
+that starts by printing old lines, such as `tail -F` with its last ten, prints
+them again (use `tail -n 0 -F` to start at the end). A login the host or
+the platform refuses (a wrong password, a host key that changed, missing
+credentials) stops the retries at once and fails the host.
+
 Optional patterns check the output. Each is a regular expression (Python
 syntax) searched for in each line of the command's standard output and
 standard error; start it with `(?i)` to ignore case.
@@ -76,9 +91,12 @@ arrived (UTC, ISO 8601 with milliseconds, such as
 `2026-11-28T10:00:01.123Z  Nov 28 10:00:01 web1 nginx: started`), with
 standard error lines marked `[stderr]`, so the records of several hosts
 line up in time. Without streaming every line carries the time the output
-came back. It keeps the last million characters of these lines when there
+came back. A reconnect shows among them as two lines of the step's own,
+`-- the connection was lost; reconnecting` and `-- reconnected (reconnect 1)`,
+which the patterns do not read. It keeps the last million characters of these lines when there
 are more. Its data records the time the watch started (`started_at`),
-whether the output was streamed (`streamed`), the exit code, how the watch
+whether the output was streamed (`streamed`), the exit code, the reconnects,
+how the watch
 ended, the pattern results named below and the end of the standard error.
 
 - `steps.NODE_ID.output.passed`: true when every host watched to the end
@@ -89,7 +107,10 @@ ended, the pattern results named below and the end of the standard error.
   (`duration` when Duration was up, `stop_pattern` when a line matched Stop
   Pattern, `fail_pattern` when a Fail Pattern line ended it, `exited` when
   the command ended by itself with exit code 0, `failed` when it ended with
-  another exit code or the host could not be watched), `exit_code`, `lines` (lines printed that are not
+  another exit code or the host could not be watched, `disconnected` when
+  the connection was lost and the host was not back in time), `exit_code`,
+  `reconnects` (how many times the step logged in again),
+  `disconnected_seconds` (the time the host was away), `lines` (lines printed that are not
   blank), `fail_matches` (the first 20 lines that matched Fail Pattern),
   `expect_matched` (true or false, or null without Expect Pattern),
   `expect_match` (the first line that matched Expect Pattern), `stop_match`
@@ -107,7 +128,9 @@ Metrics record `device_count`, `duration_seconds` (the time watched) and
 The step fails without connecting when no targets are selected, when more
 than 32 hosts are selected, when Command is empty, or when a pattern is not
 a valid regular expression. A host fails when it has no management address,
-when the login fails, when the connection is lost during the watch, when the
+when the login fails, when the connection is lost during the watch and
+Reconnect is off or the host is not back in time, when it refuses a new
+login, when the
 command ends with an exit code other than 0 before Duration is up (such as a
 file that `tail` cannot read), when a line matches Fail Pattern, and when no
 line matches Expect Pattern. One failing host fails the step; the others'

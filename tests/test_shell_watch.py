@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -96,6 +97,9 @@ class Services:
     async def open_shell(self, device, **kwargs):
         self.opened.append(kwargs)
         item = self.results[device["mgmt_host"]]
+        if isinstance(item, list):
+            # One item per login, in turn: a host that reconnects.
+            item = item.pop(0)
         if isinstance(item, tuple) and item and item[0] == "LOGIN":
             raise item[1]
         shell = (StreamingShell if self.live else FakeShell)(item, self, self.streams)
@@ -162,6 +166,8 @@ async def test_a_watch_that_runs_until_duration_passes():
     assert device == {
         "ended": "duration",
         "exit_code": 124,
+        "reconnects": 0,
+        "disconnected_seconds": 0,
         "lines": 2,
         "fail_matches": [],
         "expect_matched": None,
@@ -390,6 +396,102 @@ async def test_each_host_keeps_only_the_end_of_its_output(monkeypatch):
     assert [len(watch.stdout) for watch in kept] == [MAX_CHAIN_OUTPUT_CHARS] * 2
     # The reported end is the same as the end of everything joined.
     assert result.output["stdout"] == ("\n".join([big1, big2]))[-MAX_CHAIN_OUTPUT_CHARS:]
+
+
+@pytest.fixture
+def no_pause(monkeypatch):
+    pauses: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        pauses.append(seconds)
+
+    monkeypatch.setattr("hegemony_steps_shell.watch._pause", pause)
+    return pauses
+
+
+async def test_reconnect_logs_in_again_and_runs_the_command_for_the_rest(no_pause):
+    after = "Nov 28 10:05:00 web1 nginx: Started nginx\n"
+    results = {
+        "192.0.2.10": [
+            ConnectionResetError("connection reset by peer"),
+            ("LOGIN", ConnectionRefusedError("[Errno 111] Connection refused")),
+            (124, after, ""),
+        ]
+    }
+    events: list = []
+
+    result, services, _ = await _run(
+        results, events, live=True, reconnect=True, expect_pattern="Started nginx"
+    )
+
+    assert result.success is True, result.error
+    device = result.output["devices"]["web1"]
+    assert device["ended"] == "duration"
+    assert device["reconnects"] == 1
+    assert device["expect_matched"] is True
+    assert no_pause == [15, 15]  # the first new login was refused
+    assert len(services.runs) == 2
+    assert "timeout -k 5 60 sh -c" in services.runs[0][0]
+    # The second run gets what is left of Duration (here almost all: no real pause).
+    rest = re.match(r"timeout -k 5 (\d+) sh -c", services.runs[1][0])
+    assert rest is not None and 1 <= int(rest.group(1)) <= 60
+    assert all(shell.closed for shell in services.shells)
+    log = _log(events)
+    assert "the connection was lost after 0 s; reconnecting every 15 s" in log
+    assert "still not reachable (ConnectionRefusedError); trying again in 15 s" in log
+    assert "reconnected; watching for the remaining" in log
+    [evidence] = result.evidence
+    assert "-- the connection was lost; reconnecting" in evidence["content_text"]
+    assert "-- reconnected (reconnect 1)" in evidence["content_text"]
+    assert evidence["content_json"]["reconnects"] == 1
+    assert result.output["stdout"] == after
+
+
+async def test_reconnect_treats_a_command_without_exit_status_as_a_lost_connection(no_pause):
+    results = {"192.0.2.10": [(-1, "Nov 28 10:00:01 web1 kernel: rebooting\n", ""), (124, LOG, "")]}
+
+    result, _, _ = await _run(results, live=True, reconnect=True, fail_pattern="rebooting")
+
+    device = result.output["devices"]["web1"]
+    assert device["reconnects"] == 1
+    assert device["ended"] == "duration"
+    # The line printed before the connection went still counts.
+    assert device["error"] == "1 line(s) matched fail_pattern"
+
+
+async def test_reconnect_stops_at_a_refused_login(no_pause):
+    results = {"192.0.2.10": [ConnectionResetError(), ("LOGIN", PermissionError("no credentials"))]}
+
+    result, services, _ = await _run(results, live=True, reconnect=True)
+
+    device = result.output["devices"]["web1"]
+    assert device["ended"] == "failed"
+    assert device["error"] == "cannot log in again: no credentials"
+    assert len(services.runs) == 1
+
+
+async def test_reconnect_fails_a_host_that_is_not_back_in_time():
+    refused = ("LOGIN", ConnectionRefusedError())
+    results = {"192.0.2.10": [ConnectionResetError(), *[refused] * 10]}
+
+    result, _, _ = await _run(
+        results, live=True, reconnect=True, reconnect_interval_seconds=1, duration_seconds=1
+    )
+
+    device = result.output["devices"]["web1"]
+    assert device["ended"] == "disconnected"
+    assert device["error"] == (
+        "the connection was lost after 0 s and the host was not back before Duration was up"
+    )
+
+
+async def test_without_reconnect_a_command_without_exit_status_fails_as_before():
+    result, _, _ = await _run({"192.0.2.10": (-1, LOG, "")}, live=True)
+
+    device = result.output["devices"]["web1"]
+    assert device["ended"] == "failed"
+    assert device["error"] == "exit -1"
+    assert device["reconnects"] == 0
 
 
 async def test_hosts_are_watched_at_the_same_time():

@@ -15,7 +15,9 @@ would lose the captured output.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import math
 import shlex
 import time
 from collections import Counter
@@ -42,6 +44,7 @@ from hegemony_step_sdk.ssh import SshSecurityConfig
 
 from . import linewatch
 from .execute import _open_shell, command_template_errors
+from .waiting import is_permanent, safe_reason
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +136,28 @@ class ShellWatchConfig(SshSecurityConfig):
             "instead of watching until Duration is up. Defaults to off."
         ),
     )
+    reconnect: bool = Field(
+        default=False,
+        title="Reconnect when the connection is lost",
+        description=(
+            "When the connection to the host is lost before Duration is up, such as "
+            "when it reboots, log in again and run the command again until Duration "
+            "is up. The host then passes unless it is not back in time. What it "
+            "prints while it is away is not seen, and a command such as tail -F "
+            "prints its last lines again. Defaults to off: a lost connection fails "
+            "the host."
+        ),
+    )
+    reconnect_interval_seconds: int = Field(
+        default=15,
+        ge=1,
+        le=600,
+        title="Reconnect Interval (sec)",
+        description=(
+            "With Reconnect on, how long to wait before each new login attempt, in "
+            "seconds. Defaults to 15."
+        ),
+    )
     connect_timeout_seconds: int = Field(
         default=10,
         ge=1,
@@ -154,6 +179,18 @@ class ShellWatchConfig(SshSecurityConfig):
         linewatch.compile_pattern(self.expect_pattern, "expect_pattern")
         linewatch.compile_pattern(self.stop_pattern, "stop_pattern")
         return self
+
+
+async def _pause(seconds: float) -> None:
+    """Wait between reconnect attempts (a seam for tests)."""
+    await asyncio.sleep(seconds)
+
+
+async def _close(transport: Any) -> None:
+    try:
+        await transport.close()
+    except Exception:  # noqa: BLE001 - closing is best-effort
+        logger.debug("shell transport close failed", exc_info=True)
 
 
 def build_watch_command(command: str, *, shell: str, duration_seconds: int) -> str:
@@ -185,8 +222,9 @@ _OUTPUT_FIELDS = (
     OutputField("passed", "Whether every host watched to the end and passed the patterns", "bool"),
     OutputField(
         "devices",
-        "Each host's result by name: ended, exit_code, lines, fail_matches, "
-        "expect_matched, expect_match, stop_match and error",
+        "Each host's result by name: ended, exit_code, reconnects, "
+        "disconnected_seconds, lines, fail_matches, expect_matched, expect_match, "
+        "stop_match and error",
         "object",
     ),
     OutputField("stdout", "The end of the combined output of every host", "string"),
@@ -201,6 +239,8 @@ class _HostWatch:
     device_id: Any = None
     ended: str | None = None
     exit_code: int | None = None
+    reconnects: int = 0
+    disconnected_seconds: int = 0
     checks: dict[str, Any] = field(
         default_factory=lambda: {
             "lines": 0,
@@ -218,6 +258,8 @@ class _HostWatch:
         return {
             "ended": self.ended,
             "exit_code": self.exit_code,
+            "reconnects": self.reconnects,
+            "disconnected_seconds": self.disconnected_seconds,
             **self.checks,
             "error": self.error,
         }
@@ -288,11 +330,16 @@ class ShellWatchHandler(BaseHandler):
                 ),
                 summary="Step timeout too short",
             )
-        remote_command = build_watch_command(
-            config.command, shell=config.shell, duration_seconds=duration
-        )
         label = command_label(config.command)
         services = ctx.require_services()
+
+        async def _connect(device: dict[str, Any]) -> Any:
+            return await _open_shell(
+                services,
+                device,
+                config.allow_legacy_ssh,
+                connect_timeout=float(config.connect_timeout_seconds),
+            )
 
         async def _watch(device: dict[str, Any]) -> _HostWatch:
             device_id = device.get("id", device.get("mgmt_host"))
@@ -302,142 +349,228 @@ class ShellWatchHandler(BaseHandler):
                 outcome.ended = "failed"
                 outcome.error = "no mgmt_host configured"
                 return outcome
+
+            async def emit(text: str, stream: str = "stdout") -> None:
+                await ctx.emit_output(text, stream=stream, device=device, command=config.command)
+
             try:
-                transport = await _open_shell(
-                    services,
-                    device,
-                    config.allow_legacy_ssh,
-                    connect_timeout=float(config.connect_timeout_seconds),
-                )
+                transport: Any = await _connect(device)
             except Exception as exc:  # noqa: BLE001 - reported per host
                 # The exception's text may come from the host: only the live
                 # log, which the host redacts, gets it.
                 outcome.ended = "failed"
                 outcome.error = f"could not open a shell connection ({type(exc).__name__})"
                 if str(exc):
-                    await ctx.emit_output(
-                        str(exc) + "\n", stream="stderr", device=device, command=config.command
-                    )
+                    await emit(str(exc) + "\n", "stderr")
                 return outcome
-            try:
-                await ctx.emit_output(
-                    f"watching for {duration} s: {config.command}\n",
-                    device=device,
-                    command=config.command,
-                )
-                started_at = linewatch.utc_now()
-                live = linewatch.LiveLines(
+
+            await emit(f"watching for {duration} s: {config.command}\n")
+            started_at = linewatch.utc_now()
+            began = time.monotonic()
+            deadline = began + duration
+            # A platform whose shell connection streams hands over each piece
+            # as it comes, so a Stop Pattern line ends the watch at once; an
+            # older one returns all output at the end, when nothing can stop
+            # early, so only Fail Pattern and Expect Pattern apply. One check
+            # spans every connection, so a reconnect keeps what came before.
+            streaming = getattr(transport, "supports_exec_stream", False) is True
+            live = (
+                linewatch.LiveLines(
                     fail=fail, expect=expect, stop=stop, stop_on_fail=config.stop_on_fail
                 )
-                # A platform whose shell connection streams hands over each
-                # piece as it comes, so a Stop Pattern line ends the watch at
-                # once; an older one returns all output at the end.
-                streaming = getattr(transport, "supports_exec_stream", False) is True
-                limit = duration + KILL_AFTER_SECONDS + RUN_GRACE_SECONDS
+                if streaming
+                else linewatch.LiveLines(fail=fail, expect=expect)
+            )
+            stderr_tail = ""
+            result: Any = None
+            lost: str | None = None  # why the last connection ended early
+            down_since: float | None = None
+            down_for = 0.0
+            lost_after = 0
+            stopped_early = False
 
-                def finish(exit_code: int | None, stderr: str) -> str | None:
-                    """Close the line check, record its results and evidence; its problem."""
-                    live.close()
-                    outcome.checks, problem = linewatch.combined([live])
-                    outcome.evidence.append(
-                        {
-                            "kind": "cli_output",
-                            "name": f"{label} ({name})" if len(target_devices) > 1 else label,
+            def finish(exit_code: int | None) -> str | None:
+                """Close the line check, record its results and evidence; its problem."""
+                live.close()
+                if down_since is not None:
+                    nonlocal down_for
+                    down_for += time.monotonic() - down_since
+                outcome.disconnected_seconds = round(down_for)
+                outcome.checks, problem = linewatch.combined([live])
+                outcome.evidence.append(
+                    {
+                        "kind": "cli_output",
+                        "name": f"{label} ({name})" if len(target_devices) > 1 else label,
+                        "device_id": device_id,
+                        "content_text": live.timeline(),
+                        "content_json": {
                             "device_id": device_id,
-                            "content_text": live.timeline(),
-                            "content_json": {
-                                "device_id": device_id,
-                                "device_name": name,
-                                "command": config.command,
-                                "duration_seconds": duration,
-                                "started_at": started_at,
-                                "streamed": streaming,
-                                "exit_code": exit_code,
-                                "ended": outcome.ended,
-                                "success": outcome.error is None and problem is None,
-                                **outcome.checks,
-                                "truncated": live.truncated,
-                                "stderr": stderr[-MAX_CHAIN_OUTPUT_CHARS:],
-                            },
-                        }
+                            "device_name": name,
+                            "command": config.command,
+                            "duration_seconds": duration,
+                            "started_at": started_at,
+                            "streamed": streaming,
+                            "exit_code": exit_code,
+                            "reconnects": outcome.reconnects,
+                            "disconnected_seconds": outcome.disconnected_seconds,
+                            "ended": outcome.ended,
+                            "success": outcome.error is None and problem is None,
+                            **outcome.checks,
+                            "truncated": live.truncated,
+                            "stderr": stderr_tail,
+                        },
+                    }
+                )
+                return problem
+
+            try:
+                while True:
+                    if down_since is not None:
+                        # The connection was lost: wait, then log in again.
+                        pause = min(config.reconnect_interval_seconds, deadline - time.monotonic())
+                        if pause > 0:
+                            await _pause(pause)
+                        if time.monotonic() >= deadline:
+                            break
+                        try:
+                            transport = await _connect(device)
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as exc:  # noqa: BLE001 - reported below
+                            transport = None
+                            if is_permanent(exc):
+                                outcome.ended = "failed"
+                                outcome.error = f"cannot log in again: {safe_reason(exc)}"
+                                await emit(f"cannot log in again ({exc or type(exc).__name__})\n")
+                                break
+                            await emit(
+                                f"still not reachable ({type(exc).__name__}); trying again "
+                                f"in {config.reconnect_interval_seconds} s\n"
+                            )
+                            continue
+                        down_for += time.monotonic() - down_since
+                        down_since = None
+                        outcome.reconnects += 1
+                        live.mark(f"reconnected (reconnect {outcome.reconnects})")
+                    # The first run gets the whole Duration; a reconnect, what is left.
+                    seconds = (
+                        duration
+                        if result is None and lost is None
+                        else math.ceil(deadline - time.monotonic())
                     )
-                    return problem
-
-                try:
-                    if streaming:
-                        result = await transport.run_streaming(
-                            remote_command,
-                            timeout=limit,
-                            on_output=lambda stream, text: live.feed(text, stream),
-                        )
-                    else:
-                        result = await transport.run(remote_command, timeout=limit)
-                except TimeoutError:
-                    # Keep what was checked before the command stopped answering.
-                    outcome.ended = "failed"
-                    outcome.error = "the command did not stop when Duration was up"
-                    finish(None, "")
-                    return outcome
-                except Exception as exc:  # noqa: BLE001 - a lost connection, reported per host
-                    outcome.ended = "failed"
-                    outcome.error = f"the connection was lost ({type(exc).__name__})"
-                    detail = str(exc)
-                    if detail:
-                        await ctx.emit_output(
-                            detail + "\n", stream="stderr", device=device, command=config.command
-                        )
-                    finish(None, "")
-                    return outcome
-
-                if not getattr(transport, "streams_exec_output", False):
-                    if result.stdout:
-                        await ctx.emit_output(
-                            result.stdout, stream="stdout", device=device, command=config.command
-                        )
-                    if result.stderr:
-                        await ctx.emit_output(
-                            result.stderr, stream="stderr", device=device, command=config.command
-                        )
-
-                stdout = result.stdout or ""
-                stderr = result.stderr or ""
-                if not streaming:
-                    # All output came at the end: nothing could stop early,
-                    # so only Fail Pattern and Expect Pattern apply.
-                    live = linewatch.LiveLines(fail=fail, expect=expect)
-                    live.feed(stdout)
-                    live.feed(stderr, "stderr")
-                # Only a stop asked for while the output came in ended the
-                # command early; a match on a last line, checked below once the
-                # command is over, leaves its exit code in charge.
-                stopped_early = streaming and live.should_stop
-                outcome.exit_code = result.exit_code
-                # Only the end of the combined output is reported, and each
-                # host's end is enough to build it, so the rest is not kept.
-                outcome.stdout = stdout[-MAX_CHAIN_OUTPUT_CHARS:]
-                if stopped_early and live.stopped_on_fail:
-                    outcome.ended = "fail_pattern"
-                elif stopped_early:
-                    # The step ended the command; its exit code says nothing.
-                    outcome.ended = "stop_pattern"
-                elif result.exit_code in _DURATION_EXIT_CODES:
-                    outcome.ended = "duration"
-                elif result.exit_code == 0:
-                    outcome.ended = "exited"
-                else:
-                    outcome.ended = "failed"
-                    # The output is in the live log, which the host redacts;
-                    # the step's error, which it does not, gets the code only.
-                    outcome.error = f"exit {result.exit_code}"
-                problem = finish(result.exit_code, stderr)
-                if outcome.error is None:
-                    outcome.error = problem
-                return outcome
+                    if seconds < 1:
+                        break
+                    if outcome.reconnects:
+                        await emit(f"reconnected; watching for the remaining {seconds} s\n")
+                    remote_command = build_watch_command(
+                        config.command, shell=config.shell, duration_seconds=seconds
+                    )
+                    limit = seconds + KILL_AFTER_SECONDS + RUN_GRACE_SECONDS
+                    lost = None
+                    assert transport is not None  # a login just worked
+                    try:
+                        if streaming:
+                            result = await transport.run_streaming(
+                                remote_command,
+                                timeout=limit,
+                                on_output=lambda stream, text: live.feed(text, stream),
+                            )
+                        else:
+                            result = await transport.run(remote_command, timeout=limit)
+                    except TimeoutError:
+                        # Keep what was checked before the command stopped answering.
+                        outcome.ended = "failed"
+                        outcome.error = "the command did not stop when Duration was up"
+                        result = None
+                        break
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:  # noqa: BLE001 - a lost connection
+                        result = None
+                        lost = f"the connection was lost ({type(exc).__name__})"
+                        if str(exc):
+                            await emit(str(exc) + "\n", "stderr")
+                    if result is not None:
+                        if not getattr(transport, "streams_exec_output", False):
+                            if result.stdout:
+                                await emit(result.stdout)
+                            if result.stderr:
+                                await emit(result.stderr, "stderr")
+                        stdout = result.stdout or ""
+                        stderr = result.stderr or ""
+                        if not streaming:
+                            live.feed(stdout)
+                            live.feed(stderr, "stderr")
+                        # Only the end of the combined output is reported, and
+                        # each host's end is enough to build it.
+                        outcome.stdout = (outcome.stdout + stdout)[-MAX_CHAIN_OUTPUT_CHARS:]
+                        stderr_tail = (stderr_tail + stderr)[-MAX_CHAIN_OUTPUT_CHARS:]
+                        # Only a stop asked for while the output came in ended
+                        # the command early; a match on a last line, checked once
+                        # the command is over, leaves its exit code in charge.
+                        stopped_early = streaming and live.should_stop
+                        if (
+                            config.reconnect
+                            and not stopped_early
+                            and result.exit_code is not None
+                            and result.exit_code < 0
+                        ):
+                            # Ended without an exit status: the connection went.
+                            lost = "the command ended without an exit status"
+                    if lost is None:
+                        break
+                    if not config.reconnect or time.monotonic() >= deadline:
+                        break
+                    down_since = time.monotonic()
+                    lost_after = round(down_since - began - down_for)
+                    live.mark("the connection was lost; reconnecting")
+                    await emit(
+                        f"the connection was lost after {lost_after} s; reconnecting "
+                        f"every {config.reconnect_interval_seconds} s\n"
+                    )
+                    await _close(transport)
+                    transport = None
             finally:
-                try:
-                    await transport.close()
-                except Exception:  # noqa: BLE001 - closing is best-effort
-                    logger.debug("shell transport close failed", exc_info=True)
+                if transport is not None:
+                    await _close(transport)
+
+            if outcome.ended is not None:
+                # The command did not stop in time, or a new login was refused.
+                finish(None)
+                return outcome
+            if down_since is not None:
+                outcome.ended = "disconnected"
+                outcome.error = (
+                    f"the connection was lost after {lost_after} s and the host was not "
+                    "back before Duration was up"
+                )
+                finish(None)
+                return outcome
+            if lost is not None:
+                outcome.ended = "failed"
+                outcome.error = lost
+                finish(None)
+                return outcome
+            assert result is not None
+            outcome.exit_code = result.exit_code
+            if stopped_early and live.stopped_on_fail:
+                outcome.ended = "fail_pattern"
+            elif stopped_early:
+                # The step ended the command; its exit code says nothing.
+                outcome.ended = "stop_pattern"
+            elif result.exit_code in _DURATION_EXIT_CODES:
+                outcome.ended = "duration"
+            elif result.exit_code == 0:
+                outcome.ended = "exited"
+            else:
+                outcome.ended = "failed"
+                # The output is in the live log, which the host redacts; the
+                # step's error, which it does not, gets the code only.
+                outcome.error = f"exit {result.exit_code}"
+            problem = finish(result.exit_code)
+            if outcome.error is None:
+                outcome.error = problem
+            return outcome
 
         watches = await for_each_target_device(
             target_devices, _watch, max_parallel=MAX_PARALLEL_DEVICES_LIMIT
