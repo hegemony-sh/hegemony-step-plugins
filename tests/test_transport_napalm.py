@@ -603,7 +603,7 @@ def _real_driver(name: str, cli: _Cli) -> Any:
     """NAPALM's own driver ``name``, wired to ``cli`` as the transport wires it."""
     from napalm import get_network_driver
 
-    driver = get_network_driver(name)(
+    driver: Any = get_network_driver(name)(
         hostname="r1",
         username="admin",
         password="",
