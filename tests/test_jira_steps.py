@@ -39,7 +39,7 @@ from hegemony_steps_jira import (
     wait as wait_module,
 )
 from hegemony_steps_jira.adf import adf_to_text, rich_text, text_to_adf
-from hegemony_steps_jira.approval import JiraApprovalProvider, latest_change
+from hegemony_steps_jira.approval import MAX_CHANGELOG_PAGES, JiraApprovalProvider, latest_change
 from hegemony_steps_jira.comment import CommentHandler
 from hegemony_steps_jira.create import CreateIssueHandler, idempotency_label
 from hegemony_steps_jira.get import GetIssueHandler
@@ -838,17 +838,38 @@ async def test_a_decision_option_the_node_does_not_have_is_a_permanent_error():
     assert "nope" in str(caught.value)
 
 
-async def test_the_actor_comes_from_the_changelogs_last_page_when_the_issue_misses_it():
+async def test_the_actor_comes_from_older_changelog_pages_newest_first():
+    """The issue carries the newest entries; older pages are read back from there."""
+    asked: list[tuple[str, str]] = []
+
     def respond(request: httpx.Request, body: Any) -> httpx.Response:
         if request.url.path.endswith("/changelog"):
-            assert request.url.params["startAt"] == "50"
-            return _json({"values": HISTORIES, "total": 150})
-        return _json(_with_changelog("Approved", HISTORIES[1:3], total=150))
+            params = request.url.params
+            asked.append((params["startAt"], params["maxResults"]))
+            found = params["startAt"] == "48"
+            return _json({"values": HISTORIES if found else HISTORIES[1:3], "total": 250})
+        return _json(_with_changelog("Approved", HISTORIES[1:3], total=250))
 
     verdict, jira = await _check({"issue_key": "HAPPR-12"}, respond)
     assert verdict.state is ApprovalVerdictState.APPROVED
     assert verdict.actor == "Grace Hopper"
+    assert asked == [("148", "100"), ("48", "100")]
     assert jira.calls[-1] == "GET /rest/api/3/issue/HAPPR-12/changelog"
+
+
+async def test_the_changelog_search_stops_at_its_page_limit():
+    asked: list[str] = []
+
+    def respond(request: httpx.Request, body: Any) -> httpx.Response:
+        if request.url.path.endswith("/changelog"):
+            asked.append(request.url.params["startAt"])
+            return _json({"values": HISTORIES[1:3], "total": 100_000})
+        return _json(_with_changelog("Approved", HISTORIES[1:3], total=100_000))
+
+    verdict, _ = await _check({"issue_key": "HAPPR-12"}, respond)
+    assert verdict.state is ApprovalVerdictState.APPROVED
+    assert verdict.actor is None
+    assert len(asked) == MAX_CHANGELOG_PAGES
 
 
 def test_latest_change_picks_the_newest_change_to_the_status():

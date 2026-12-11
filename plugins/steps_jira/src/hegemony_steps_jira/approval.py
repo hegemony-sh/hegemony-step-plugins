@@ -125,6 +125,12 @@ def _settings(config: Mapping[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in config.items() if not str(key).startswith("_")}
 
 
+#: Changelog entries per page, Jira's own maximum.
+CHANGELOG_PAGE_SIZE = 100
+#: Older changelog pages read at most to find who decided (once, at the decision).
+MAX_CHANGELOG_PAGES = 10
+
+
 def decision_actor(issue: Any, status: str) -> tuple[str | None, Any]:
     """Who moved the issue to ``status`` last, and when, from its changelog."""
     changelog = issue.get("changelog") if isinstance(issue, dict) else None
@@ -284,9 +290,13 @@ class JiraApprovalProvider(BaseApprovalProvider):
     async def _actor_from_full_changelog(
         client: JiraClient, issue: dict[str, Any], key: str, status: str
     ) -> tuple[str | None, Any]:
-        """Read the changelog's last page when the issue's own (first 100) misses the change.
+        """Search the older changelog pages when the issue's own entries miss the change.
 
-        Best effort: the verdict stands without an actor when the read fails.
+        The issue carries only its newest entries (up to 100), and the
+        changelog endpoint lists oldest first. So the pages before those are
+        read newest first, at most :data:`MAX_CHANGELOG_PAGES`, until one has
+        the change. Best effort: the verdict stands without an actor when no
+        page has it or a read fails.
         """
         changelog = issue.get("changelog")
         if not isinstance(changelog, dict):
@@ -294,17 +304,26 @@ class JiraApprovalProvider(BaseApprovalProvider):
         total = changelog.get("total")
         histories = changelog.get("histories")
         shown = len(histories) if isinstance(histories, list) else 0
-        if not isinstance(total, int) or total <= shown:
+        if not isinstance(total, int):
             return None, None
-        reply = await client.call(
-            "GET",
-            f"issue/{quote(key, safe='')}/changelog",
-            query={"startAt": max(0, total - 100), "maxResults": 100},
-            expected_status="200",
-        )
-        if not reply.ok or not isinstance(reply.data, dict):
-            return None, None
-        return latest_change(reply.data.get("values"), status)
+        end = total - shown
+        for _ in range(MAX_CHANGELOG_PAGES):
+            if end <= 0:
+                break
+            start = max(0, end - CHANGELOG_PAGE_SIZE)
+            reply = await client.call(
+                "GET",
+                f"issue/{quote(key, safe='')}/changelog",
+                query={"startAt": start, "maxResults": end - start},
+                expected_status="200",
+            )
+            if not reply.ok or not isinstance(reply.data, dict):
+                return None, None
+            actor, decided_at = latest_change(reply.data.get("values"), status)
+            if actor is not None:
+                return actor, decided_at
+            end = start
+        return None, None
 
 
 def _check_error(client: JiraClient, reply: Reply, key: str) -> ApprovalCheckError:
