@@ -126,6 +126,7 @@ EXPECTED_RUN_TIMEOUT_FIELDS = {
     "inventory.sync": "timeout_seconds",
     "jira.issue.wait": "max_wait_seconds",
     "netcli.wait_for": "max_wait_seconds",
+    "netcli.watch": "duration_seconds",
     "probe.wait_reachable": "max_wait_seconds",
     "probe.wait_unreachable": "max_wait_seconds",
     "shell.wait_for": "max_wait_seconds",
