@@ -87,8 +87,8 @@ step sets an `ANSIBLE_*` environment variable, which Ansible ranks above
 what it needs: `ANSIBLE_CALLBACK_PLUGINS` (its results callback's folder,
 followed by any path the step's own environment gives), `ANSIBLE_LOCAL_TEMP`
 (a private folder), the host key checking variables for the step's Host key
-checking option, and, with a requirements file, `ANSIBLE_COLLECTIONS_PATH`
-and `ANSIBLE_ROLES_PATH`. So a `callback_plugins` path in `ansible.cfg` is
+checking option, `ANSIBLE_FORCE_COLOR` (see Output), and, with a
+requirements file, `ANSIBLE_COLLECTIONS_PATH` and `ANSIBLE_ROLES_PATH`. So a `callback_plugins` path in `ansible.cfg` is
 replaced (plugins in `callback_plugins/` next to the playbook, in roles and
 in collections still load; add another path through the step's
 `ANSIBLE_CALLBACK_PLUGINS` environment variable), while `callbacks_enabled`,
@@ -121,8 +121,11 @@ template their values again.
 
 ## Output
 
-Ansible's normal output streams into the step's live log and is stored as
-the container output artifact. A results artifact per device lists every
+Ansible's normal output streams into the step's live log, in color, and is
+stored as the container output artifact, as plain text. The container has no
+terminal, so the step sets `ANSIBLE_FORCE_COLOR`; set `ANSIBLE_NOCOLOR` (or
+`NO_COLOR`, or `ANSIBLE_FORCE_COLOR` yourself) in the step's environment to
+choose otherwise. A results artifact per device lists every
 task with its status, and failure messages and diffs where there are any.
 The generated inventory is stored too, without credentials. Later steps
 read `steps.NODE_ID.output.changed` (true when any host changed),
@@ -159,7 +162,7 @@ The output keys:
 
 ## Execution Image
 
-The default image, `ghcr.io/hegemony-sh/ansible-runner:0.59`, bundles
+The default image, `ghcr.io/hegemony-sh/ansible-runner:0.60`, bundles
 ansible-core 2.19, ansible-pylibssh, ncclient, and the network collections the
 platform maps device platforms onto. Its tag names a release of the plugins,
 not the ansible-core inside: every run reports the exact version as
@@ -171,7 +174,7 @@ a minor release of the plugins, and its changelog names it.
 To choose the series yourself, set **ansible-core version**: `default` (the
 series above), `2.19` or `2.21`. Each named series is the same image built
 with that ansible-core, published as
-`ghcr.io/hegemony-sh/ansible-runner:0.59-core2.21` and so on. A step that names
+`ghcr.io/hegemony-sh/ansible-runner:0.60-core2.21` and so on. A step that names
 a series stays on it when a later release of the plugins moves the default,
 and still gets that series' patch releases; a series is withdrawn only with a
 minor release, and a step that names a withdrawn one fails its validation

@@ -71,7 +71,11 @@ def main() -> int:
                 "coverage",
                 "run",
                 "--branch",
-                "--source=hegemony_steps_http.jsonpath,hegemony_steps_http.request,hegemony_steps_container.base_images",
+                (
+                    "--source=hegemony_steps_container.base_images,"
+                    "hegemony_steps_container.pull_progress,"
+                    "hegemony_steps_netconf.client,hegemony_probe_net.socks"
+                ),
                 "fuzz/replay_corpus.py",
                 str(target),
                 str(corpus),

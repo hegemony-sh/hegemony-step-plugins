@@ -72,6 +72,19 @@ class RequestRefused(Exception):
     """The step refuses a request before sending it (destination, scheme, redirect)."""
 
 
+class HostNotResolved(RequestRefused):
+    """The host name did not resolve; ``transient`` when the resolver said to try again.
+
+    A temporary resolver failure (``EAI_AGAIN``: no answer from the DNS
+    server right now) may not happen on the next attempt; a name that does
+    not exist will.
+    """
+
+    def __init__(self, message: str, *, transient: bool = False) -> None:
+        super().__init__(message)
+        self.transient = transient
+
+
 def is_bare_secret_ref(value: str) -> bool:
     """Whether ``value`` is a bare secret reference like ``vault://path/key``."""
     return bool(_BARE_SECRET_REF_RE.match(value.strip()))
@@ -190,7 +203,8 @@ async def check_destination(host: str, port: int) -> None:
     try:
         addresses = await resolve_host(host, port)
     except OSError as exc:
-        raise RequestRefused(f"cannot resolve host {host}: {exc}") from None
+        temporary = isinstance(exc, socket.gaierror) and exc.errno == socket.EAI_AGAIN
+        raise HostNotResolved(f"cannot resolve host {host}: {exc}", transient=temporary) from None
     except ValueError as exc:
         # UnicodeError included: the resolver refuses an empty or overlong label.
         raise RequestRefused(f"cannot resolve host {host}: not a valid host name ({exc})") from None
@@ -303,6 +317,7 @@ __all__ = [
     "Scrubber",
     "blocked_address_reason",
     "check_destination",
+    "HostNotResolved",
     "filtered_response_headers",
     "is_bare_secret_ref",
     "is_templated",

@@ -198,6 +198,12 @@ artifacts. Metrics record `exit_code`, `duration_seconds`, `image`,
 While the container runs, its output streams into the step's live log, up to
 5 MB. Past that the live log says so and shows no more; the container goes on,
 and the evidence keeps stdout and stderr as above.
+The live log shows the output's ANSI colors. Most tools print color only on a
+terminal, and the container has none: set the variable the tool reads in the
+step's environment, such as `FORCE_COLOR=1` (Node.js, many Python tools) or
+`ANSIBLE_FORCE_COLOR=1`. The step does not set one for you, because the color
+codes then also reach `steps.NODE_ID.output.stdout`, the evidence, and any
+pipe inside the container.
 
 ## When It Fails
 

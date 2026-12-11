@@ -124,6 +124,7 @@ EXPECTED_RUN_TIMEOUT_FIELDS = {
     "general.sleep": "duration_seconds",
     "git.commit": "timeout_seconds",
     "inventory.sync": "timeout_seconds",
+    "jira.issue.wait": "max_wait_seconds",
     "netcli.wait_for": "max_wait_seconds",
     "netcli.watch": "duration_seconds",
     "probe.wait_reachable": "max_wait_seconds",

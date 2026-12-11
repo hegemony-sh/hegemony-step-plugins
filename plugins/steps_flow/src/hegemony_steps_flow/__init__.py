@@ -5,8 +5,9 @@
 
 """Flow orchestration step handlers for Hegemony.
 
-Platform-orchestration steps: launch nested flow runs and send on-demand
-notifications.
+Platform-orchestration steps: launch nested flow runs, send on-demand
+notifications, and (hidden, started by the platform) watch an approval an
+external system decides.
 
 Registers under the ``hegemony.step_handlers`` entry-point group; the entry
 point name is the claimed handler-id namespace prefix (``flow``).
@@ -17,12 +18,14 @@ from __future__ import annotations
 
 from hegemony_step_sdk import BaseHandler, StepHandlerRegistry
 
+from .approval_watch import ApprovalWatchHandler
 from .notify import SendNotificationHandler
 from .run import RunFlowHandler
 
 ALL_HANDLERS: tuple[type[BaseHandler], ...] = (
     RunFlowHandler,
     SendNotificationHandler,
+    ApprovalWatchHandler,
 )
 
 

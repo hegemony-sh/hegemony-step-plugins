@@ -24,6 +24,7 @@ import hegemony_steps_general
 import hegemony_steps_git
 import hegemony_steps_http
 import hegemony_steps_inventory
+import hegemony_steps_jira
 import hegemony_steps_monitor
 import hegemony_steps_netbox
 import hegemony_steps_netcli
@@ -63,7 +64,7 @@ WHEELS = [
     (hegemony_steps_evidence, "evidence", {"evidence.assert", "evidence.compare"}),
     (hegemony_steps_container, "container", {"container.run", "container.build"}),
     (hegemony_steps_shell, "shell", {"shell.execute", "shell.file_download", "shell.wait_for"}),
-    (hegemony_steps_flow, "flow", {"flow.run", "flow.notify"}),
+    (hegemony_steps_flow, "flow", {"flow.run", "flow.notify", "flow.approval_watch"}),
     (hegemony_steps_monitor, "monitor", {"monitor.connectivity"}),
     (hegemony_steps_http, "http", {"http.request"}),
     (hegemony_steps_secret, "secret", {"secret.write"}),
@@ -90,9 +91,20 @@ WHEELS = [
             "netbox.render_config",
         },
     ),
+    (
+        hegemony_steps_jira,
+        "jira",
+        {
+            "jira.issue.create",
+            "jira.issue.comment",
+            "jira.issue.transition",
+            "jira.issue.get",
+            "jira.issue.wait",
+        },
+    ),
 ]
 
-HIDDEN_IDS = {"general.noop"}
+HIDDEN_IDS = {"general.noop", "flow.approval_watch"}
 
 
 class RecordingRegistry:

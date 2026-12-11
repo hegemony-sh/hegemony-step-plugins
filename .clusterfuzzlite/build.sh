@@ -11,8 +11,9 @@
 
 pip3 install --no-cache-dir \
   ./packages/step_sdk \
-  ./plugins/steps_http \
-  ./plugins/steps_container
+  ./plugins/steps_container \
+  ./plugins/steps_netconf \
+  ./probes/probe_net
 
 python3 fuzz/seed_corpus.py build/fuzz-corpus
 

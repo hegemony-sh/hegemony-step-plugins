@@ -25,7 +25,7 @@ dev = [
     "ty>=0.0.14",
 ]
 
-fuzz = ["atheris==3.0.0", "coverage==7.13.1"]
+fuzz = ["atheris==3.0.0; python_version < '3.14'", "atheris==3.1.0; python_version >= '3.14'", "coverage==7.13.1"]
 
 [tool.uv]
 package = false
@@ -48,6 +48,7 @@ members = [
     "plugins/steps_secret",
     "plugins/steps_inventory",
     "plugins/steps_netbox",
+    "plugins/steps_jira",
     "plugins/steps_git",
     "plugins/steps_netconf",
     "probes/probe_net",
@@ -73,6 +74,7 @@ hegemony-steps-http = { workspace = true }
 hegemony-steps-secret = { workspace = true }
 hegemony-steps-inventory = { workspace = true }
 hegemony-steps-netbox = { workspace = true }
+hegemony-steps-jira = { workspace = true }
 hegemony-steps-git = { workspace = true }
 hegemony-steps-netconf = { workspace = true }
 hegemony-probe-net = { workspace = true }
@@ -108,6 +110,7 @@ known-first-party = [
     "hegemony_steps_secret",
     "hegemony_steps_inventory",
     "hegemony_steps_netbox",
+    "hegemony_steps_jira",
     "hegemony_steps_git",
     "hegemony_steps_netconf",
     "hegemony_probe_net",
