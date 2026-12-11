@@ -19,7 +19,14 @@ from pydantic import Field
 
 from hegemony_step_sdk import HandlerContext, HandlerResult, OutputField, StepKind
 
-from .client import JiraClient, JiraConnection, fits_output, fold, status_names_errors
+from .client import (
+    MAX_OUTPUT_DATA_BYTES,
+    JiraClient,
+    JiraConnection,
+    fits_output,
+    fold,
+    status_names_errors,
+)
 from .common import BASE_FIELDS, IssueKeyField, JiraStepHandler, issue_output
 
 HANDLER_ID = "jira.issue.get"
@@ -106,7 +113,19 @@ class GetIssueHandler(JiraStepHandler):
         output = issue_output(client, issue)
         raw_fields = issue.get("fields") if isinstance(issue.get("fields"), dict) else {}
         chosen = {name: raw_fields.get(name) for name in extra}
-        output["fields"] = chosen if fits_output(chosen) else None
+        if not fits_output(chosen):
+            output["fields"] = None
+            return client.result(
+                success=False,
+                summary=f"{output['key']}: the fields asked for are too large",
+                output=output,
+                error=(
+                    f"the fields asked for are larger than {MAX_OUTPUT_DATA_BYTES // 1024} KiB "
+                    "together, more than a step's output holds; ask for fewer fields"
+                ),
+                record=record,
+            )
+        output["fields"] = chosen
         status = output["status"]
         required = [name.strip() for name in config.require_status]
         if required and fold(status) not in {fold(name) for name in required}:

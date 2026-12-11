@@ -38,5 +38,7 @@ Requests go through `http.request`'s client with the rules of
 ## When It Fails
 
 The step fails when the issue is in a status Required Status does not list
-(the output still holds the issue), when the issue does not exist or the
-account cannot see it (HTTP 404), and when the credentials are refused.
+(the output still holds the issue), when the fields Fields asked for are
+larger than 64 KiB together (the output holds the issue, with `fields` null),
+when the issue does not exist or the account cannot see it (HTTP 404), and
+when the credentials are refused.

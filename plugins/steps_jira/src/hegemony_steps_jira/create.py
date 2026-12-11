@@ -51,6 +51,14 @@ def idempotency_label(run_id: str, step_run_id: str) -> str:
     return f"hegemony-{digest[:16]}"
 
 
+def _is_search_result(issues: Any) -> bool:
+    """Whether ``issues`` is a list of issues that each carry a key."""
+    return isinstance(issues, list) and all(
+        isinstance(issue, dict) and isinstance(issue.get("key"), str) and issue["key"].strip()
+        for issue in issues
+    )
+
+
 class CreateIssueConfig(JiraConnection):
     """Config for ``jira.issue.create``."""
 
@@ -178,10 +186,11 @@ class CreateIssueHandler(JiraStepHandler):
                 await asyncio.sleep(RETRY_SEARCH_PAUSE_SECONDS)
             reply = await self._search(client, label)
             issues = reply.data.get("issues") if isinstance(reply.data, dict) else None
-            if not reply.ok or not isinstance(issues, list):
+            if not reply.ok or not _is_search_result(issues):
                 # Creating without knowing could make a second issue: fail, and
                 # let the step's retry search again. A 200 that is not a search
-                # result (a proxy's HTML page, an empty object) is no answer either.
+                # result (a proxy's HTML page, an empty object, an issue with no
+                # key) is no answer either.
                 why = reply.error if not reply.ok else "Jira's answer was not a search result"
                 return client.result(
                     success=False,
@@ -190,11 +199,11 @@ class CreateIssueHandler(JiraStepHandler):
                     error=f"could not search Jira for an issue this step already created: {why}",
                     record=record,
                 )
-            if issues and isinstance(issues[0], dict):
+            if issues:
                 found = issues[0]
                 break
         if found is not None:
-            key = str(found.get("key") or "")
+            key = str(found["key"]).strip()
             output = {
                 "key": key,
                 "id": str(found.get("id") or ""),

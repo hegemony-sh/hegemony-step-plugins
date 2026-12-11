@@ -361,6 +361,18 @@ async def test_create_creates_nothing_when_the_search_answer_is_not_a_result(ans
     assert "not a search result" in (result.error or "")
 
 
+@pytest.mark.parametrize(
+    "issues", [[None], [{}], [{"key": ""}], [{"id": "10012"}], [{"key": "HAPPR-12"}, "x"]]
+)
+async def test_create_creates_nothing_when_a_found_issue_has_no_key(issues):
+    """An issue the search found but cannot name is neither reused nor a reason to create."""
+    jira = Jira(lambda request, body: _json({"issues": issues}))
+    result = await _run(CreateIssueHandler, jira, _config(project_key="NET", summary="x"))
+    assert result.success is False
+    assert jira.calls == ["POST /rest/api/3/search/jql"]
+    assert "not a search result" in (result.error or "")
+
+
 async def test_create_reports_jira_field_errors():
     def respond(request: httpx.Request, body: Any) -> httpx.Response:
         if request.url.path.endswith("/search/jql"):
@@ -534,6 +546,18 @@ async def test_get_reads_the_issue_and_its_chosen_fields():
         "url": f"{JIRA}/browse/HAPPR-12",
     }
     assert {field.name for field in GetIssueHandler.output_fields} == set(result.output)
+
+
+async def test_get_fails_when_the_fields_asked_for_are_too_large():
+    big = "x" * 24_000
+    jira = Jira(lambda request, body: _json(_issue(f1=big, f2=big, f3=big)))
+    result = await _run(
+        GetIssueHandler, jira, _config(issue_key="HAPPR-12", fields=["f1", "f2", "f3"])
+    )
+    assert result.success is False
+    assert "ask for fewer fields" in (result.error or "")
+    assert result.output["key"] == "HAPPR-12"
+    assert result.output["fields"] is None
 
 
 async def test_get_fails_when_the_issue_is_not_in_a_required_status():
