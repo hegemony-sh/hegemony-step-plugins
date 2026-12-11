@@ -54,7 +54,7 @@ version. It is the one transport allowed to build on another
 
 | Device platform | NAPALM driver | Notes |
 | --- | --- | --- |
-| `ios-xe`, `ios` | `ios` | Loading a candidate sends it through the session with the device's TCL shell (`tclsh`), not SCP. Commit with automatic rollback needs the `archive` feature. A device without `file prompt quiet` gets it for the session only; one that has it keeps it (NAPALM alone would remove it). |
+| `ios-xe`, `ios` | `ios` | Loading a candidate sends it through the session with the device's TCL shell (`tclsh`), not SCP. Commit with automatic rollback needs the `archive` feature. Commit with automatic rollback takes up to 7200 seconds. A device without `file prompt quiet` gets it for the session only, never saved to the startup configuration unless the committed candidate sets it; one that has it keeps it (NAPALM alone would remove it, and could save its own temporary setting). |
 | `eos` | `eos` (over SSH) | Uses EOS configuration sessions. The eAPI (HTTPS) mode is never used. |
 | `nxos` | `nxos_ssh` | Merge only: replace copies the file with SCP and is refused. No commit with automatic rollback. |
 

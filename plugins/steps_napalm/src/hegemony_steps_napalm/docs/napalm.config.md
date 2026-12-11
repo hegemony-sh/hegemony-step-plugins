@@ -45,15 +45,17 @@ abort on EOS, `configure revert now` on IOS); if that fails too, the
 device's own timer does. That command only ever undoes the pending commit,
 so when the timer has already fired, the device stays as the timer left
 it. The value is 0 (commit at once) or a multiple of 60 from 60 to
-86340 (23 hours 59 minutes).
+86340 (23 hours 59 minutes) on EOS, and to 7200 (2 hours) on IOS. A longer
+value fails an IOS device before anything is loaded.
 
 What each platform needs:
 
 - Cisco IOS and IOS XE: loading a candidate writes it to the device's flash
   through the same session, with the device's TCL shell (`tclsh`), so no SCP
   server is needed. Confirm Within needs the `archive` feature. A device
-  without `file prompt quiet` gets it for the session only; one that has it
-  keeps it.
+  without `file prompt quiet` gets it for the session only, and it is never
+  saved to the startup configuration, unless the change itself sets it; one
+  that has it keeps it.
 - Arista EOS: uses configuration sessions; nothing extra is needed.
 
 On both, a line the device refuses fails the device and the candidate is

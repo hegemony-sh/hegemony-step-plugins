@@ -89,6 +89,10 @@ _CHECKED = {
 #: Set on the netmiko connection while replies are checked.
 _CHECK_REPLIES = "_hegemony_check_replies"
 
+#: Set on an IOS driver whose loaded candidate sets ``file prompt quiet``.
+_CANDIDATE_SETS_PROMPT = "_hegemony_candidate_sets_prompt"
+_SETS_PROMPT = re.compile(r"^\s*file prompt quiet\s*$", re.MULTILINE)
+
 
 def _without_secrets(value: Any) -> Any:
     """``value`` with every credential field dropped, at any depth."""
@@ -220,10 +224,16 @@ class NapalmDriverSession:
             raise NotImplementedError(
                 f"{_NO_REPLACE[self.driver]}, which this transport cannot secure; use merge instead"
             )
-        if replace:
-            await self._call(lambda driver: driver.load_replace_candidate(config=config))
-        else:
-            await self._call(lambda driver: driver.load_merge_candidate(config=config))
+        sets_prompt = self.driver == "ios" and bool(_SETS_PROMPT.search(config))
+
+        def _load(driver: Any) -> None:
+            setattr(driver, _CANDIDATE_SETS_PROMPT, sets_prompt)
+            if replace:
+                driver.load_replace_candidate(config=config)
+            else:
+                driver.load_merge_candidate(config=config)
+
+        await self._call(_load)
 
     async def compare_config(self) -> str:
         diff = await self._call(lambda driver: driver.compare_config())
@@ -246,12 +256,21 @@ class NapalmDriverSession:
         return await self._call(run)
 
     async def discard_config(self) -> None:
-        await self._checked("discard", lambda driver: driver.discard_config())
+        def _discard(driver: Any) -> None:
+            driver.discard_config()
+            setattr(driver, _CANDIDATE_SETS_PROMPT, False)
+
+        await self._checked("discard", _discard)
 
     async def commit_config(self, *, message: str = "", revert_in: int | None = None) -> None:
-        await self._checked(
-            "commit", lambda driver: driver.commit_config(message=message, revert_in=revert_in)
-        )
+        def _commit(driver: Any) -> None:
+            driver.commit_config(message=message, revert_in=revert_in)
+            if getattr(driver, _CANDIDATE_SETS_PROMPT, False):
+                # The committed change sets it: the driver's close() must not
+                # take it away again.
+                driver.prompt_quiet_changed = False
+
+        await self._checked("commit", _commit)
 
     async def has_pending_commit(self) -> bool:
         name = self.driver
@@ -320,7 +339,9 @@ class NapalmDriverSession:
                     with contextlib.suppress(Exception):
                         driver._netmiko_close()
 
-            await self._transport._run_in_thread(_close)
+            # Shielded: a caller cancelled while the teardown still waits for
+            # a thread must not cancel it, or nothing closes the connection.
+            await asyncio.shield(self._transport._run_in_thread(_close))
 
 
 class NapalmTransport(SSHTransport):
@@ -453,11 +474,35 @@ def _keep_file_prompt(driver: Any) -> None:
 
     NAPALM turns it on before a file operation and off when it closes,
     without looking first, so a device that had it would lose it. When it is
-    already there, NAPALM is told not to touch it.
+    already there, NAPALM is told not to touch it. When NAPALM turns it on
+    for the session, every save of the configuration (after a commit, a
+    confirmation or a rollback) first turns it off again, so it never
+    reaches the startup configuration, unless the committed candidate sets
+    it itself.
     """
     output = str(driver.device.send_command("show running-config | include ^file prompt") or "")
     if re.search(r"^file prompt quiet\b", output, re.MULTILINE):
         driver.auto_file_prompt = False
+    connection = driver.device
+    save_config = connection.save_config
+
+    def save_config_settled(*args: Any, **kwargs: Any) -> Any:
+        _settle_file_prompt(driver)
+        return save_config(*args, **kwargs)
+
+    connection.save_config = save_config_settled
+
+
+def _settle_file_prompt(driver: Any) -> None:
+    """End the session's own ``file prompt quiet`` before the configuration is saved."""
+    if not (driver.auto_file_prompt and driver.prompt_quiet_changed):
+        return
+    driver.prompt_quiet_changed = False
+    if getattr(driver, _CANDIDATE_SETS_PROMPT, False):
+        return  # the change sets it: it stays, and is saved
+    driver.device.send_config_set(["no file prompt quiet"])
+    # A later file operation turns it on again, for the session only.
+    driver.prompt_quiet_configured = None
 
 
 def _safe_error(exc: BaseException, timeout: float) -> BaseException | None:

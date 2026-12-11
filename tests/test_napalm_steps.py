@@ -365,6 +365,27 @@ async def test_a_driver_without_confirmed_commit_fails_and_changes_nothing():
     assert device.running == ["hostname r1"]
 
 
+async def test_an_ios_timer_over_two_hours_fails_before_anything_is_loaded():
+    ios = FakeDevice("r1", driver="ios")
+    eos = FakeDevice("r2")
+    services = FakeServices(ios, eos)
+
+    result = await NapalmConfigHandler().execute(
+        _ctx(
+            {"config": "interface Loopback100", "revert_in_seconds": 7260},
+            services,
+            names=("r1", "r2"),
+        )
+    )
+
+    devices = result.output["devices"]
+    assert not devices["r1"]["ok"]
+    assert "up to 7200 seconds" in devices["r1"]["error"]
+    assert services.sessions[0].candidate is None  # nothing loaded on IOS
+    assert ios.running == ["hostname r1"]
+    assert devices["r2"]["ok"] and devices["r2"]["confirmed"]  # EOS takes it
+
+
 @pytest.mark.parametrize("seconds", [30, 90, 24 * 3600, 24 * 3600 + 60])
 def test_confirm_within_takes_whole_minutes_in_range(seconds):
     with pytest.raises(ValueError):

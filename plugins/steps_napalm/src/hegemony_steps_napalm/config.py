@@ -53,6 +53,8 @@ HANDLER_ID = "napalm.config"
 #: Arista EOS writes the timer as HH:MM:SS, so a full 24 h would wrap to 0.
 MIN_REVERT_SECONDS = 60
 MAX_REVERT_SECONDS = 24 * 3600 - 60
+#: NAPALM's Cisco IOS driver refuses a longer timer (the device's limit is 120 min).
+IOS_MAX_REVERT_SECONDS = 7200
 
 
 class NapalmConfigConfig(NapalmConnectionConfig):
@@ -100,9 +102,8 @@ class NapalmConfigConfig(NapalmConnectionConfig):
             "0 commits at once. Otherwise a confirmed commit: the device rolls the change "
             "back by itself after this long unless the step confirms it, which it does once a "
             "new session shows the device can still be managed. A multiple of 60, from 60 to "
-            "86340 (23 h 59 min). "
-            "Arista EOS supports it; Cisco IOS needs the archive feature; Cisco NX-OS does "
-            "not support it."
+            "86340 (23 h 59 min) on Arista EOS, and to 7200 (2 h) on Cisco IOS, which also "
+            "needs the archive feature. Cisco NX-OS does not support it."
         ),
     )
     max_parallel_devices: int = max_parallel_field(1)
@@ -183,6 +184,13 @@ class NapalmConfigHandler(BaseHandler):
         session: NapalmSession,
         outcome: DeviceOutcome,
     ) -> None:
+        if session.driver == "ios" and config.revert_in_seconds > IOS_MAX_REVERT_SECONDS:
+            # Caught here, before anything is loaded: NAPALM would refuse it
+            # only at the commit.
+            raise ValueError(
+                f"Cisco IOS takes Confirm Within up to {IOS_MAX_REVERT_SECONDS} seconds (2 h), "
+                f"not {config.revert_in_seconds}; nothing was loaded"
+            )
         loaded = False
         try:
             await log_line(ctx, device, f"load {config.mode} candidate")

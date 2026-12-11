@@ -15,6 +15,7 @@ never on its own.
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import AsyncIterator
 from typing import Any
@@ -595,6 +596,16 @@ class _Cli:
                 raise ConfigInvalidException(f"Invalid input: {reply}")
         return ""
 
+    def find_prompt(self) -> str:
+        return "r1#"
+
+    def set_base_prompt(self) -> str:
+        return "r1"
+
+    def save_config(self) -> str:
+        self.sent.append("<save>")
+        return ""
+
     def disconnect(self) -> None:
         self.sent.append("<disconnect>")
 
@@ -641,6 +652,65 @@ def test_ios_file_prompt_quiet_is_left_as_the_session_found_it(configured):
     else:
         assert cli.sent.count("file prompt quiet") == 1
         assert cli.sent.count("no file prompt quiet") == 1
+
+
+@pytest.mark.parametrize("candidate_sets_it", [False, True])
+async def test_ios_commit_never_saves_the_sessions_own_file_prompt_quiet(candidate_sets_it):
+    cli = _Cli()
+    driver = _real_driver("ios", cli)
+    driver._dest_file_system = "flash:"
+    napalm_transport._keep_file_prompt(driver)  # the device does not have it
+
+    def load_merge_candidate(config: str) -> None:
+        # Loading itself writes the candidate to flash; only its result matters here.
+        driver.config_replace = False
+        driver.merge_cfg = "merge_config.txt"
+
+    driver.load_merge_candidate = load_merge_candidate
+    driver._check_file_exists = lambda cfg_file: True
+    session = napalm_transport.NapalmDriverSession(_transport(22, FakeVerifier()), "ios", driver)
+    candidate = "file prompt quiet\nhostname r1\n" if candidate_sets_it else "hostname r1\n"
+
+    await session.load_config(candidate)
+    await session.commit_config()
+    await session.close()
+
+    turned_on = cli.sent.index("file prompt quiet")
+    saved = cli.sent.index("<save>")
+    assert turned_on < saved
+    if candidate_sets_it:
+        # The change sets it: it is saved, and close() leaves it.
+        assert "no file prompt quiet" not in cli.sent
+    else:
+        # Turned off before the save, so the startup configuration never has it.
+        assert cli.sent.index("no file prompt quiet") < saved
+        assert cli.sent.count("no file prompt quiet") == 1
+
+
+async def test_a_cancelled_close_still_closes_the_connection():
+    release = asyncio.Event()
+    closed: list[bool] = []
+
+    class Closing(_FakeDriver):
+        def close(self) -> None:
+            closed.append(True)
+
+    async def queued(func: Any) -> Any:
+        # The teardown waits for a free executor thread.
+        await release.wait()
+        return func()
+
+    session = _session(Closing())
+    session._transport._run_in_thread = queued
+    task = asyncio.ensure_future(session.close())
+    await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    release.set()
+    for _ in range(10):
+        await asyncio.sleep(0)
+    assert closed == [True]
 
 
 async def test_a_read_timeout_never_carries_the_regex_escaped_command():
