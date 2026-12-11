@@ -1,3 +1,106 @@
+## [0.61.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.60.0...v0.61.0) (2026-12-11)
+
+### Features
+
+* **ansible:** color Ansible's live output, store it as plain text ([cf5678c](https://github.com/hegemony-sh/hegemony-step-plugins/commit/cf5678c996ab1d7614380c482fd85bb111b09b7d))
+
+### Bug Fixes
+
+* **container:** strip string controls and private CSI sequences whole ([d38ac0a](https://github.com/hegemony-sh/hegemony-step-plugins/commit/d38ac0a09b47edf78dd2dc99e24dd9303d0817c0))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.2.0 |  |
+| `hegemony-transport-support` | 0.60.0 |  |
+| `hegemony-steps-general` | 0.60.0 |  |
+| `hegemony-steps-probe` | 0.60.0 |  |
+| `hegemony-steps-netcli` | 0.60.0 |  |
+| `hegemony-steps-evidence` | 0.60.0 |  |
+| `hegemony-steps-container` | 0.61.0 | yes |
+| `hegemony-steps-flow` | 0.60.0 |  |
+| `hegemony-steps-shell` | 0.60.0 |  |
+| `hegemony-steps-monitor` | 0.60.0 |  |
+| `hegemony-steps-ansible` | 0.61.0 | yes |
+| `hegemony-steps-tf` | 0.61.0 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-http` | 0.60.0 |  |
+| `hegemony-steps-secret` | 0.60.0 |  |
+| `hegemony-steps-inventory` | 0.60.0 |  |
+| `hegemony-steps-netbox` | 0.60.0 |  |
+| `hegemony-steps-jira` | 0.60.0 |  |
+| `hegemony-steps-git` | 0.61.0 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-netconf` | 0.60.0 |  |
+| `hegemony-probe-net` | 0.60.0 |  |
+| `hegemony-transport-netmiko` | 0.60.0 |  |
+| `hegemony-transport-scrapli` | 0.60.0 |  |
+| `hegemony-transport-asyncssh` | 0.60.0 |  |
+
+## [0.60.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.59.2...v0.60.0) (2026-12-11)
+
+### Features
+
+* **sdk,flow:** add approval providers and the approval watch step ([4eb040a](https://github.com/hegemony-sh/hegemony-step-plugins/commit/4eb040a21637ef06021612b7f9a0f71956d869a2))
+* **sdk:** let the approval watch report checks through run access ([2ba08f5](https://github.com/hegemony-sh/hegemony-step-plugins/commit/2ba08f547b396469527627c4a404031018b3e011))
+* **steps-jira:** add Jira issue steps and a Jira approval provider ([c503956](https://github.com/hegemony-sh/hegemony-step-plugins/commit/c5039564d1c6d76ebf0d38462633f1e943614a47))
+
+### Bug Fixes
+
+* **sdk:** harden approval provider loading and check reports ([36dfc18](https://github.com/hegemony-sh/hegemony-step-plugins/commit/36dfc18454b408bbe543b275860e637d660de720))
+* **steps-flow:** read the approval watch's settings from its parsed config ([996590d](https://github.com/hegemony-sh/hegemony-step-plugins/commit/996590d156036eaf71ee5b6d5ec464ad235fa0eb))
+* **steps-http:** retry a host name the resolver could not look up yet ([49c4139](https://github.com/hegemony-sh/hegemony-step-plugins/commit/49c41396f06a0392910acae2baab280f61812a9f))
+* **steps-jira:** never reject a decision node; it takes only an option ([128c910](https://github.com/hegemony-sh/hegemony-step-plugins/commit/128c9102bf7b4befca2269e333358779bc76ab50))
+* **steps-jira:** refuse keyless search hits and say when fields are too large ([08d824a](https://github.com/hegemony-sh/hegemony-step-plugins/commit/08d824a49cc97378d548a383afaa0f9cb6ec13fb))
+* **steps-jira:** refuse unclear search answers and cap failure evidence ([fbdb199](https://github.com/hegemony-sh/hegemony-step-plugins/commit/fbdb199788d3ad520c6da1c3c01262d3effb6bc7))
+* **steps-jira:** search older changelog pages for who decided ([85567ba](https://github.com/hegemony-sh/hegemony-step-plugins/commit/85567babb34d2140dd1e2e4161f4f7230d73e156))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.2.0 | yes |
+| `hegemony-transport-support` | 0.60.0 | yes |
+| `hegemony-steps-general` | 0.60.0 | yes |
+| `hegemony-steps-probe` | 0.60.0 | yes |
+| `hegemony-steps-netcli` | 0.60.0 | yes |
+| `hegemony-steps-evidence` | 0.60.0 | yes |
+| `hegemony-steps-container` | 0.60.0 | yes |
+| `hegemony-steps-flow` | 0.60.0 | yes |
+| `hegemony-steps-shell` | 0.60.0 | yes |
+| `hegemony-steps-monitor` | 0.60.0 | yes |
+| `hegemony-steps-ansible` | 0.60.0 | yes |
+| `hegemony-steps-tf` | 0.60.0 | yes |
+| `hegemony-steps-http` | 0.60.0 | yes |
+| `hegemony-steps-secret` | 0.60.0 | yes |
+| `hegemony-steps-inventory` | 0.60.0 | yes |
+| `hegemony-steps-netbox` | 0.60.0 | yes |
+| `hegemony-steps-jira` | 0.60.0 | yes |
+| `hegemony-steps-git` | 0.60.0 | yes |
+| `hegemony-steps-netconf` | 0.60.0 | yes |
+| `hegemony-probe-net` | 0.60.0 | yes |
+| `hegemony-transport-netmiko` | 0.60.0 | yes |
+| `hegemony-transport-scrapli` | 0.60.0 | yes |
+| `hegemony-transport-asyncssh` | 0.60.0 | yes |
+
+## [0.59.2](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.59.1...v0.59.2) (2026-12-03)
+
+### Bug Fixes
+
+* **container:** fall back to docker pull on a size no daemon sends ([f5d06e5](https://github.com/hegemony-sh/hegemony-step-plugins/commit/f5d06e57c2e0e63abac0e01e4023c08c1724022c))
+* **container:** measure pulls that open with the Pulling from banner ([9ff959c](https://github.com/hegemony-sh/hegemony-step-plugins/commit/9ff959c9291b23acbbfec5f93b6f3f71d26648e3))
+* **deps:** require asyncssh 2.24.2 for CVE-2026-138376 ([23dfbef](https://github.com/hegemony-sh/hegemony-step-plugins/commit/23dfbef37799bae7cf6838fd5aa59311919b2f72))
+* **netconf:** keep inherited namespaces when deep data is compared or shown ([f43405c](https://github.com/hegemony-sh/hegemony-step-plugins/commit/f43405ca3d6bed9c5ff694644e90dde589028939))
+* **netconf:** show and compare deeply nested data instead of failing ([2992b0d](https://github.com/hegemony-sh/hegemony-step-plugins/commit/2992b0dc48e2737ab7b26a74c30b1bf2ca0caf6c))
+* **probe:** keep the socks_proxy value out of the scheme error ([f0f1e37](https://github.com/hegemony-sh/hegemony-step-plugins/commit/f0f1e372d7253fcd28caf16a475450d58aca337a))
+
+## [0.59.1](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.59.0...v0.59.1) (2026-11-29)
+
+### Bug Fixes
+
+* match release files against SHA256SUMS exactly ([ff33268](https://github.com/hegemony-sh/hegemony-step-plugins/commit/ff33268dd1170b792f812b3ecbdb413e16e59d94))
+
 ## [0.59.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.58.0...v0.59.0) (2026-11-26)
 
 ### Features
@@ -222,7 +325,7 @@ version must change before they pin this release.
 ### Features
 
 * **netcli:** answer the questions a command asks, as the step lists them ([da74718](https://github.com/hegemony-sh/hegemony-step-plugins/commit/da74718c225e7bfcc041aba1b0604fe7963e0660))
-* **netcli:** edit a step's answers in the step form ([e026679](https://github.com/hegemony-sh/hegemony-step-plugins/commit/e0266790727393da107739a4657ed46232ca94d9)), closes [hegemony-sh/hegemony#828](https://github.com/hegemony-sh/hegemony/issues/828)
+* **netcli:** edit a step's answers in the step form ([e026679](https://github.com/hegemony-sh/hegemony-step-plugins/commit/e0266790727393da107739a4657ed46232ca94d9))
 
 ### Bug Fixes
 
@@ -320,7 +423,7 @@ value.
 
 ### Code Refactoring
 
-* **evidence:** drop the compare artifact's legacy match field ([a89b7ff](https://github.com/hegemony-sh/hegemony-step-plugins/commit/a89b7ff0f5ab86c1cb1da0545b7f3392a24752db)), closes [hegemony-sh/hegemony#817](https://github.com/hegemony-sh/hegemony/issues/817)
+* **evidence:** drop the compare artifact's legacy match field ([a89b7ff](https://github.com/hegemony-sh/hegemony-step-plugins/commit/a89b7ff0f5ab86c1cb1da0545b7f3392a24752db))
 
 ## [0.41.1](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.41.0...v0.41.1) (2026-11-15)
 

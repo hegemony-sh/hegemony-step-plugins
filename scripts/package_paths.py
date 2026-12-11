@@ -27,6 +27,7 @@ PACKAGE_DIRS = (
     ROOT / "plugins" / "steps_secret",
     ROOT / "plugins" / "steps_inventory",
     ROOT / "plugins" / "steps_netbox",
+    ROOT / "plugins" / "steps_jira",
     ROOT / "plugins" / "steps_git",
     ROOT / "plugins" / "steps_netconf",
     ROOT / "plugins" / "steps_napalm",
@@ -41,7 +42,10 @@ PACKAGE_DIRS = (
 #
 # - The SDK (index 0) has its own version, set by hand in the pull request that
 #   changes it (scripts/sdk_version.py); semantic-release never touches it.
-# - Every other package carries the release version, the tag vX.Y.Z.
+# - Every other package carries the version of the release that last
+#   published it: a release bumps only the packages it publishes
+#   (scripts/release_scope.py), so the tag vX.Y.Z is the newest version of
+#   at least one package, not of every one.
 SDK_DIR = PACKAGE_DIRS[0]
 SDK_PYPROJECT = SDK_DIR / "pyproject.toml"
 SDK_VERSION_FILE = SDK_DIR / "src" / "hegemony_step_sdk" / "_version.py"
@@ -49,7 +53,7 @@ SDK_VERSION_FILE = SDK_DIR / "src" / "hegemony_step_sdk" / "_version.py"
 #: this file is how a reviewer sees a contract change.
 SDK_SURFACE_FILE = SDK_DIR / "api-surface.json"
 
-# Everything except the SDK depends on hegemony-step-sdk and carries the
+# Everything except the SDK depends on hegemony-step-sdk and carries a
 # release version.
 PLUGIN_DIRS = PACKAGE_DIRS[1:]
 RELEASE_DIRS = PLUGIN_DIRS
@@ -68,9 +72,10 @@ SDK_RANGE_PIN_DIRS = tuple(path for path in PLUGIN_DIRS if path not in SDK_EXACT
 
 # The steps' default execution images. The Images workflow publishes each from
 # images/<name> for every release tag vX.Y.Z as X.Y.Z and X.Y; the steps name
-# X.Y, so the files that name an image follow the release's minor version
-# (scripts/set_version.py rewrites them, scripts/verify_release_version.py
-# checks them).
+# X.Y, so the files that name an image follow the minor version of the step
+# package that defaults to it (scripts/set_version.py rewrites them when that
+# package is released, scripts/verify_release_version.py checks them). A change
+# under images/<name> releases that package (scripts/release_scope.py).
 
 
 @dataclass(frozen=True)
@@ -84,6 +89,16 @@ class RunnerImage:
     default_pattern: str
     #: ``files[0]`` holds the default; the rest mention the image.
     files: tuple[Path, ...]
+
+    @property
+    def directory(self) -> Path:
+        """images/<name>, what the Images workflow builds the image from."""
+        return ROOT / "images" / self.repository.rsplit("/", 1)[1]
+
+    @property
+    def owner(self) -> Path:
+        """The package whose step defaults to the image: the one ``files[0]`` is in."""
+        return next(path for path in PACKAGE_DIRS if path in self.files[0].parents)
 
 
 _ANSIBLE = ROOT / "plugins" / "steps_ansible"

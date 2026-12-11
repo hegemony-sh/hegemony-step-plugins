@@ -16,6 +16,17 @@ from __future__ import annotations
 
 from . import run_access
 from ._version import SDK_ABI_VERSION, __version__
+from .approvals import (
+    APPROVAL_PROVIDER_ENTRY_POINT_GROUP,
+    ApprovalCheckError,
+    ApprovalProviderRegistry,
+    ApprovalVerdict,
+    ApprovalVerdictState,
+    BaseApprovalProvider,
+    ExternalApprovalRef,
+    load_approval_providers,
+    reset_loaded_approval_providers,
+)
 from .concurrency import (
     MAX_PARALLEL_DEVICES_LIMIT,
     for_each_target_device,
@@ -86,6 +97,15 @@ from .transports import (
 STEP_HANDLER_ENTRY_POINT_GROUP = "hegemony.step_handlers"
 
 __all__ = [
+    "load_approval_providers",
+    "reset_loaded_approval_providers",
+    "APPROVAL_PROVIDER_ENTRY_POINT_GROUP",
+    "ApprovalCheckError",
+    "ApprovalProviderRegistry",
+    "ApprovalVerdict",
+    "ApprovalVerdictState",
+    "BaseApprovalProvider",
+    "ExternalApprovalRef",
     "BUILD_NETWORK_DEFAULT",
     "BUILD_NETWORK_NONE",
     "DEFAULT_DEVICE_MGMT_PORT",

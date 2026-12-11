@@ -3,48 +3,147 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# A merge to main is a release. The shared workflow runs semantic-release,
-# which reads the Conventional Commits since the last tag and decides whether
-# there is anything to release; .releaserc.json in this repository holds the
-# version bump, wheel build and asset list. There is no tag to push by hand.
+# A maintainer starts a release by hand (`task release:run`); merges to main
+# collect until then. The scope job lists the packages a release would publish
+# (scripts/release_scope.py): those with a feat, fix, perf, revert or breaking
+# commit touching their directory since the last tag, the SDK when its own
+# version moved, and every package whose pin on a released package of this
+# repository moves with it. With none, nothing runs. Otherwise the shared
+# workflow runs semantic-release, which derives the version from the commits;
+# .releaserc.json in this repository bumps, builds and publishes only those
+# packages. There is no tag to push by hand. A published release is then
+# uploaded to PyPI by the pypi job below. A dispatch on an already released
+# tip finds nothing to release, so re-running is safe.
 
 name: Release
 
 on:
-  push:
-    branches: [main]
-  # Re-run without a push: after adding RELEASE_TOKEN, or when a run failed
-  # after the merge. semantic-release decides from the commits whether there
-  # is anything to release, so a dispatch on an already released tip is a
-  # no-op rather than a duplicate.
   workflow_dispatch:
 
 permissions: {}
 
 jobs:
+  scope:
+    name: Choose packages
+    # semantic-release releases from main only.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # read the history and tags
+    outputs:
+      any: ${{ steps.scope.outputs.any }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the history and tags since the last release
+      - name: List the packages to release
+        id: scope
+        run: |
+          python3 scripts/release_scope.py
+          python3 scripts/release_scope.py --github-output >> "$GITHUB_OUTPUT"
+          if grep -qx 'any=false' "$GITHUB_OUTPUT"; then
+            echo "::notice::No package has a releasable change since the last release; nothing to do."
+          fi
+
   release:
     name: Release
-    # Belt and braces: GitHub already skips push runs whose head commit says
-    # [skip ci], which the release commit semantic-release pushes does.
-    if: "!contains(github.event.head_commit.message, '[skip ci]')"
-    # Pinned to a commit, never a branch: the called workflow receives
-    # RELEASE_TOKEN and this job's write permission, so what runs must be the
-    # reviewed code. The comment names the branch the pin was taken from; bump
+    needs: scope
+    if: needs.scope.outputs.any == 'true'
+    # Pinned to a commit, never a branch: the called workflow receives the
+    # release credential, so what runs must be the reviewed code. The comment names the branch the pin was taken from; bump
     # the SHA in a pull request to pick up a change merged there (the
     # workflow's own release-tools lockfile moves with it).
-    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml@246e5ea38d929ee2bfd7dd8052356e878b0bf413 # main
+    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml@a21b8329039bc828e7bf16d8737d42ffd7ad2f69 # main
     # The union of what the called workflow's jobs need; it narrows per job
-    # (contents: write for the release; id-token, attestations and
-    # artifact-metadata for the provenance attestation of public releases).
+    # (contents: read for the release, which only checks out this repository:
+    # the release commit, tag and Release are made with the App token;
+    # id-token, attestations and artifact-metadata for the provenance
+    # attestation of public releases).
     permissions:
-      contents: write
+      contents: read
       id-token: write
       attestations: write
       artifact-metadata: write
-    # Explicit mapping rather than `secrets: inherit`: the called workflow
-    # needs exactly one secret, and naming it keeps every other secret this
-    # repository holds, now or later, out of a workflow it does not own.
-    # RELEASE_TOKEN is a repository or organization secret; the called
+    # The organization's release GitHub App: the called workflow mints a
+    # short-lived token of it in each job that needs one, limited to this
+    # repository and to contents: write. RELEASE_APP_CLIENT_ID (variable) and
+    # RELEASE_APP_PRIVATE_KEY (secret) are organization-level, shared with
+    # the repositories that release this way.
+    with:
+      release-app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+    # Explicit mapping rather than `secrets: inherit`: naming the one secret
+    # the called workflow needs keeps every other secret this repository
+    # holds, now or later, out of a workflow it does not own. The called
     # workflow fails fast with a clear message when it arrives empty.
     secrets:
-      RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+  # The PyPI upload lives here, not in the shared workflow: PyPI's trusted
+  # publishing does not work from inside a reusable workflow, so the publisher
+  # each package has on PyPI names this file (release.yml) and the `pypi`
+  # environment. It takes the files the release job built, checksummed and
+  # attested (the release-assets artifact), rather than building again.
+  pypi:
+    name: Publish to PyPI
+    needs: release
+    # Only after the GitHub Release is published: an upload to PyPI cannot
+    # be undone, only yanked.
+    if: needs.release.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: pypi
+    permissions:
+      contents: read # download the published Release's assets
+      attestations: read # verify their provenance attestations
+      id-token: write # trusted publishing and the PyPI (PEP 740) attestations
+    steps:
+      # The files come from the published GitHub Release, not from a run
+      # artifact: a Release is immutable and stays, so the job still works
+      # when the required reviewer approves it days later or it is re-run.
+      - name: Download the published Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          gh release download "v${VERSION}" --repo "$REPOSITORY" --dir dist \
+            --pattern '*.whl' --pattern '*.tar.gz' --pattern SHA256SUMS
+      # Upload exactly the files the release workflow built and attested:
+      # every wheel and sdist must be in SHA256SUMS with a matching hash,
+      # carry the released version (the SDK: its own version) and have a
+      # provenance attestation from the shared release workflow. PyPI
+      # refuses SHA256SUMS itself as an unknown file type, so it goes once
+      # checked.
+      - name: Check the files against the release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          shopt -s nullglob
+          files=(*.whl *.tar.gz)
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::no wheels or sdists in the Release"; exit 1; }
+          for file in "${files[@]}"; do
+            awk -v f="$file" '$2 == f {found = 1} END {exit !found}' SHA256SUMS || { echo "::error::${file} is not in SHA256SUMS"; exit 1; }
+            case "$file" in
+              *-"${VERSION}"-py3-none-any.whl | *-"${VERSION}".tar.gz) ;;
+              # The SDK carries its own version, not the release's.
+              hegemony_step_sdk-*-py3-none-any.whl | hegemony_step_sdk-*.tar.gz) ;;
+              *) echo "::error::${file} is not a ${VERSION} file"; exit 1 ;;
+            esac
+            gh attestation verify "$file" --repo "$REPOSITORY" \
+              --signer-workflow hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml \
+              > /dev/null
+          done
+          rm SHA256SUMS
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/
+          attestations: true # PEP 740 attestations, shown on PyPI
+          print-hash: true
+          skip-existing: true

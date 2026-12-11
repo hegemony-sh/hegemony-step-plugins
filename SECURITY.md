@@ -13,7 +13,7 @@ This policy covers what this repository publishes: the step-handler SDK, the ste
 
 ## Supported versions
 
-Releases are cut from `main` only, and a release is immutable. A security fix is therefore published as a new release of the newest line (the version in the [Releases](https://github.com/hegemony-sh/hegemony-step-plugins/releases) list) and is not backported to older releases of this repository.
+Releases are cut from `main` only, and a release is immutable. Each release has one version number and publishes only the packages that changed (and those that pin them), so a package's versions can skip numbers; each package's `CHANGELOG.md` lists its own releases. A security fix is therefore published as a new release of the newest line (the version in the [Releases](https://github.com/hegemony-sh/hegemony-step-plugins/releases) list) and is not backported to older releases of this repository.
 
 Which Hegemony platform versions are supported, and for how long, is set by the platform's [support policy](https://github.com/hegemony-sh/hegemony/blob/main/SECURITY.md#supported-versions). The platform picks up a fix from this repository by pinning the new release, so a platform fix release may be needed before a deployment receives it.
 

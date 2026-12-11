@@ -11,6 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 [![CI](https://github.com/hegemony-sh/hegemony-step-plugins/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/hegemony-sh/hegemony-step-plugins/actions/workflows/ci.yml)
 [![REUSE status](https://api.reuse.software/badge/github.com/hegemony-sh/hegemony-step-plugins)](https://api.reuse.software/info/github.com/hegemony-sh/hegemony-step-plugins)
 [![Latest release](https://img.shields.io/github/v/release/hegemony-sh/hegemony-step-plugins?label=Release)](https://github.com/hegemony-sh/hegemony-step-plugins/releases)
+[![PyPI](https://img.shields.io/pypi/v/hegemony-step-sdk?label=PyPI)](https://pypi.org/project/hegemony-step-sdk/)
 [![FOSSA license scan](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fhegemony-sh%2Fhegemony-step-plugins.svg?type=shield&issueType=license)](https://app.fossa.com/projects/git%2Bgithub.com%2Fhegemony-sh%2Fhegemony-step-plugins?ref=badge_shield&issueType=license)
 [![FOSSA security scan](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fhegemony-sh%2Fhegemony-step-plugins.svg?type=shield&issueType=security)](https://app.fossa.com/projects/git%2Bgithub.com%2Fhegemony-sh%2Fhegemony-step-plugins?ref=badge_shield&issueType=security)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/hegemony-sh/hegemony-step-plugins/badge)](https://scorecard.dev/viewer/?uri=github.com/hegemony-sh/hegemony-step-plugins)
@@ -33,13 +34,17 @@ entry-point group and the platform discovers them at startup.
   [Packages](#packages) section says which wheels the platform's images
   install.
 - **The platform pins a release of this repository.** Its
-  `.github/plugin-pins.json` names a release tag and commit, and its
-  `pyproject.toml` accepts only the matching version range of each wheel.
-  A release of the platform is built against exactly that tag.
-- **Two version numbers.** Every plugin, probe and transport wheel carries
-  the release version, the release tag `vX.Y.Z`. The SDK,
-  `hegemony-step-sdk`, has its own version, which changes only when the SDK
-  changes; its major version is the SDK's ABI version. Step-handler and
+  `.github/plugin-pins.json` names a release tag and commit. A release of
+  the platform is built against exactly that tag, with each wheel at the
+  version it has at that tag.
+- **Release tags and package versions.** A release, tag `vX.Y.Z`, is
+  started by a maintainer and publishes only the packages that changed since
+  the last one; each gets the release version. Every plugin, probe and
+  transport wheel therefore carries the version of the release that last
+  published it, which can be older than the newest tag, and its versions can
+  skip numbers. The SDK, `hegemony-step-sdk`, has its own version, which
+  changes only when the SDK changes; its major version is the SDK's ABI
+  version. Step-handler and
   probe wheels accept a range of SDK versions (`>=X.Y,<X+1`), transport
   wheels one exact SDK version. Neither number follows the platform's own
   version. The pins and the release workflow are described in
@@ -51,7 +56,7 @@ entry-point group and the platform discovers them at startup.
 
 ## Packages
 
-- `packages/step_sdk` — `hegemony-step-sdk`: the public, dependency-light
+- `packages/step_sdk` — [`hegemony-step-sdk`](https://pypi.org/project/hegemony-step-sdk/): the public, dependency-light
   (pydantic only) SDK. Defines the handler contract (`BaseHandler`,
   `HandlerContext`, `HandlerResult`), the injected services ABI
   (`HandlerServices`, `Transport`), canonical enums (`StepKind`), and the
@@ -62,30 +67,40 @@ entry-point group and the platform discovers them at startup.
   images; see below for how each one is limited and how a deployment leaves
   one out:
 
-  | Wheel | Namespace | Handlers |
-  | --- | --- | --- |
-  | `plugins/steps_general` | `general.` | noop (hidden), sleep |
-  | `plugins/steps_probe` | `probe.` | connectivity, http, dns, tls, snmp (read only), wait_reachable, wait_unreachable |
-  | `plugins/steps_netcli` | `netcli.` | execute, collect_evidence, file_download |
-  | `plugins/steps_evidence` | `evidence.` | assert, compare |
-  | `plugins/steps_container` | `container.` | run |
-  | `plugins/steps_flow` | `flow.` | run, notify |
-  | `plugins/steps_shell` | `shell.` | execute, file_download — commands and file downloads on Linux/Unix hosts over SSH |
-  | `plugins/steps_monitor` | `monitor.` | connectivity — start a background monitor that probes targets on a schedule (the platform runs the monitor itself) |
-  | `plugins/steps_ansible` | `ansible.` | playbook (built on `container.run`'s runner) |
-  | `plugins/steps_tf` | `tf.` | plan, apply — OpenTofu or Terraform (built on `container.run`'s runner) |
-  | `plugins/steps_http` | `http.` | request |
-  | `plugins/steps_secret` | `secret.` | write — store, swap or delete a secret in the organization's secret store |
-  | `plugins/steps_inventory` | `inventory.` | sync — sync an inventory provider of the run's organization now |
-  | `plugins/steps_git` | `git.` | commit — commit an earlier step's evidence (configuration backups) to a Git repository over HTTPS, only when it changed (built on `container.run`'s runner) |
-  | `plugins/steps_netconf` | `netconf.` | get, edit_config, commit, cancel_commit, rpc — NETCONF (RFC 6241): read, change as one transaction (candidate, diff, validate, dry run, confirmed commit), settle a pending commit, any other operation |
-  | `plugins/steps_napalm` | `napalm.` | get, config, rollback — NAPALM on Cisco IOS and IOS XE, Arista EOS and Cisco NX-OS: vendor-neutral getters, merge or replace with diff, dry run and confirmed commit, rollback (needs `hegemony-transport-napalm` on the platform) |
-  | `plugins/steps_netbox` | `netbox.` | request, ipam.allocate/release, render_config — NetBox objects, IP address management and config rendering (needs `hegemony-steps-http`) |
+  | Wheel | PyPI package | Namespace | Handlers |
+  | --- | --- | --- | --- |
+  | `plugins/steps_general` | [`hegemony-steps-general`](https://pypi.org/project/hegemony-steps-general/) | `general.` | noop (hidden), sleep |
+  | `plugins/steps_probe` | [`hegemony-steps-probe`](https://pypi.org/project/hegemony-steps-probe/) | `probe.` | connectivity, http, dns, tls, snmp (read only), wait_reachable, wait_unreachable |
+  | `plugins/steps_netcli` | [`hegemony-steps-netcli`](https://pypi.org/project/hegemony-steps-netcli/) | `netcli.` | execute, collect_evidence, file_download |
+  | `plugins/steps_evidence` | [`hegemony-steps-evidence`](https://pypi.org/project/hegemony-steps-evidence/) | `evidence.` | assert, compare |
+  | `plugins/steps_container` | [`hegemony-steps-container`](https://pypi.org/project/hegemony-steps-container/) | `container.` | run |
+  | `plugins/steps_flow` | [`hegemony-steps-flow`](https://pypi.org/project/hegemony-steps-flow/) | `flow.` | run, notify |
+  | `plugins/steps_shell` | [`hegemony-steps-shell`](https://pypi.org/project/hegemony-steps-shell/) | `shell.` | execute, file_download — commands and file downloads on Linux/Unix hosts over SSH |
+  | `plugins/steps_monitor` | [`hegemony-steps-monitor`](https://pypi.org/project/hegemony-steps-monitor/) | `monitor.` | connectivity — start a background monitor that probes targets on a schedule (the platform runs the monitor itself) |
+  | `plugins/steps_ansible` | [`hegemony-steps-ansible`](https://pypi.org/project/hegemony-steps-ansible/) | `ansible.` | playbook (built on `container.run`'s runner) |
+  | `plugins/steps_tf` | [`hegemony-steps-tf`](https://pypi.org/project/hegemony-steps-tf/) | `tf.` | plan, apply — OpenTofu or Terraform (built on `container.run`'s runner) |
+  | `plugins/steps_http` | [`hegemony-steps-http`](https://pypi.org/project/hegemony-steps-http/) | `http.` | request |
+  | `plugins/steps_secret` | [`hegemony-steps-secret`](https://pypi.org/project/hegemony-steps-secret/) | `secret.` | write — store, swap or delete a secret in the organization's secret store |
+  | `plugins/steps_inventory` | [`hegemony-steps-inventory`](https://pypi.org/project/hegemony-steps-inventory/) | `inventory.` | sync — sync an inventory provider of the run's organization now |
+  | `plugins/steps_git` | [`hegemony-steps-git`](https://pypi.org/project/hegemony-steps-git/) | `git.` | commit — commit an earlier step's evidence (configuration backups) to a Git repository over HTTPS, only when it changed (built on `container.run`'s runner) |
+  | `plugins/steps_netconf` | [`hegemony-steps-netconf`](https://pypi.org/project/hegemony-steps-netconf/) | `netconf.` | get, edit_config, commit, cancel_commit, rpc — NETCONF (RFC 6241): read, change as one transaction (candidate, diff, validate, dry run, confirmed commit), settle a pending commit, any other operation |
+  | `plugins/steps_napalm` | [`hegemony-steps-napalm`](https://pypi.org/project/hegemony-steps-napalm/) | `napalm.` | get, config, rollback — NAPALM on Cisco IOS and IOS XE, Arista EOS and Cisco NX-OS: vendor-neutral getters, merge or replace with diff, dry run and confirmed commit, rollback (needs `hegemony-transport-napalm` on the platform) |
+  | `plugins/steps_netbox` | [`hegemony-steps-netbox`](https://pypi.org/project/hegemony-steps-netbox/) | `netbox.` | request, ipam.allocate/release, render_config — NetBox objects, IP address management and config rendering (needs `hegemony-steps-http`) |
+  | `plugins/steps_jira` | [`hegemony-steps-jira`](https://pypi.org/project/hegemony-steps-jira/) | `jira.` | issue.create, issue.comment, issue.transition, issue.get, issue.wait — Jira issues for change tickets, plus the `jira` approval provider that lets an issue's status decide an approval (needs `hegemony-steps-http`) |
 
 Device transports (`transports/`: netmiko, scrapli, asyncssh, and napalm,
 which builds on netmiko and adds NAPALM sessions) and the network
 probes (`probes/probe_net`) are wheels of the same kind and release with the
-rest. Every wheel ships in the platform's images. The platform has no runtime
+rest:
+
+- [`hegemony-transport-netmiko`](https://pypi.org/project/hegemony-transport-netmiko/): Netmiko network-CLI device transport.
+- [`hegemony-transport-scrapli`](https://pypi.org/project/hegemony-transport-scrapli/): Scrapli network-CLI device transport.
+- [`hegemony-transport-asyncssh`](https://pypi.org/project/hegemony-transport-asyncssh/): AsyncSSH exec-channel device transport.
+- [`hegemony-transport-support`](https://pypi.org/project/hegemony-transport-support/): internal code the built-in transports
+  share (no stability promise).
+- [`hegemony-probe-net`](https://pypi.org/project/hegemony-probe-net/): network reachability probes (TCP, ICMP, HTTP, DNS).
+
+Every wheel ships in the platform's images. The platform has no runtime
 switch that hides an installed step, so a deployment that must not offer one
 builds its api and worker images without the wheel (`uv pip uninstall` in a
 derived image; see the platform's
@@ -109,8 +124,8 @@ The wheels that reach outside the worker are limited in different ways:
   NAPALM's SSH drivers are used (IOS, EOS over SSH, NX-OS over SSH). A
   confirmed commit is confirmed only after a new session to the device
   succeeds.
-- `hegemony-steps-http` and `hegemony-steps-netbox` (which needs
-  `hegemony-steps-http`): the flow's egress policy. A flow without one can
+- `hegemony-steps-http`, `hegemony-steps-netbox` and `hegemony-steps-jira`
+  (which need `hegemony-steps-http`): the flow's egress policy. A flow without one can
   reach any address the worker can, except loopback, link-local (cloud
   metadata included), unspecified and multicast addresses.
 - `hegemony-steps-secret`: writes nothing until an organization admin turns on
@@ -118,32 +133,70 @@ The wheels that reach outside the worker are limited in different ways:
 - `hegemony-steps-inventory`: syncs nothing until an administrator ticks
   "Flows may sync this provider" on a provider.
 
-## Install the wheels
+## Install the packages
 
-The wheels are not on PyPI. Each release publishes them as assets of its
+Install by hand to add a wheel of your own to a derived platform image, or to
+use the SDK on its own; the platform's images already carry the rest. Name the
+release your Hegemony version pins (see [Compatibility](#compatibility)); the
+newest is on the
+[Releases page](https://github.com/hegemony-sh/hegemony-step-plugins/releases).
+The SDK has its own version: each plugin declares the range of
+`hegemony-step-sdk` it accepts (one major, from the minor it needs, such as
+`>=1.1,<2`), and the built-in transports pin it exactly. Install the packages
+at the versions they have at one release tag: the notes of each GitHub Release
+end with a table, "Package versions at this tag", of every package and its
+version, marking the ones that release published.
+
+### From PyPI
+
+Each release uploads the packages it publishes to [PyPI](https://pypi.org/)
+as a wheel and an sdist, under the package names (`hegemony-step-sdk`,
+`hegemony-steps-http`, ...; [Packages](#packages) links each one):
+
+```bash
+uv pip install hegemony-steps-netbox==X.Y.Z hegemony-step-sdk==A.B.C
+# or: pip install hegemony-steps-netbox==X.Y.Z hegemony-step-sdk==A.B.C
+```
+
+Here `X.Y.Z` is the package's version, not necessarily the newest tag, and
+`A.B.C` the SDK's version in the same table: a plugin accepts a range of SDK
+versions, so without the pin the installer may take a newer SDK than the
+tag holds. It pulls in the other dependencies at the versions they are
+pinned to (here `hegemony-steps-http`). The release workflow
+uploads the files with PyPI's trusted publishing, together with PEP 740
+attestations that PyPI shows on each file's page. They are the same files as
+the GitHub Release's, so `gh attestation verify` below works on a file
+downloaded from PyPI as well. The first version of each package on PyPI was
+uploaded by hand from its GitHub Release, as wheels only and without PEP 740
+attestations. Earlier releases are only on their GitHub Release.
+
+### From the GitHub Release
+
+Each release also attaches the same wheels and sdists to its
 [GitHub Release](https://github.com/hegemony-sh/hegemony-step-plugins/releases)
-`vX.Y.Z`, with a `SHA256SUMS` file listing every wheel. Install by hand to add
-a wheel of your own to a derived platform image, or to use the SDK on its
-own; the platform's images already carry the rest.
-
-Every wheel requires `hegemony-step-sdk`, and the SDK is not on an index, so
-name the SDK wheel of the same release in the same command, together with
-any wheel that the wheels you install depend on (`hegemony-steps-netbox`
-needs `hegemony-steps-http`; `hegemony-steps-ansible`, `hegemony-steps-tf`
-and `hegemony-steps-git` need `hegemony-steps-container`). The SDK wheel has
-its own version, so take each wheel's file name from the release's
+`vX.Y.Z`, with a `SHA256SUMS` file listing every one of them. A package's wheel
+is in the Release that published it: Release `v<version>` for a plugin, probe
+or transport at that version, and for the SDK the Release whose notes mark it
+published (its `CHANGELOG.md` names that Release). Installing from local
+files, name the SDK wheel in the same command, together with any wheel that
+the wheels you install depend on (`hegemony-steps-netbox` needs
+`hegemony-steps-http`; `hegemony-steps-ansible`, `hegemony-steps-tf` and
+`hegemony-steps-git` need `hegemony-steps-container`), so the installer does
+not look for them on an index. Take each wheel's file name from its Release's
 `SHA256SUMS`:
 
 ```bash
-version=X.Y.Z   # a release tag without the leading v
-base="https://github.com/hegemony-sh/hegemony-step-plugins/releases/download/v${version}"
+# wheel=the tag of the Release that published it (see above)
+releases="hegemony_step_sdk=vA.B.C hegemony_steps_http=vX.Y.Z hegemony_steps_netbox=vX.Y.Z"
 mkdir wheels && cd wheels
-curl -fsSLO "${base}/SHA256SUMS"
-for wheel in hegemony_step_sdk hegemony_steps_http hegemony_steps_netbox; do
-  file=$(awk -v w="${wheel}-" 'index($2, w) == 1 {print $2}' SHA256SUMS)
-  curl -fsSLO "${base}/${file}"
+for entry in $releases; do
+  wheel=${entry%%=*} tag=${entry#*=}
+  base="https://github.com/hegemony-sh/hegemony-step-plugins/releases/download/${tag}"
+  curl -fsSL "${base}/SHA256SUMS" -o "SHA256SUMS-${tag}" || exit 1
+  file=$(awk -v w="${wheel}-" 'index($2, w) == 1 && $2 ~ /\.whl$/ {print $2}' "SHA256SUMS-${tag}")
+  [ -n "$file" ] && curl -fsSLO "${base}/${file}" || exit 1
+  grep -F "  ${file}" "SHA256SUMS-${tag}" | sha256sum -c - || exit 1
 done
-sha256sum -c --ignore-missing SHA256SUMS
 (
   for wheel in ./hegemony_*.whl; do
     gh attestation verify "$wheel" \
@@ -155,17 +208,19 @@ sha256sum -c --ignore-missing SHA256SUMS
 uv pip install ./hegemony_*.whl
 ```
 
-Replace `X.Y.Z` with the release your Hegemony version pins (see
-[Compatibility](#compatibility)); the newest is on the Releases page.
-`pip install` takes the same wheel files. The wheel file names use underscores
-(`hegemony_steps_http-X.Y.Z-py3-none-any.whl`), the package names dashes
-(`hegemony-steps-http`). `SHA256SUMS` is published beside the wheels in the
-same release, so it detects a damaged download, not a replaced release.
-`gh attestation verify` (the GitHub CLI) checks each wheel's signed
+`pip install` takes the same wheel files. The file names use underscores
+(`hegemony_steps_http-X.Y.Z-py3-none-any.whl`,
+`hegemony_steps_http-X.Y.Z.tar.gz` for the sdist), the package names dashes
+(`hegemony-steps-http`). `SHA256SUMS` is published beside the files in the
+same Release, so it detects a damaged download, not a replaced release.
+`gh attestation verify` (the GitHub CLI) checks a wheel's or sdist's signed
 provenance, which proves this repository's release workflow built it; the
 install runs only if every wheel passes. Newer releases also attach that
 provenance as `hegemony-step-plugins-X.Y.Z.intoto.jsonl`; for older ones the
-command fetches it from GitHub.
+command fetches it from GitHub. The sdists, and their lines in `SHA256SUMS`
+and the provenance, start with the release that added the PyPI upload.
+
+### Runner images
 
 The runner images (`ghcr.io/hegemony-sh/ansible-runner`,
 `ghcr.io/hegemony-sh/opentofu-runner` and `ghcr.io/hegemony-sh/git-runner`)
@@ -188,8 +243,19 @@ gh attestation verify oci://ghcr.io/hegemony-sh/ansible-runner:X.Y.Z \
 
 Each Hegemony release pins one release of this repository in its
 `.github/plugin-pins.json` and is built and tested against exactly that
-release. Install the release your platform pins; the newest one is on the
+release. Install the packages at the versions that release holds; the
+newest release is on the
 [Releases page](https://github.com/hegemony-sh/hegemony-step-plugins/releases).
+
+A release bumps only the packages that changed in it, so a package's version
+is the one in its `pyproject.toml` at the pinned tag, which can be older than
+the tag; the Release's notes list them all. To read one, for example
+`hegemony-steps-netbox` at `v0.60.0`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hegemony-sh/hegemony-step-plugins/v0.60.0/plugins/steps_netbox/pyproject.toml \
+  | grep -m1 '^version'
+```
 
 | Hegemony | hegemony-step-plugins |
 | --- | --- |
@@ -198,8 +264,9 @@ release. Install the release your platform pins; the newest one is on the
 Hegemony versions before 1.0.0 were not released publicly.
 
 Up to v0.55.0 the SDK carried the release version. From the release that
-gave it its own version on, the SDK version is in the name of the release's
-`hegemony_step_sdk-*.whl`. A plugin wheel from a newer release installs
+gave it its own version on, the SDK version is in the name of the
+`hegemony_step_sdk-*.whl`, which is attached to the releases that publish
+that version. Up to v0.59.2 every release published every package. A plugin wheel from a newer release installs
 with any SDK its requirement accepts, so it can also install on an older
 platform whose SDK is in that range. It runs there only if that platform
 provides the services its handlers call, or the handlers fall back when a
@@ -244,9 +311,10 @@ runs the tests; the commands CI runs are in
 ## Contributing, security and licence
 
 - Read [Contributing](CONTRIBUTING.md) first. Every commit needs a DCO sign-off
-  (`git commit -s`) and follows Conventional Commits, because merges to `main`
-  drive releases: `feat`, `fix`, `perf` and `revert` commits publish a new
-  version.
+  (`git commit -s`) and follows Conventional Commits, because commits drive
+  releases: a `feat`, `fix` or `perf` commit, or a `git revert` (with its
+  `This reverts commit <sha>.` line), touching a package publishes a new
+  version of it at the next release.
 - Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes
   ([security@hegemony.sh](mailto:security@hegemony.sh)), and do not open
   public issues for them.

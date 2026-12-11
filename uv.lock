@@ -2,7 +2,9 @@ version = 1
 revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
-    "python_full_version >= '3.11.5'",
+    "python_full_version >= '3.14'",
+    "python_full_version >= '3.12' and python_full_version < '3.14'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12'",
     "python_full_version < '3.11.5'",
 ]
 
@@ -19,6 +21,7 @@ members = [
     "hegemony-steps-git",
     "hegemony-steps-http",
     "hegemony-steps-inventory",
+    "hegemony-steps-jira",
     "hegemony-steps-monitor",
     "hegemony-steps-napalm",
     "hegemony-steps-netbox",
@@ -59,26 +62,44 @@ wheels = [
 
 [[package]]
 name = "asyncssh"
-version = "2.24.0"
+version = "2.24.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/dd/7f/2d79247bacc562104f312d27efe541673aa177feac89de291bd61bca52be/asyncssh-2.24.0.tar.gz", hash = "sha256:4064c590e59ce2e8d82a2f66d35f3120d765828b4df5e3dbfb07b4a8c24686c9", size = 550148, upload-time = "2026-06-27T20:34:44.755Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/53/e6/34d6b8007ed5a39d234ca39494ef54facaa63ac9f4a613fe2add9e6c83d0/asyncssh-2.24.2.tar.gz", hash = "sha256:d55e313d66717a697d940f55adf5eeef7d740b4b7d177fe004212ee98e337bef", size = 608185, upload-time = "2026-11-27T23:17:52.773Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3e/29/908ce0ca5e8cae76662e354a0f08df552d6d221844748b9e5ca06051cc44/asyncssh-2.24.0-py3-none-any.whl", hash = "sha256:9abd46300adcb6d4b73269b34c53cd0d17a138b9a22b5b38008ce7d5808734b7", size = 381237, upload-time = "2026-06-27T20:34:43.198Z" },
+    { url = "https://files.pythonhosted.org/packages/1f/1c/473a5767de1dcab80e5fd92e4247efd783b8a87e8e8094175ec97f9b129a/asyncssh-2.24.2-py3-none-any.whl", hash = "sha256:2e580c8a03a39f1d0e02b29b9cfd0a26ef8f0fd1c262dc5305ecd0e9a80d7db8", size = 395915, upload-time = "2026-11-27T23:17:51.295Z" },
 ]
 
 [[package]]
 name = "atheris"
 version = "3.0.0"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.12' and python_full_version < '3.14'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12'",
+    "python_full_version < '3.11.5'",
+]
 sdist = { url = "https://files.pythonhosted.org/packages/f8/58/5965955898e16bee17c8379eae12194993bf641c4629016991248b862069/atheris-3.0.0.tar.gz", hash = "sha256:1f0929c7bc3040f3fe4102e557718734190cf2d7718bbb8e3ce6d3eb56ef5bb3", size = 373239, upload-time = "2025-11-24T23:54:02.15Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/da/15/cf109e2e8696a54c8c4bc3ef79a79bec32361eceb64eaa36690a682e83a9/atheris-3.0.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:8a5c8a781467c187da40fd29139784193e2647058831f837f675d0bb8cbd8746", size = 34805555, upload-time = "2025-11-24T23:53:53.477Z" },
     { url = "https://files.pythonhosted.org/packages/85/8c/e9960b996e70e5f6a523670431166b2b238de52fef094955515dcf854da1/atheris-3.0.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:510e502c57b6dc615fb174066407af620d4c7f73cf08a782c86e7761bf12c4eb", size = 34907016, upload-time = "2025-11-24T23:53:56.535Z" },
     { url = "https://files.pythonhosted.org/packages/db/48/df670f75f458cc7c1752a01a394fd59c830b08172dd59cf29d73f31050f9/atheris-3.0.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:a402cdca8a650d1371050b1f9552eb4cdc488d2db64950d603c4560318365eac", size = 34858525, upload-time = "2025-11-24T23:53:59.925Z" },
+]
+
+[[package]]
+name = "atheris"
+version = "3.1.0"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.14'",
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0a/88/fd6ad595dafa9c7ce56dbfcaff0c7244988dac3af86c771166c6516ccf6b/atheris-3.1.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:ec5e11f21a4c197fe91f7aea2b2de88e623c73a21fc07b105ac6329a1588457b", size = 36875908, upload-time = "2026-06-17T00:04:01.104Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/18/e19718c384fd7d801d0da7485407daef9af6194b6d8c8818175bec5efec6/atheris-3.1.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:f8a9f51ce8369026e8eb7b7174835e8c4c85a1a6db5d9add36c15100779d2a39", size = 36800563, upload-time = "2026-06-17T00:04:04.559Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/ff/ae7a5bfe99033e510bea4ed09934e636d93777317a48147369bc0dc2b71f/atheris-3.1.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:315a0b5c819852b1ffe1ca72efc389c7724881f2c33e4aacb8c6bcec49bd5011", size = 36772569, upload-time = "2026-06-17T00:04:07.702Z" },
 ]
 
 [[package]]
@@ -616,11 +637,11 @@ wheels = [
 
 [[package]]
 name = "filelock"
-version = "4.2.4"
+version = "4.3.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/d8/28/3893324bcadf8f89b1616637468d766af3f625008c0735bf704fdfa86617/filelock-4.2.4.tar.gz", hash = "sha256:c6d8663535e1650ee430507b4ffbac7b464dd64b7647ea0112a9f406499d163d", size = 652444, upload-time = "2026-10-19T01:57:51.001Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6c/bf/a895b0b8e83d0a64d134f658e393e83998abfc22bbb8b58181ce55268706/filelock-4.3.0.tar.gz", hash = "sha256:143407310acf479e82d88068e3b9a6486f45fb410c0ed8729fe7359eaabeb6f1", size = 742199, upload-time = "2026-11-22T02:15:03.187Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e0/1b/5e74289a1878e666bb4b65fe5805a04cafcac2aa5f519ef1ead67ef91c56/filelock-4.2.4-py3-none-any.whl", hash = "sha256:301241438c57936ef93f4243a94f2559022268bfcf9b375a9a72eb0f8db8358e", size = 162475, upload-time = "2026-10-19T01:57:49.419Z" },
+    { url = "https://files.pythonhosted.org/packages/68/66/870b527908a06c7ec0e91239bd2c4d0bb22921efd4f915428b4e47d461a6/filelock-4.3.0-py3-none-any.whl", hash = "sha256:f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979", size = 244553, upload-time = "2026-11-22T02:15:01.667Z" },
 ]
 
 [[package]]
@@ -634,7 +655,7 @@ wheels = [
 
 [[package]]
 name = "hegemony-probe-net"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "probes/probe_net" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -665,7 +686,8 @@ dev = [
     { name = "ty" },
 ]
 fuzz = [
-    { name = "atheris" },
+    { name = "atheris", version = "3.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.14'" },
+    { name = "atheris", version = "3.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.14'" },
     { name = "coverage" },
 ]
 
@@ -684,7 +706,8 @@ dev = [
     { name = "ty", specifier = ">=0.0.14" },
 ]
 fuzz = [
-    { name = "atheris", specifier = "==3.0.0" },
+    { name = "atheris", marker = "python_full_version < '3.14'", specifier = "==3.0.0" },
+    { name = "atheris", marker = "python_full_version >= '3.14'", specifier = "==3.1.0" },
     { name = "coverage", specifier = "==7.13.1" },
 ]
 
@@ -701,7 +724,7 @@ requires-dist = [{ name = "pydantic", specifier = ">=2.7" }]
 
 [[package]]
 name = "hegemony-steps-ansible"
-version = "0.59.0"
+version = "0.61.0"
 source = { editable = "plugins/steps_ansible" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -716,7 +739,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-container"
-version = "0.59.0"
+version = "0.61.0"
 source = { editable = "plugins/steps_container" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -731,7 +754,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-evidence"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "plugins/steps_evidence" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -746,7 +769,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-flow"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "plugins/steps_flow" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -761,7 +784,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-general"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "plugins/steps_general" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -776,7 +799,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-git"
-version = "0.59.0"
+version = "0.61.0"
 source = { editable = "plugins/steps_git" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -791,7 +814,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-http"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "plugins/steps_http" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -806,7 +829,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-inventory"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "plugins/steps_inventory" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -816,8 +839,25 @@ dependencies = [
 requires-dist = [{ name = "hegemony-step-sdk", editable = "packages/step_sdk" }]
 
 [[package]]
+name = "hegemony-steps-jira"
+version = "0.60.0"
+source = { editable = "plugins/steps_jira" }
+dependencies = [
+    { name = "hegemony-step-sdk" },
+    { name = "hegemony-steps-http" },
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hegemony-step-sdk", editable = "packages/step_sdk" },
+    { name = "hegemony-steps-http", editable = "plugins/steps_http" },
+    { name = "httpx", specifier = ">=0.27.0" },
+]
+
+[[package]]
 name = "hegemony-steps-monitor"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "plugins/steps_monitor" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -839,7 +879,7 @@ requires-dist = [{ name = "hegemony-step-sdk", editable = "packages/step_sdk" }]
 
 [[package]]
 name = "hegemony-steps-netbox"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "plugins/steps_netbox" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -856,7 +896,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-netcli"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "plugins/steps_netcli" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -871,7 +911,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-netconf"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "plugins/steps_netconf" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -882,7 +922,7 @@ requires-dist = [{ name = "hegemony-step-sdk", editable = "packages/step_sdk" }]
 
 [[package]]
 name = "hegemony-steps-probe"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "plugins/steps_probe" }
 dependencies = [
     { name = "cryptography" },
@@ -904,7 +944,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-secret"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "plugins/steps_secret" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -915,7 +955,7 @@ requires-dist = [{ name = "hegemony-step-sdk", editable = "packages/step_sdk" }]
 
 [[package]]
 name = "hegemony-steps-shell"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "plugins/steps_shell" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -930,7 +970,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-tf"
-version = "0.59.0"
+version = "0.61.0"
 source = { editable = "plugins/steps_tf" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -945,7 +985,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-transport-asyncssh"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "transports/transport_asyncssh" }
 dependencies = [
     { name = "asyncssh" },
@@ -955,7 +995,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "asyncssh", specifier = ">=2.24.0" },
+    { name = "asyncssh", specifier = ">=2.24.2" },
     { name = "hegemony-step-sdk", editable = "packages/step_sdk" },
     { name = "hegemony-transport-support", editable = "packages/transport_support" },
 ]
@@ -979,7 +1019,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-transport-netmiko"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "transports/transport_netmiko" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -998,7 +1038,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-transport-scrapli"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "transports/transport_scrapli" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -1015,7 +1055,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-transport-support"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "packages/transport_support" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -1754,7 +1794,9 @@ name = "pysnmp"
 version = "7.1.33"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "python_full_version >= '3.11.5'",
+    "python_full_version >= '3.14'",
+    "python_full_version >= '3.12' and python_full_version < '3.14'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12'",
 ]
 dependencies = [
     { name = "pyasn1" },

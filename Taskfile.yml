@@ -89,7 +89,7 @@ tasks:
       - task: licenses:packages
 
   build:
-    desc: Build all workspace wheels into dist/
+    desc: Build every workspace wheel and sdist into dist/
     cmds:
       - uv run python scripts/build_wheels.py
 
@@ -103,8 +103,19 @@ tasks:
     cmds:
       - uv run pre-commit run --all-files
 
+  release:run:
+    desc: Start the Release workflow on main (releases only the packages with releasable changes)
+    cmds:
+      - gh workflow run release.yml --ref main
+      - echo "Started the Release workflow on main"
+
+  release:scope:
+    desc: "List the packages the next release would publish, and why. Usage: task release:scope [-- --since vX.Y.Z]"
+    cmds:
+      - python3 scripts/release_scope.py {{.CLI_ARGS}}
+
   version:set:
-    desc: "Set the release version on every package but the SDK, and every SDK pin. Usage: task version:set -- 0.2.0"
+    desc: "Set the release version on the packages but the SDK (all, or with --since TAG those released since TAG) and every pin. Usage: task version:set -- 0.2.0 [--since v0.1.0]"
     cmds:
       - uv run python scripts/set_version.py {{.CLI_ARGS}}
 
@@ -120,7 +131,7 @@ tasks:
       - uv lock
 
   version:verify:
-    desc: "Verify all package versions match a tag. Usage: task version:verify -- v0.2.0"
+    desc: "Verify package versions against a tag (all, or with --since TAG those released since TAG). Usage: task version:verify -- v0.2.0 [--since v0.1.0]"
     cmds:
       - uv run python scripts/verify_release_version.py {{.CLI_ARGS}}
 
