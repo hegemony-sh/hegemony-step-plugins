@@ -739,6 +739,19 @@ class HandlerServices(Protocol):
         The mapping holds ``id``, ``name``, ``type`` and ``config_json``.
         """
 
+    async def report_external_approval_check(
+        self, approval_id: str, report: dict[str, Any]
+    ) -> str | None:
+        """Report one check of an externally decided approval; return its status.
+
+        For ``flow.approval_watch``. ``report`` holds ``ref``, ``url``,
+        ``checked_at``, ``error``, ``error_permanent`` and ``verdict``; the
+        platform records it on the approval of the step's own run and, on a
+        verdict, decides the approval. Returns the approval's status after
+        the report (``"PENDING"`` while it waits), or None when the approval
+        no longer exists.
+        """
+
     async def emit_run_event(
         self,
         message: str,

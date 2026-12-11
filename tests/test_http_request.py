@@ -19,6 +19,7 @@ import gzip
 import hashlib
 import http.server
 import json
+import socket
 import ssl
 import threading
 import zlib
@@ -791,6 +792,27 @@ async def test_a_name_that_does_not_resolve_fails_cleanly():
     result = await _handler(recorder).execute(_ctx({"url": "https://nowhere.example.test/"}))
     assert result.success is False
     assert "cannot resolve host nowhere.example.test" in (result.error or "")
+
+
+@pytest.mark.parametrize(
+    ("errno", "transient"),
+    [(socket.EAI_AGAIN, True), (socket.EAI_NONAME, False)],
+)
+async def test_a_temporary_resolver_failure_may_be_retried(monkeypatch, errno, transient):
+    """EAI_AGAIN (no DNS answer right now) may pass; a name that does not exist will not."""
+
+    async def fail(host: str, port: int) -> list[str]:
+        raise socket.gaierror(errno, "resolver says no")
+
+    monkeypatch.setattr(security, "resolve_host", fail)
+    recorder = Recorder(lambda request: httpx.Response(200))
+    response = await _handler(recorder).send(
+        cast(HandlerServices, FakeServices()), HttpRequestConfig(url="https://api.example.test/")
+    )
+    assert response.result.success is False
+    assert "cannot resolve host api.example.test" in (response.result.error or "")
+    assert response.transient is transient
+    assert recorder.urls == []
 
 
 # --- Size, time and sensitivity ----------------------------------------------

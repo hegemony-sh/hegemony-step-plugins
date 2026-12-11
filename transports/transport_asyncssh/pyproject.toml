@@ -5,16 +5,16 @@
 
 [project]
 name = "hegemony-transport-asyncssh"
-version = "0.59.1"
+version = "0.60.0"
 description = "AsyncSSH exec-channel device transport for Hegemony"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE-*.txt"]
 requires-python = ">=3.11"
 dependencies = [
-    "hegemony-step-sdk==1.1.1",
-    "hegemony-transport-support==0.59.1",
-    "asyncssh>=2.24.0",
+    "hegemony-step-sdk==1.2.0",
+    "hegemony-transport-support==0.60.0",
+    "asyncssh>=2.24.2",
 ]
 
 classifiers = [
