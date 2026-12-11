@@ -1754,7 +1754,11 @@ class SSHTransport:
                             outcome.stopped = True
                             break
                     elif not _session_open(connection):
-                        outcome.disconnected = True
+                        # A cancel closes the session too: report it as a cancel.
+                        if self._cancellation_registry.is_cancelled(self.step_run_id):
+                            outcome.cancelled = True
+                        else:
+                            outcome.disconnected = True
                         break
                     now = time.monotonic()
                     if now >= deadline:
@@ -1774,7 +1778,10 @@ class SSHTransport:
         except NetmikoTimeoutException as e:
             outcome.error = f"Connection timeout: {e}"
         except Exception as e:  # noqa: BLE001 - reported in the result
-            if connection is not None and not _session_open(connection):
+            if stop.is_set() or self._cancellation_registry.is_cancelled(self.step_run_id):
+                # A cancel closes the session, which fails the read or keepalive.
+                outcome.cancelled = True
+            elif connection is not None and not _session_open(connection):
                 outcome.disconnected = True
             else:
                 outcome.error = f"SSH connection failed: {e}"

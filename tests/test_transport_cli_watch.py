@@ -425,5 +425,88 @@ async def test_a_setup_command_failed_by_a_cancel_reports_the_cancel(
     assert len(result.setup) == 1
 
 
+class _CancelDuringRead:
+    """A cancellation registry whose run is cancelled while a read waits, closing the session."""
+
+    def __init__(self) -> None:
+        self.cancelled = False
+
+    def register(self, key, connection) -> None:
+        return None
+
+    def unregister(self, key, connection) -> None:
+        return None
+
+    def is_cancelled(self, key) -> bool:
+        return self.cancelled
+
+
+class _ClosedByCancel:
+    """A netmiko-like session the cancel closes while the watch reads it."""
+
+    remote_conn = None
+
+    def __init__(self, registry: _CancelDuringRead, *, raises: bool) -> None:
+        self.registry = registry
+        self.raises = raises
+
+    def read_channel(self) -> str:
+        self.registry.cancelled = True
+        if self.raises:
+            raise OSError("socket is closed")
+        return ""
+
+    def write_channel(self, data: str) -> None:
+        return None
+
+
+@pytest.mark.parametrize("raises", [False, True], ids=["closed", "read-fails"])
+async def test_netmiko_reports_a_cancel_that_closes_the_session_as_a_cancel(
+    servers, monkeypatch, raises
+):
+    transport = await _transport(servers, "netmiko")
+    registry = _CancelDuringRead()
+    transport._cancellation_registry = registry
+    transport.step_run_id = "sr"
+    monkeypatch.setattr(transport, "_login", lambda: _ClosedByCancel(registry, raises=raises))
+    monkeypatch.setattr(transport, "_logout", lambda connection: None)
+    monkeypatch.setattr("hegemony_transport_netmiko.transport._session_open", lambda c: False)
+
+    result = await transport.watch_output([], duration_seconds=5.0)
+
+    assert result.cancelled is True
+    assert result.disconnected is False
+    assert result.error is None
+
+
+async def test_scrapli_reports_a_cancel_that_closes_the_session_as_a_cancel(servers, monkeypatch):
+    transport = await _transport(servers, "scrapli")
+    registry = _CancelDuringRead()
+    transport._cancellation_registry = registry
+    transport.step_run_id = "sr"
+
+    async def login():
+        return _ScrapliConnection()
+
+    async def logout(connection):
+        return None
+
+    async def read(connection, timeout=None):
+        # The cancel closes the session while this read waits; the read fails.
+        registry.cancelled = True
+        return None
+
+    monkeypatch.setattr(transport, "_login", login)
+    monkeypatch.setattr(transport, "_logout", logout)
+    monkeypatch.setattr(transport, "_read_channel_chunk", read)
+    monkeypatch.setattr("hegemony_transport_scrapli.transport._session_open", lambda c: False)
+
+    result = await transport.watch_output([], duration_seconds=5.0)
+
+    assert result.cancelled is True
+    assert result.disconnected is False
+    assert result.error is None
+
+
 def test_asyncssh_does_not_offer_the_watch():
     assert getattr(AsyncSSHTransport, "supports_cli_watch", False) is False

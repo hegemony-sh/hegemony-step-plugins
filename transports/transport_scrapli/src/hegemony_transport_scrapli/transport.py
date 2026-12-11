@@ -1403,6 +1403,11 @@ class ScrapliTransport:
                     if next_keepalive is not None:
                         wait = min(wait, max(next_keepalive - now, 0.01))
                     chunk = await self._read_channel_chunk(connection, timeout=wait)
+                    if not chunk and self._cancellation_registry.is_cancelled(self.step_run_id):
+                        # A cancel closes the session, which fails or ends the
+                        # read: report it as a cancel, not a disconnect.
+                        outcome.cancelled = True
+                        break
                     closed = self._scrapli_closed or not _session_open(connection)
                     if chunk is None and not closed:
                         # The read failed on a session that is still open: that
@@ -1428,7 +1433,11 @@ class ScrapliTransport:
         except ScrapliTimeout as e:
             outcome.error = f"Connection timeout: {e}"
         except Exception as e:  # noqa: BLE001 - reported in the result
-            outcome.error = f"SSH connection failed: {e}"
+            if self._cancellation_registry.is_cancelled(self.step_run_id):
+                # A cancel closes the session, which can fail a keepalive write.
+                outcome.cancelled = True
+            else:
+                outcome.error = f"SSH connection failed: {e}"
         finally:
             if held is None:
                 await self._logout(connection)
