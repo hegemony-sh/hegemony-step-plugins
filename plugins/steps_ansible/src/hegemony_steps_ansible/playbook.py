@@ -51,6 +51,7 @@ from hegemony_steps_container.runner import (
     secret_map_errors,
     step_container_timeout,
 )
+from hegemony_steps_container.streams import strip_ansi
 
 from .inventory import (
     DEVICE_ANSIBLE_VARS_ALLOWED,
@@ -505,6 +506,34 @@ def _roles_without_devices(devices_by_role: dict[str, list[dict[str, Any]]]) -> 
     return sorted(devices_by_role)
 
 
+#: Step env variables that choose color, so the step does not force it.
+_COLOR_CHOICE_VARS = frozenset({"ANSIBLE_FORCE_COLOR", "ANSIBLE_NOCOLOR", "NO_COLOR"})
+
+
+def _without_escapes(evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The evidence with the container output's color escapes taken out.
+
+    The step forces Ansible's colors for the live log; the stored output is
+    read as text, where they are noise.
+    """
+    cleaned: list[dict[str, Any]] = []
+    for item in evidence:
+        if item.get("kind") == "container_output":
+            item = dict(item)
+            if isinstance(item.get("content_text"), str):
+                item["content_text"] = strip_ansi(item["content_text"])
+            content = item.get("content_json")
+            if isinstance(content, dict):
+                item["content_json"] = {
+                    key: strip_ansi(value)
+                    if key in ("stdout", "stderr") and isinstance(value, str)
+                    else value
+                    for key, value in content.items()
+                }
+        cleaned.append(item)
+    return cleaned
+
+
 def _ansible_env(config: AnsiblePlaybookConfig, user_env: dict[str, str]) -> dict[str, str]:
     """The ANSIBLE_* variables the step needs, and nothing more.
 
@@ -512,8 +541,9 @@ def _ansible_env(config: AnsiblePlaybookConfig, user_env: dict[str, str]) -> dic
     sets only what it cannot work without: where its results callback lives
     (added in front of any path the step's own env gives; the callback needs
     no ``callbacks_enabled`` entry, so the repository's list stands), a
-    private local temp folder, the step's host key checking option, and, with
-    a requirements file, writable collection and role paths.
+    private local temp folder, the step's host key checking option, color
+    output, and, with a requirements file, writable collection and role
+    paths.
     """
     callback_paths = [CALLBACK_DIR]
     user_paths = user_env.get("ANSIBLE_CALLBACK_PLUGINS", "")
@@ -528,6 +558,11 @@ def _ansible_env(config: AnsiblePlaybookConfig, user_env: dict[str, str]) -> dic
     env["ANSIBLE_LIBSSH_HOST_KEY_AUTO_ADD"] = auto_add
     env["ANSIBLE_PARAMIKO_HOST_KEY_AUTO_ADD"] = auto_add
     env["ANSIBLE_HOST_KEY_AUTO_ADD"] = auto_add
+    # Ansible colors its output only on a terminal, and the container has
+    # none; the Logs tab shows the colors. The results come from the callback's
+    # file, never from this output. A step env that sets color either way wins.
+    if not _COLOR_CHOICE_VARS & user_env.keys():
+        env["ANSIBLE_FORCE_COLOR"] = "True"
     if config.requirements_file.strip():
         env["ANSIBLE_COLLECTIONS_PATH"] = (
             f"{PRIVATE_DIR}/collections:~/.ansible/collections:/usr/share/ansible/collections"
@@ -839,6 +874,7 @@ class AnsiblePlaybookHandler(BaseHandler):
         )
         outcome = await run_container_job(ctx, job)
         if isinstance(outcome, HandlerResult):
+            outcome.evidence = _without_escapes(outcome.evidence)
             return _explain_default_image_pull_failure(config, outcome)
 
         return self._result(ctx, config, inventory, outcome, left_out)
@@ -960,7 +996,7 @@ class AnsiblePlaybookHandler(BaseHandler):
                 f"the results could not be copied out of the container ({collect_error})"
             )
         by_name = inventory.host_by_name()
-        evidence: list[dict[str, Any]] = list(outcome.evidence)
+        evidence = _without_escapes(outcome.evidence)
         evidence.append(
             {
                 "kind": "step_result",

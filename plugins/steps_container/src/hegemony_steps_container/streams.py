@@ -9,12 +9,14 @@
 :func:`read_lines` until it ends: a pipe nobody reads fills up and blocks
 the container. The live log takes that output through a :class:`LiveOutput`,
 which stops it at :data:`MAX_LIVE_OUTPUT_BYTES`; the step still reads the
-rest, and keeps what its evidence has room for.
+rest, and keeps what its evidence has room for. :func:`strip_ansi` takes
+the terminal escapes out of output a handler stores as text.
 """
 
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import AsyncIterator
 
 #: Output is read in chunks of this size, and a line longer than this comes in
@@ -26,6 +28,22 @@ MAX_LIVE_OUTPUT_BYTES = 5 * 1024 * 1024
 #: ``wait()`` also waits for the client's pipes to close, which a pipe left
 #: full when its reader stopped never does.
 KILL_WAIT_SECONDS = 10.0
+
+# CSI sequences (colors, cursor moves), OSC sequences (window titles) ending
+# in BEL or ST, and the other escapes (ESC, intermediates, final), as the
+# platform's Logs tab parses them.
+_ANSI_ESCAPE_RE = re.compile(
+    r"\x1b\[[0-9;:?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[ -/]*[0-~]?"
+)
+
+
+def strip_ansi(text: str) -> str:
+    """``text`` without terminal escapes: what a reader of stored output wants.
+
+    The live log keeps a tool's colors and the Logs tab renders them; stored
+    output is read as text, where an escape is only noise.
+    """
+    return _ANSI_ESCAPE_RE.sub("", text)
 
 
 async def read_lines(stream: asyncio.StreamReader) -> AsyncIterator[bytes]:
