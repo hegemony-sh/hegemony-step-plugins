@@ -1027,6 +1027,36 @@ def test_provider_validation_ignores_the_hosts_keys_and_accepts_templates():
     assert provider.validate_config({"url": JIRA})  # api_token and issue_key missing
 
 
+def test_provider_validation_checks_a_decision_nodes_option_map():
+    """At commit, a map that picks no option, or a deleted one, is refused, not left to time out."""
+    provider = JiraApprovalProvider()
+    approval = {
+        "id": "d1",
+        "kind": "decision",
+        "options": [{"id": "go", "label": "Go"}, {"id": "stop", "label": "Stop"}],
+    }
+    good = {
+        **_config(issue_key="HAPPR-1"),
+        "option_statuses": {"Ready for Change": "go"},
+        "_approval": approval,
+    }
+    assert provider.validate_config(good) == []
+    assert provider.validate_config({**_config(issue_key="HAPPR-1"), "_approval": approval}) == [
+        "a decision node needs option_statuses: which status picks which option"
+    ]
+    assert provider.validate_config(
+        {**good, "option_statuses": {"Approved": "go", "Rejected": "gone"}}
+    ) == ["option_statuses names options the decision does not have: gone (it has go, stop)"]
+    # An approval node, or a host that sends no options, has no option map to check.
+    assert provider.validate_config(_config(issue_key="HAPPR-1")) == []
+    assert (
+        provider.validate_config(
+            {**_config(issue_key="HAPPR-1"), "_approval": {"id": "a1", "kind": "approval"}}
+        )
+        == []
+    )
+
+
 # --- secrets --------------------------------------------------------------------------------
 
 
