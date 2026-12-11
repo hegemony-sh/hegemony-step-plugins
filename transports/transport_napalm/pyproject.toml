@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+# SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[project]
+name = "hegemony-transport-napalm"
+version = "0.60.0"
+description = "NAPALM device transport for Hegemony: network CLI plus NAPALM driver sessions"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE-*.txt"]
+requires-python = ">=3.11"
+dependencies = [
+    "hegemony-step-sdk==1.3.0",
+    # Built on the netmiko transport's hardened SSH login (host-key trust,
+    # jump host, algorithm policy, cancellation): NAPALM's SSH drivers run on
+    # a netmiko connection, and this wheel hands them that one.
+    "hegemony-transport-netmiko==0.60.0",
+    "napalm>=5.0,<6",
+]
+
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: System Administrators",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: System :: Systems Administration",
+]
+
+[project.urls]
+Homepage = "https://hegemony.sh"
+Documentation = "https://hegemony.sh"
+Source = "https://github.com/hegemony-sh/hegemony-step-plugins"
+Issues = "https://github.com/hegemony-sh/hegemony-step-plugins/issues"
+Changelog = "https://github.com/hegemony-sh/hegemony-step-plugins/blob/main/CHANGELOG.md"
+
+[project.entry-points."hegemony.device_transports"]
+"napalm" = "hegemony_transport_napalm:register"
+
+[build-system]
+requires = ["uv_build>=0.9,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "hegemony_transport_napalm"
+module-root = "src"
