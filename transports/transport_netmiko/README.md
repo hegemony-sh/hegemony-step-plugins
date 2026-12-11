@@ -42,7 +42,14 @@ the session is open.
 SCP uploads (`scp_put`, used by `netcli.file_download`) run over a second
 SSH connection that netmiko opens itself. It is held to the login's terms:
 it accepts only the keys the login accepted, reaches the device through a
-fresh channel of the same jump host, and uses the same SSH algorithm policy.
+fresh channel of the same jump host with a connect timeout of its own, and
+uses the same SSH algorithm policy. A changed key is reported to the verifier,
+as at login.
+
+The jump host and the SCP connection accept any of a host's trusted keys,
+including two of one type (as during a key rotation). The device login itself
+checks the first trusted key of each type: that is how netmiko reads its
+known_hosts file.
 
 ## Agreed algorithms
 

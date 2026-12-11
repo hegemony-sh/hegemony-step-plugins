@@ -22,7 +22,7 @@ import asyncssh
 import paramiko
 import pytest
 
-from hegemony_step_sdk import DeviceConnectionSpec, JumpHostSpec
+from hegemony_step_sdk import DeviceConnectionSpec, HostKeyRejectedError, JumpHostSpec
 from hegemony_transport_asyncssh.transport import AsyncSSHTransport
 from hegemony_transport_netmiko import transport as netmiko_transport
 from hegemony_transport_scrapli.transport import ScrapliTransport
@@ -399,6 +399,14 @@ async def test_netmiko_scp_connection_refuses_a_key_the_login_did_not_trust(serv
     verifier = FakeVerifier()
     verifier.trust(HOST, port, trusted)
     transport = _netmiko_for(port, verifier)
+    closed: list[paramiko.SSHClient] = []
+    close = paramiko.SSHClient.close
+
+    def record_close(client: paramiko.SSHClient) -> None:
+        closed.append(client)
+        close(client)
+
+    monkeypatch.setattr(paramiko.SSHClient, "close", record_close)
     connection = await transport._run_in_thread(transport._login)
     try:
         # The device answers the second connection with another key.
@@ -406,9 +414,12 @@ async def test_netmiko_scp_connection_refuses_a_key_the_login_did_not_trust(serv
         servers.seen.passwords.clear()
         from netmiko.scp_handler import SCPConn
 
-        with pytest.raises(paramiko.BadHostKeyException):
+        with pytest.raises(HostKeyRejectedError, match="does not match"):
             await transport._run_in_thread(lambda: SCPConn(connection, socket_timeout=5.0))
         assert servers.seen.passwords == []
+        # Reported to the verifier, and the failed client is closed.
+        assert verifier.calls[-1] == ("rejected", HOST, port, key_line(other))
+        assert closed
     finally:
         await transport._run_in_thread(lambda: transport._logout(connection))
 
@@ -432,8 +443,9 @@ async def test_netmiko_scp_connection_keeps_the_login_key_among_two_of_one_type(
     presented, also_trusted = _ed25519(), _ed25519()
     port = await servers.device(presented)
     verifier = FakeVerifier()
-    # Two trusted keys of one type; the device presents the first. The login
-    # accepts it, so the SCP connection must too (HostKeys.add kept only the last).
+    # Two trusted keys of one type; the device presents the first, which the
+    # login accepts. The SCP connection checks against every trusted key
+    # (HostKeys.add kept only the last, so it refused this one).
     verifier.trust(HOST, port, presented, also_trusted)
 
     await _scp_connect(_netmiko_for(port, verifier))
@@ -441,14 +453,39 @@ async def test_netmiko_scp_connection_keeps_the_login_key_among_two_of_one_type(
     assert servers.seen.passwords == [PASSWORD, PASSWORD]
 
 
-async def test_netmiko_jump_host_keeps_the_first_key_among_two_of_one_type(servers):
+@pytest.mark.parametrize("presented_first", [True, False])
+async def test_netmiko_jump_host_accepts_either_key_among_two_of_one_type(servers, presented_first):
     device_key, bastion_key, also_trusted = _ed25519(), _ed25519(), _ed25519()
     port = await servers.device(device_key)
     jump_port = await servers.bastion(bastion_key)
     verifier = FakeVerifier()
-    verifier.trust(HOST, jump_port, bastion_key, also_trusted)
+    keys = (bastion_key, also_trusted) if presented_first else (also_trusted, bastion_key)
+    verifier.trust(HOST, jump_port, *keys)
     verifier.trust(HOST, port, device_key)
 
     await _scp_connect(_netmiko_for(port, verifier, jump_port=jump_port))
 
     assert servers.seen.forwards == [(HOST, port), (HOST, port)]
+
+
+@pytest.mark.parametrize("through_jump_host", [False, True])
+async def test_netmiko_scp_connection_gets_a_connect_timeout_of_its_own(servers, through_jump_host):
+    device_key, bastion_key = _ed25519(), _ed25519()
+    port = await servers.device(device_key)
+    verifier = FakeVerifier()
+    verifier.trust(HOST, port, device_key)
+    jump_port = None
+    if through_jump_host:
+        jump_port = await servers.bastion(bastion_key)
+        verifier.trust(HOST, jump_port, bastion_key)
+    transport = _netmiko_for(port, verifier, jump_port=jump_port)
+    connection = await transport._run_in_thread(transport._login)
+    try:
+        # A slow login left little of its budget; SCP starts a new one.
+        connection.conn_timeout = 1.0
+        params = await transport._run_in_thread(connection._connect_params_dict)
+        assert params["timeout"] > 4.0
+        if params.get("sock") is not None:
+            params["sock"].close()
+    finally:
+        await transport._run_in_thread(lambda: transport._logout(connection))
