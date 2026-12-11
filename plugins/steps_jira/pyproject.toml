@@ -15,7 +15,7 @@ requires-python = ">=3.11"
 # leaves out outbound HTTP from workers (no hegemony-steps-http) has no Jira
 # steps either.
 dependencies = [
-    "hegemony-step-sdk>=1.2,<2",
+    "hegemony-step-sdk>=1.3,<2",
     "hegemony-steps-http==0.60.0",
     "httpx>=0.27.0",
 ]
