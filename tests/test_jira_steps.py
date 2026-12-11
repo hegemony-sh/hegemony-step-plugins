@@ -878,8 +878,28 @@ async def test_a_decision_node_takes_the_option_its_status_names():
     assert verdict.state is ApprovalVerdictState.DECIDED
     assert verdict.option == "later"
     assert verdict.actor == "Ada"
+
+
+async def test_a_decision_node_never_rejects():
+    """The platform answers a decision only with an option: a rejection would be refused."""
+    approval = {"id": "d1", "kind": "decision", "options": [{"id": "go"}, {"id": "stop"}]}
+    config = {"issue_key": "HAPPR-12", "option_statuses": {"Approved": "go"}, "_approval": approval}
     verdict, _ = await _check(config, lambda request, body: _json(_with_changelog("Rejected", [])))
-    assert verdict.state is ApprovalVerdictState.REJECTED
+    assert verdict.state is ApprovalVerdictState.PENDING
+    assert verdict.detail == "HAPPR-12 is Rejected"
+
+    mapped = {**config, "option_statuses": {"Approved": "go", "Rejected": "stop"}}
+    assert JiraApprovalProvider().validate_config({**_config(), **mapped}) == []
+    verdict, _ = await _check(
+        mapped,
+        lambda request, body: _json(
+            _with_changelog(
+                "Rejected", [_history("Bob", "2026-12-11T04:00:00.000+0100", "Rejected")]
+            )
+        ),
+    )
+    assert verdict.state is ApprovalVerdictState.DECIDED
+    assert verdict.option == "stop"
 
 
 async def test_a_decision_option_the_node_does_not_have_is_a_permanent_error():

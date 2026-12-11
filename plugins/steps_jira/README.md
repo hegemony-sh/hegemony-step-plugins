@@ -52,7 +52,9 @@ Registered under the `hegemony.approval_providers` entry-point group (id
 - `approve_statuses` (default `["Approved"]`) and `reject_statuses` (default
   `["Rejected"]`), compared case ignored.
 - `option_statuses`: for a decision node, which status picks which option
-  (`Approved=go`).
+  (`Approved=go`, `Rejected=stop`). A decision node reads only these: a
+  decision has no rejection, so `approve_statuses` and `reject_statuses` do
+  not apply to it.
 
 Each check reads the issue directly with its changelog (never a search, whose
 index lags behind changes): a matching status gives the verdict, and the

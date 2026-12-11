@@ -5,8 +5,10 @@
 
 """The ``jira`` approval provider: a Jira issue's status decides an approval.
 
-The approval node names an issue and which statuses approve and reject it
-(for a decision node, which status picks which option). Each check reads the
+The approval node names an issue and which statuses approve and reject it.
+A decision node names only which status picks which option: a decision has
+no rejection, so a status such as Rejected ends it only when mapped to an
+option. Each check reads the
 issue directly (``GET /rest/api/3/issue/{key}``, never a search, whose index
 lags behind changes) with its changelog, and maps its status to a verdict.
 Who decided, and when, comes from the changelog: the latest change of the
@@ -77,15 +79,18 @@ class JiraApprovalConfig(JiraConnection):
     reject_statuses: list[str] = Field(
         default_factory=lambda: ["Rejected"],
         title="Reject Statuses",
-        description="Statuses that reject, case ignored. Defaults to Rejected.",
+        description=(
+            "Statuses that reject, case ignored. Defaults to Rejected. Not used on a "
+            "decision node: map such a status to an option in Option Statuses instead."
+        ),
     )
     option_statuses: dict[str, str] = Field(
         default_factory=dict,
         title="Option Statuses",
         description=(
             "For a decision node: which status picks which option, status=option ID one "
-            "per line, such as Approved=go and Postponed=later. Status names are "
-            "compared case ignored."
+            "per line, such as Approved=go and Rejected=stop. Status names are "
+            "compared case ignored. A decision node reads only these."
         ),
         json_schema_extra={"x_widget": "env-vars", "x_placeholder": "Approved=go"},
     )
@@ -111,8 +116,9 @@ def config_errors(config: JiraApprovalConfig, *, allow_templates: bool) -> list[
     names = list(groups)
     for index, first in enumerate(names):
         for second in names[index + 1 :]:
-            if first == "approve_statuses" and second == "option_statuses":
-                # An approval node reads one, a decision node the other.
+            if second == "option_statuses":
+                # An approval node reads approve and reject statuses, a
+                # decision node only the option statuses.
                 continue
             both = groups[first] & groups[second]
             if both:
@@ -269,7 +275,9 @@ class JiraApprovalProvider(BaseApprovalProvider):
             state, option = ApprovalVerdictState.DECIDED, option_map[folded]
         elif not decision and folded in {fold(s) for s in settings.approve_statuses}:
             state = ApprovalVerdictState.APPROVED
-        elif folded in {fold(s) for s in settings.reject_statuses}:
+        elif not decision and folded in {fold(s) for s in settings.reject_statuses}:
+            # A decision is answered only with one of its options: the
+            # platform refuses a rejection of it.
             state = ApprovalVerdictState.REJECTED
         if state is ApprovalVerdictState.PENDING:
             return ApprovalVerdict(state=state, ref=ref, detail=detail)
