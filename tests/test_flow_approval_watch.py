@@ -160,6 +160,30 @@ async def test_checks_until_the_verdict_is_applied(provider, no_sleep) -> None:
     }
 
 
+async def test_an_interval_rendered_as_text_is_used(provider, no_sleep) -> None:
+    """A templated setting arrives as a string; the watch still checks at that pace."""
+    provider.script = [_pending(), ApprovalVerdict(state=ApprovalVerdictState.APPROVED, ref=REF)]
+    api = FakeApi(["PENDING", "APPROVED"])
+
+    result = await ApprovalWatchHandler().execute(_ctx(api, poll_interval_seconds="120"))
+
+    assert result.success
+    assert no_sleep == [120]
+
+
+async def test_a_watch_started_without_its_settings_fails_without_checking(provider) -> None:
+    api = FakeApi(["PENDING"])
+    ctx = _ctx(api)
+    ctx.config.pop("approval_id")
+
+    result = await ApprovalWatchHandler().execute(ctx)
+
+    assert result.success is False
+    assert "approval_id" in (result.error or "")
+    assert api.reports == []
+    assert provider.seen_configs == []
+
+
 async def test_provider_sees_the_approval_info(provider) -> None:
     provider.script = [ApprovalVerdict(state=ApprovalVerdictState.REJECTED, ref=REF)]
     api = FakeApi(["REJECTED"])

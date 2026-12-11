@@ -51,6 +51,7 @@ from hegemony_step_sdk import (
     ExternalApprovalRef,
     HandlerContext,
     HandlerResult,
+    InvalidConfigError,
     OutputField,
     PlatformRequestError,
     StepKind,
@@ -156,11 +157,14 @@ class ApprovalWatchHandler(BaseHandler):
 
     async def execute(self, ctx: HandlerContext) -> HandlerResult:
         """Check until the API says the approval is no longer pending."""
-        config = ctx.config
-        approval_id = str(config["approval_id"])
-        provider_id = str(config["provider"])
-        provider_config = dict(config.get("provider_config") or {})
-        approval_info = dict(config.get("approval") or {})
+        try:
+            config = self.parse_config(ctx.config, ApprovalWatchConfig)
+        except InvalidConfigError as exc:
+            return exc.result()
+        approval_id = config.approval_id
+        provider_id = config.provider
+        provider_config = dict(config.provider_config)
+        approval_info = dict(config.approval)
         approval_info["id"] = approval_id
         provider_config[APPROVAL_INFO_KEY] = approval_info
 
@@ -171,7 +175,7 @@ class ApprovalWatchHandler(BaseHandler):
             return HandlerResult(success=False, summary=error, error=error)
 
         title = provider.title or provider_id
-        interval = poll_interval(config.get("poll_interval_seconds"), provider)
+        interval = poll_interval(config.poll_interval_seconds, provider)
         await ctx.emit_progress(f"Waiting for {title} to decide (checking every {interval}s)")
         last_line: str | None = None
         checks = 0
