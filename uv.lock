@@ -713,7 +713,7 @@ fuzz = [
 
 [[package]]
 name = "hegemony-step-sdk"
-version = "1.2.0"
+version = "1.3.0"
 source = { editable = "packages/step_sdk" }
 dependencies = [
     { name = "pydantic" },
@@ -868,7 +868,7 @@ requires-dist = [{ name = "hegemony-step-sdk", editable = "packages/step_sdk" }]
 
 [[package]]
 name = "hegemony-steps-napalm"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "plugins/steps_napalm" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -1002,7 +1002,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-transport-napalm"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "transports/transport_napalm" }
 dependencies = [
     { name = "hegemony-step-sdk" },
