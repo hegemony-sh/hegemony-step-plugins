@@ -126,6 +126,45 @@ def config_errors(config: JiraApprovalConfig, *, allow_templates: bool) -> list[
     return errors
 
 
+def decision_option_errors(
+    config: JiraApprovalConfig, approval: Mapping[str, Any], *, allow_templates: bool = False
+) -> list[str]:
+    """Problems with a decision node's option map, given the host's view of the approval.
+
+    ``approval`` is the host's ``_approval`` entry: ``kind`` and, for a
+    decision node, its ``options``. An approval node, or a host that sent no
+    options, has nothing to check here. With ``allow_templates`` (the check at
+    commit, before templates render), an option that is still a template is
+    not compared with the node's options; ``check()`` sees the rendered value.
+    """
+    if approval.get("kind") != "decision":
+        return []
+    option_map = {fold(status): option.strip() for status, option in config.option_statuses.items()}
+    errors: list[str] = []
+    known = {
+        str(item.get("id")) for item in approval.get("options") or [] if isinstance(item, Mapping)
+    }
+    unknown = sorted(
+        o
+        for o in option_map.values()
+        if known and o not in known and not (allow_templates and is_templated(o))
+    )
+    if unknown:
+        errors.append(
+            f"option_statuses names options the decision does not have: "
+            f"{', '.join(unknown)} (it has {', '.join(sorted(known))})"
+        )
+    if not option_map:
+        errors.append("a decision node needs option_statuses: which status picks which option")
+    return errors
+
+
+def _approval_info(config: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The host's ``_approval`` entry, or an empty mapping when it sent none."""
+    approval = config.get(APPROVAL_KEY)
+    return approval if isinstance(approval, Mapping) else {}
+
+
 def _settings(config: Mapping[str, Any]) -> dict[str, Any]:
     """The provider's own settings: ``config`` without the host's reserved keys."""
     return {key: value for key, value in config.items() if not str(key).startswith("_")}
@@ -189,17 +228,25 @@ class JiraApprovalProvider(BaseApprovalProvider):
         self._transport = transport
 
     def validate_config(self, config: Mapping[str, Any]) -> list[str]:
-        """Validate the node's settings; templated values are checked once rendered."""
+        """Validate the node's settings; templated values are checked once rendered.
+
+        When the host sends the node's kind and options (``_approval``), a
+        decision node's option map is checked too, so a flow whose Jira
+        statuses pick no option, or a deleted one, is refused at commit
+        instead of waiting until its timeout.
+        """
         settings = _settings(config)
         errors = super().validate_config(settings)
         if errors:
             return errors
-        return config_errors(JiraApprovalConfig.model_validate(settings), allow_templates=True)
+        model = JiraApprovalConfig.model_validate(settings)
+        return config_errors(model, allow_templates=True) + decision_option_errors(
+            model, _approval_info(config), allow_templates=True
+        )
 
     async def check(self, config: Mapping[str, Any], ctx: HandlerContext) -> ApprovalVerdict:
         """Read the issue and map its status to a verdict."""
-        approval = config.get(APPROVAL_KEY)
-        approval = approval if isinstance(approval, Mapping) else {}
+        approval = _approval_info(config)
         try:
             settings = JiraApprovalConfig.model_validate(_settings(config))
         except ValidationError as exc:
@@ -213,26 +260,11 @@ class JiraApprovalProvider(BaseApprovalProvider):
         errors = config_errors(settings, allow_templates=False)
         if any(is_templated(value) for value in (settings.issue_key, settings.url)):
             errors.append("a setting still holds template text after rendering")
+        errors += decision_option_errors(settings, approval)
         decision = approval.get("kind") == "decision"
         option_map = {
             fold(status): option.strip() for status, option in settings.option_statuses.items()
         }
-        if decision:
-            known = {
-                str(item.get("id"))
-                for item in approval.get("options") or []
-                if isinstance(item, Mapping)
-            }
-            unknown = sorted(o for o in option_map.values() if known and o not in known)
-            if unknown:
-                errors.append(
-                    f"option_statuses names options the decision does not have: "
-                    f"{', '.join(unknown)} (it has {', '.join(sorted(known))})"
-                )
-            if not option_map:
-                errors.append(
-                    "a decision node needs option_statuses: which status picks which option"
-                )
         if errors:
             raise ApprovalCheckError(
                 "Invalid Jira approval settings: " + "; ".join(errors), permanent=True
