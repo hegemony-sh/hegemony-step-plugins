@@ -29,11 +29,12 @@ MAX_LIVE_OUTPUT_BYTES = 5 * 1024 * 1024
 #: full when its reader stopped never does.
 KILL_WAIT_SECONDS = 10.0
 
-# CSI sequences (colors, cursor moves), OSC sequences (window titles) ending
-# in BEL or ST, and the other escapes (ESC, intermediates, final), as the
-# platform's Logs tab parses them.
+# CSI sequences (colors, cursor moves, private modes), string controls
+# (OSC window titles, DCS, SOS, PM, APC) with their payload up to BEL or ST,
+# and the other escapes (ESC, intermediates, final), as the platform's Logs
+# tab parses them.
 _ANSI_ESCAPE_RE = re.compile(
-    r"\x1b\[[0-9;:?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[ -/]*[0-~]?"
+    r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[ -/]*[0-~]?"
 )
 
 

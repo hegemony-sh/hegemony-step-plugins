@@ -1132,6 +1132,8 @@ def test_strip_ansi_takes_out_every_kind_of_escape():
         "red plain\tend"
     )
     assert strip_ansi("no escapes [32m") == "no escapes [32m"
+    # String controls go with their payload, private CSI sequences whole.
+    assert strip_ansi("A\x1bP$qm\x1b\\B\x1b_apc\x07C\x1b[>0cD") == "ABCD"
 
 
 @pytest.mark.asyncio
