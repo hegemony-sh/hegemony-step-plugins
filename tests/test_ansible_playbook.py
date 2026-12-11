@@ -69,6 +69,7 @@ from hegemony_steps_ansible.results import (
 )
 from hegemony_steps_container.pull_progress import EnginePullUnsupported
 from hegemony_steps_container.runner import MAX_COLLECTED_BYTES
+from hegemony_steps_container.streams import strip_ansi
 
 
 def _device(name: str, **extra: Any) -> dict[str, Any]:
@@ -533,8 +534,17 @@ def test_ansible_env_leaves_the_repository_ansible_cfg_alone():
         "ANSIBLE_HOST_KEY_AUTO_ADD",
         "ANSIBLE_LIBSSH_HOST_KEY_AUTO_ADD",
         "ANSIBLE_PARAMIKO_HOST_KEY_AUTO_ADD",
+        "ANSIBLE_FORCE_COLOR",
     }
     assert "ANSIBLE_CALLBACKS_ENABLED" not in env
+
+
+def test_ansible_env_forces_color_unless_the_step_env_chooses():
+    """The container has no terminal, so Ansible prints color only when forced."""
+    config = AnsiblePlaybookConfig.model_validate({"playbook": "p.yml"})
+    assert _ansible_env(config, {})["ANSIBLE_FORCE_COLOR"] == "True"
+    for name in ("ANSIBLE_FORCE_COLOR", "ANSIBLE_NOCOLOR", "NO_COLOR"):
+        assert "ANSIBLE_FORCE_COLOR" not in _ansible_env(config, {name: "1"})
 
 
 @pytest.mark.parametrize(
@@ -962,10 +972,11 @@ def _install_docker(
     collect_returncode: int = 0,
     pull_stdout: str = "",
     version: bytes | None = b"ansible-playbook [core 2.19.13]\n  config file = None\n",
+    stdout: bytes = b"PLAY RECAP\n",
 ) -> dict[str, Any]:
     """Fake docker. ``collected`` is the results file the play left (None:
     none), ``version`` what ``ansible-playbook --version`` printed (None: no
-    file)."""
+    file), ``stdout`` what the play printed."""
     state: dict[str, Any] = {"roots": {}, "calls": []}
     monkeypatch.setattr(
         "hegemony_steps_container.run.stream_pull",
@@ -1005,7 +1016,7 @@ def _install_docker(
     async def fake_exec(*argv, **kwargs):
         proc = AsyncMock()
         proc.stdout = AsyncMock()
-        proc.stdout.read = AsyncMock(side_effect=[b"PLAY RECAP\n", b""])
+        proc.stdout.read = AsyncMock(side_effect=[stdout, b""])
         proc.stderr = AsyncMock()
         proc.stderr.read = AsyncMock(return_value=b"")
         proc.wait = AsyncMock(return_value=exit_code)
@@ -1096,6 +1107,33 @@ async def test_playbook_step_end_to_end(monkeypatch):
     assert "changed" in per_device["ansible_r1"]["content_text"]
     assert "boom" in per_device["ansible_r2"]["content_text"]
     assert any(e["kind"] == "container_output" for e in result.evidence)
+
+
+@pytest.mark.asyncio
+async def test_stored_container_output_has_no_color_escapes(monkeypatch):
+    """Color is forced for the live log; the stored output is plain text."""
+    state = _install_docker(
+        monkeypatch,
+        collected=_results_json({}),
+        exit_code=0,
+        stdout=b"\x1b[0;32mok: [r1]\x1b[0m\n\x1b]0;title\x07PLAY RECAP\n",
+    )
+    result = await AnsiblePlaybookHandler().execute(_ctx({"playbook": "site.yml"}, [_device("r1")]))
+
+    create = next(call for call in state["calls"] if call[1] == "create")
+    assert "ANSIBLE_FORCE_COLOR=True" in create
+    stored = next(e for e in result.evidence if e["kind"] == "container_output")
+    assert stored["content_text"] == "ok: [r1]\nPLAY RECAP\n"
+    assert stored["content_json"]["stdout"] == "ok: [r1]\nPLAY RECAP\n"
+
+
+def test_strip_ansi_takes_out_every_kind_of_escape():
+    assert strip_ansi("\x1b[1;31mred\x1b[0m \x1b[2K\x1b(Bplain\x1b]0;t\x1b\\\tend") == (
+        "red plain\tend"
+    )
+    assert strip_ansi("no escapes [32m") == "no escapes [32m"
+    # String controls go with their payload, private CSI sequences whole.
+    assert strip_ansi("A\x1bP$qm\x1b\\B\x1b_apc\x07C\x1b[>0cD") == "ABCD"
 
 
 @pytest.mark.asyncio
