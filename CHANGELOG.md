@@ -1,3 +1,42 @@
+## [0.61.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.60.0...v0.61.0) (2026-12-11)
+
+### Features
+
+* **ansible:** color Ansible's live output, store it as plain text ([cf5678c](https://github.com/hegemony-sh/hegemony-step-plugins/commit/cf5678c996ab1d7614380c482fd85bb111b09b7d))
+
+### Bug Fixes
+
+* **container:** strip string controls and private CSI sequences whole ([d38ac0a](https://github.com/hegemony-sh/hegemony-step-plugins/commit/d38ac0a09b47edf78dd2dc99e24dd9303d0817c0))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.2.0 |  |
+| `hegemony-transport-support` | 0.60.0 |  |
+| `hegemony-steps-general` | 0.60.0 |  |
+| `hegemony-steps-probe` | 0.60.0 |  |
+| `hegemony-steps-netcli` | 0.60.0 |  |
+| `hegemony-steps-evidence` | 0.60.0 |  |
+| `hegemony-steps-container` | 0.61.0 | yes |
+| `hegemony-steps-flow` | 0.60.0 |  |
+| `hegemony-steps-shell` | 0.60.0 |  |
+| `hegemony-steps-monitor` | 0.60.0 |  |
+| `hegemony-steps-ansible` | 0.61.0 | yes |
+| `hegemony-steps-tf` | 0.61.0 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-http` | 0.60.0 |  |
+| `hegemony-steps-secret` | 0.60.0 |  |
+| `hegemony-steps-inventory` | 0.60.0 |  |
+| `hegemony-steps-netbox` | 0.60.0 |  |
+| `hegemony-steps-jira` | 0.60.0 |  |
+| `hegemony-steps-git` | 0.61.0 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-netconf` | 0.60.0 |  |
+| `hegemony-probe-net` | 0.60.0 |  |
+| `hegemony-transport-netmiko` | 0.60.0 |  |
+| `hegemony-transport-scrapli` | 0.60.0 |  |
+| `hegemony-transport-asyncssh` | 0.60.0 |  |
+
 ## [0.60.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.59.2...v0.60.0) (2026-12-11)
 
 ### Features
