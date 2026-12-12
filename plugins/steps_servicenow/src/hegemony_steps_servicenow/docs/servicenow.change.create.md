@@ -59,4 +59,8 @@ The step fails when the settings are invalid, when ServiceNow refuses the
 credentials (HTTP 401) or the user may not create change requests (HTTP
 403), when ServiceNow refuses a field (with its message), and when the
 search for an earlier attempt's change cannot be made or its answer lists
-records without the step's Correlation ID (the step then creates nothing).
+records without the step's Correlation ID (the step then creates nothing). It
+also fails when ServiceNow creates the change but does not keep its
+Correlation ID, for example because a business rule clears it: a retry could
+not find that change and would open a second one, so the error names the
+change it created.

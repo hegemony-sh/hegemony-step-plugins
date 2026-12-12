@@ -223,6 +223,9 @@ class WaitChangeHandler(ServiceNowStepHandler):
                 break
             polls += 1
             reply = await client.get_change(ref, fields=["state", "approval"])
+            if monotonic() > deadline:
+                # The read outlasted Max Wait: its answer comes too late to count.
+                break
             if reply.ok:
                 last_error = None
                 change = reply.data

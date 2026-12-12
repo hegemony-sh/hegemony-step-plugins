@@ -14,7 +14,7 @@ from pydantic import Field
 from hegemony_step_sdk import HandlerContext, HandlerResult, OutputField
 from hegemony_steps_http.security import is_templated
 
-from .client import CHANGE_TABLE, ServiceNowClient, ServiceNowConnection, value_of
+from .client import CHANGE_TABLE, Reply, ServiceNowClient, ServiceNowConnection, as_dict, value_of
 from .common import ChangeField, ServiceNowStepHandler
 
 HANDLER_ID = "servicenow.change.comment"
@@ -99,6 +99,16 @@ class CommentHandler(ServiceNowStepHandler):
                 body={journal: config.comment},
                 expected_status="200",
             )
+            written = as_dict(as_dict(reply.data).get("result"))
+            if reply.ok and value_of(written, "sys_id") != sys_id:
+                # Not sent again: the entry may already be on the change.
+                reply = Reply(
+                    status=reply.status,
+                    error=(
+                        f"ServiceNow's answer to the comment is not {number}, so the comment "
+                        "could not be confirmed; check the change before running the step again"
+                    ),
+                )
         name = output["number"] or ref
         return client.result(
             success=reply.ok,

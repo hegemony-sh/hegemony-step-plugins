@@ -302,7 +302,7 @@ def field_names_errors(field_name: str, names: Any) -> list[str]:
     return [
         f"'{field_name}' item {index} must be a field name such as assignment_group"
         for index, name in enumerate(names, 1)
-        if not FIELD_NAME_RE.match(str(name).strip())
+        if not FIELD_NAME_RE.match(str(name))
     ]
 
 
@@ -354,9 +354,12 @@ def sn_time_text(value: str) -> str:
         raise ValueError(
             f"{text!r} is not a time such as 2026-12-20 01:00:00 (UTC) or 2026-12-20T02:00:00+01:00"
         ) from None
-    if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(UTC)
-    return parsed.strftime(SN_TIME_FORMAT)
+    try:
+        if parsed.tzinfo is not None:
+            parsed = parsed.astimezone(UTC)
+        return parsed.strftime(SN_TIME_FORMAT)
+    except (OverflowError, ValueError):
+        raise ValueError(f"{text!r} is out of range once converted to UTC") from None
 
 
 @dataclass

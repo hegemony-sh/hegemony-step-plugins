@@ -282,7 +282,7 @@ class CreateChangeHandler(ServiceNowStepHandler):
         reply = await client.call(
             "POST",
             CHANGE_TABLE,
-            query={"sysparm_fields": "number,sys_id"},
+            query={"sysparm_fields": "number,sys_id,correlation_id"},
             body=body,
             expected_status="201",
         )
@@ -293,6 +293,18 @@ class CreateChangeHandler(ServiceNowStepHandler):
             reply = Reply(
                 status=reply.status,
                 error="ServiceNow's answer to the create has no number or sys_id",
+            )
+        elif reply.ok and value_of(created, "correlation_id") != marker:
+            # Without the marker a retry cannot find this change and would open a
+            # second one, so the step fails here, naming the change it created.
+            reply = Reply(
+                status=reply.status,
+                error=(
+                    f"created {number}, but ServiceNow did not keep its Correlation ID "
+                    f"({marker}), so a retry could open a second change; a business rule "
+                    "may clear the field. Use or cancel this change before running the "
+                    "step again"
+                ),
             )
         output = {
             "number": number or None,

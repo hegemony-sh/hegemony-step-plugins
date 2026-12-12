@@ -140,7 +140,7 @@ class GetChangeHandler(ServiceNowStepHandler):
             for name in extra
         }
         number = output["number"]
-        if not fits_output(chosen):
+        if not fits_output({**output, "fields": chosen}):
             output["fields"] = None
             return client.result(
                 success=False,

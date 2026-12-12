@@ -374,14 +374,19 @@ async def test_a_busy_instance_is_read_again_after_retry_after(no_waiting):
 # --- servicenow.change.create ---------------------------------------------------------
 
 
-def _create_instance(found: list[dict[str, Any]], create_status: int = 201) -> Instance:
+def _create_instance(
+    found: list[dict[str, Any]], create_status: int = 201, *, keeps_marker: bool = True
+) -> Instance:
     def respond(request: httpx.Request, body: Any) -> httpx.Response:
         if request.method == "GET" and request.url.path == TABLE:
             return _json({"result": found})
         if request.method == "POST" and request.url.path == TABLE:
             if create_status != 201:
                 return _error(create_status, "Operation Failed", "Data Policy Exception")
-            return _json({"result": {"number": "CHG0030002", "sys_id": SYS_ID}}, 201)
+            # A business rule may clear the marker; the answer shows what was stored.
+            marker = body.get("correlation_id", "") if keeps_marker else ""
+            result = {"number": "CHG0030002", "sys_id": SYS_ID, "correlation_id": marker}
+            return _json({"result": result}, 201)
         return _error(500, "unexpected")
 
     return Instance(respond)
@@ -492,6 +497,11 @@ async def test_create_reports_servicenows_refusal():
         ({"start_date": "next week"}, "'start_date'"),
         ({"fields": {"correlation_id": "x"}}, "'fields' must not set correlation_id"),
         ({"fields": {"Bad Name": "x"}}, "'fields' item 1 must be a field name"),
+        ({"fields": {" risk ": "3"}}, "'fields' item 1 must be a field name"),
+        (
+            {"start_date": "0001-01-01T00:00:00+01:00"},
+            "'start_date': '0001-01-01T00:00:00+01:00' is out of range",
+        ),
         ({"fields": {"risk": {"value": "3"}}}, "'fields.risk' must be text"),
         ({"username": ""}, "'username' is required for basic authentication"),
         ({"url": "http://acme.servicenow.example.test"}, "needs an https:// instance URL"),
@@ -505,6 +515,17 @@ async def test_create_refuses_invalid_settings(fields, message):
     assert result.success is False
     assert message in (result.error or "")
     assert instance.requests == []
+
+
+async def test_create_fails_when_servicenow_does_not_keep_its_marker():
+    """A retry could not find the change, so the step stops and names the change it made."""
+    instance = _create_instance([], keeps_marker=False)
+    result = await _run(CreateChangeHandler, instance, _config(short_description="x"))
+    assert result.success is False
+    assert "created CHG0030002, but ServiceNow did not keep its Correlation ID" in (
+        result.error or ""
+    )
+    assert result.output["number"] == "CHG0030002"
 
 
 def test_saved_templates_pass_validation():
@@ -556,6 +577,16 @@ async def test_comment_writes_the_chosen_journal_field(journal):
         "url": f"{SN}/change_request.do?sys_id={SYS_ID}",
     }
     assert {field.name for field in CommentHandler.output_fields} == set(result.output)
+
+
+async def test_comment_fails_when_servicenow_does_not_confirm_the_write():
+    instance = _patch_instance(_change(), patch=lambda body: _json({"result": {}}))
+    result = await _run(
+        CommentHandler, instance, _config(change="CHG0030001", comment="Run finished.")
+    )
+    assert result.success is False
+    assert "could not be confirmed" in (result.error or "")
+    assert instance.calls == [f"GET {TABLE}", f"PATCH {TABLE}/{SYS_ID}"]
 
 
 async def test_comment_needs_a_comment_and_a_change():
@@ -739,6 +770,16 @@ async def test_get_fails_when_the_fields_asked_for_are_too_large():
     assert result.output["fields"] is None
 
 
+async def test_get_counts_the_whole_output_against_the_limit():
+    """The chosen fields fit alone, but not with the change's own details."""
+    instance = Instance(
+        _by_number(_change(short_description=_field("y" * 30_000), f1=_field("x" * 18_000)))
+    )
+    result = await _run(GetChangeHandler, instance, _config(change="CHG0030001", fields=["f1"]))
+    assert result.success is False
+    assert "ask for fewer fields" in (result.error or "")
+
+
 async def test_get_of_a_missing_sys_id_fails_with_servicenows_message():
     instance = Instance(
         lambda request, body: _error(
@@ -891,6 +932,18 @@ async def test_wait_fails_when_one_field_succeeds_and_the_other_fails(
     result = await _run(WaitChangeHandler, instance, _config(change="CHG0030001", **settings))
     assert result.success is False
     assert result.error == message
+
+
+async def test_wait_does_not_count_a_read_that_ends_after_max_wait(clock):
+    def slow(request: httpx.Request, body: Any) -> httpx.Response:
+        clock.now += 4000  # longer than Max Wait (3600 s)
+        return _json({"result": [_change(state="-2", approval="approved")]})
+
+    result = await _run(
+        WaitChangeHandler, Instance(slow), _config(change="CHG0030001", until_states=["Scheduled"])
+    )
+    assert result.success is False
+    assert "did not reach Scheduled" in (result.error or "")
 
 
 async def test_wait_times_out_with_the_last_state(clock):
@@ -1277,6 +1330,13 @@ def test_provider_validation_checks_a_decision_nodes_option_map():
     assert provider.validate_config(
         {**good, "option_states": {"Scheduled": "go", "Canceled": "gone"}}
     ) == ["option_states names options the decision does not have: gone (it has go, stop)"]
+    # Two spellings of one state: both options are checked, and the map is refused.
+    assert provider.validate_config(
+        {**good, "option_states": {"Scheduled": "deleted", " scheduled ": "go"}}
+    ) == [
+        "option_states names a state more than once (case and spaces ignored): scheduled",
+        "option_states names options the decision does not have: deleted (it has go, stop)",
+    ]
     # An approval node, or a host that sends no options, has no option map to check.
     assert provider.validate_config(_config(change="CHG0030001")) == []
     # A decision node needs no approve states, even with the Approval field off.

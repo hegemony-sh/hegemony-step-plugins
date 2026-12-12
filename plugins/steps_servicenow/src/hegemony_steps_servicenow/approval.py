@@ -172,12 +172,19 @@ def decision_option_errors(
         return []
     option_map = {fold(state): option.strip() for state, option in config.option_states.items()}
     errors: list[str] = []
+    folded = [fold(state) for state in config.option_states]
+    twice = sorted({state for state in folded if folded.count(state) > 1})
+    if twice:
+        errors.append(
+            f"option_states names a state more than once (case and spaces ignored): "
+            f"{', '.join(twice)}"
+        )
     known = {
         str(item.get("id")) for item in approval.get("options") or [] if isinstance(item, Mapping)
     }
     unknown = sorted(
         o
-        for o in option_map.values()
+        for o in {o.strip() for o in config.option_states.values()}
         if known and o not in known and not (allow_templates and is_templated(o))
     )
     if unknown:
