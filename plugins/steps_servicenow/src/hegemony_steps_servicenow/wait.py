@@ -57,10 +57,11 @@ class WaitChangeConfig(ServiceNowConnection, ChangeField):
         default_factory=list,
         title="Until States",
         description=(
-            "States that end the wait with success, by name or value, case ignored, such "
-            "as Scheduled or Implement."
+            "States that end the wait with success, by value or name, case ignored, such "
+            "as -2 (Scheduled) or -1 (Implement). Names follow the account's language; "
+            "values do not."
         ),
-        json_schema_extra={"x_placeholder": "Scheduled"},
+        json_schema_extra={"x_placeholder": "-2"},
     )
     until_approvals: list[str] = Field(
         default_factory=list,
@@ -75,10 +76,10 @@ class WaitChangeConfig(ServiceNowConnection, ChangeField):
         default_factory=list,
         title="Fail States",
         description=(
-            "States that end the wait with failure at once, such as Canceled. Empty "
+            "States that end the wait with failure at once, such as 4 (Canceled). Empty "
             "waits until success or Max Wait."
         ),
-        json_schema_extra={"x_placeholder": "Canceled"},
+        json_schema_extra={"x_placeholder": "4"},
     )
     fail_approvals: list[str] = Field(
         default_factory=list,

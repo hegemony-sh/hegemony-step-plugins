@@ -1132,6 +1132,22 @@ async def test_states_decide_too_and_a_rejection_is_read_first():
     assert verdict.state is ApprovalVerdictState.REJECTED
 
 
+async def test_a_state_verdict_names_no_actor_when_the_approval_field_disagrees():
+    """An older cycle's rejecter must not be reported for a later cancellation."""
+    config = {"change": "CHG0030001", "reject_states": ["4"]}
+    verdict, instance = await _check(
+        config, _provider_instance(_change(state="4", approval="approved"), ROWS)
+    )
+    assert verdict.state is ApprovalVerdictState.REJECTED
+    assert verdict.actor is None and verdict.decided_at is None
+    assert instance.calls == [f"GET {TABLE}"]
+    # When the field agrees, the newest matching row still names who decided.
+    verdict, _ = await _check(
+        config, _provider_instance(_change(state="4", approval="rejected"), ROWS)
+    )
+    assert verdict.actor == "Bow Ruggeri"
+
+
 async def test_without_the_approval_field_only_states_decide():
     config = {"change": "CHG0030001", "use_approval_field": False, "approve_states": ["Scheduled"]}
     verdict, _ = await _check(config, _provider_instance(_change(state="-3", approval="approved")))

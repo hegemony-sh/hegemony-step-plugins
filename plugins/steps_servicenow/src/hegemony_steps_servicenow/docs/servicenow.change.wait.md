@@ -18,8 +18,9 @@ step has no targets.
 The connection fields are those of `servicenow.change.create`. Change names
 the change request by number or sys_id. Until States and Until Approvals end
 the wait with success (give one or both), Fail States and Fail Approvals
-with failure. States compare by name or value, approvals by value such as
-`approved`, all case ignored. Poll Interval (default 60 seconds, at least
+with failure. States compare by value, such as -2 (Scheduled), or by name, approvals by
+value such as `approved`, all case ignored. Prefer state values: names
+follow the integration account's language. Poll Interval (default 60 seconds, at least
 15) is the time from one read of the change to the next. Max Wait (default
 3600 seconds, at most 86400) limits the whole step; the step's timeout is
 raised to cover it. Each change of state or approval is written to the

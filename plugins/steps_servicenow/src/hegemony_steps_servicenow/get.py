@@ -54,11 +54,11 @@ class GetChangeConfig(ServiceNowConnection, ChangeField):
         default_factory=list,
         title="Required State",
         description=(
-            "States the change must be in, by name or value, case ignored, such as "
-            "Scheduled or Implement; the step fails when it is in any other. Empty "
-            "requires none."
+            "States the change must be in, by value or name, case ignored, such as -2 "
+            "(Scheduled) or -1 (Implement); the step fails when it is in any other. Names "
+            "follow the account's language; values do not. Empty requires none."
         ),
-        json_schema_extra={"x_placeholder": "Scheduled"},
+        json_schema_extra={"x_placeholder": "-2"},
     )
     require_approval: list[str] = Field(
         default_factory=list,

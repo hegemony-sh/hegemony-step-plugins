@@ -8,8 +8,8 @@
 On an approval node the change request's Approval field decides by default:
 ``approved`` approves, ``rejected`` rejects, and ``requested``, ``not
 requested`` or an empty value leave the approval pending. Approve States and
-Reject States let the change's state decide too (Scheduled approves,
-Canceled rejects); a rejection, by the field or by a state, is read first. A
+Reject States let the change's state decide too (-2, Scheduled, approves;
+4, Canceled, rejects); a rejection, by the field or by a state, is read first. A
 decision node names only which state picks which option: a decision has no
 rejection, so a state such as Canceled ends it only when mapped to an
 option.
@@ -18,7 +18,8 @@ Each check reads the change request directly from the Table API
 (``GET /api/now/table/change_request``), with display values, so states
 compare by name or by value. Who decided, and when, comes from the change's
 approval rows (``sysapproval_approver``): the newest row in the state of
-the verdict. The verdict stands without an actor when no row says.
+the verdict, and only when the Approval field agrees with the verdict.
+The verdict stands without an actor when no row says.
 
 Registered under the ``hegemony.approval_providers`` entry-point group
 through :func:`register`.
@@ -96,30 +97,32 @@ class ServiceNowApprovalConfig(ServiceNowConnection):
         default_factory=list,
         title="Approve States",
         description=(
-            "States that approve too, by name or value, case ignored, such as Scheduled. "
-            "Empty: only the Approval field approves. Not used on a decision node."
+            "States that approve too, by value or name, case ignored, such as -2 "
+            "(Scheduled). Names follow the account's language; values do not. Empty: "
+            "only the Approval field approves. Not used on a decision node."
         ),
-        json_schema_extra={"x_placeholder": "Scheduled"},
+        json_schema_extra={"x_placeholder": "-2"},
     )
     reject_states: list[str] = Field(
         default_factory=list,
         title="Reject States",
         description=(
-            "States that reject, by name or value, case ignored, such as Canceled. A "
+            "States that reject, by value or name, case ignored, such as 4 (Canceled). A "
             "rejection is read before an approval. Not used on a decision node: map such "
             "a state to an option in Option States instead."
         ),
-        json_schema_extra={"x_placeholder": "Canceled"},
+        json_schema_extra={"x_placeholder": "4"},
     )
     option_states: dict[str, str] = Field(
         default_factory=dict,
         title="Option States",
         description=(
             "For a decision node: which state picks which option, state=option ID one per "
-            "line, such as Scheduled=go and Canceled=stop. States are compared by name or "
-            "value, case ignored. A decision node reads only these."
+            "line, such as -2=go (Scheduled) and 4=stop (Canceled). States are compared by "
+            "value or name, case ignored; names follow the account's language, values "
+            "do not. A decision node reads only these."
         ),
-        json_schema_extra={"x_widget": "env-vars", "x_placeholder": "Scheduled=go"},
+        json_schema_extra={"x_widget": "env-vars", "x_placeholder": "-2=go"},
     )
 
 
@@ -381,6 +384,10 @@ class ServiceNowApprovalProvider(BaseApprovalProvider):
             wanted = APPROVED
         else:
             wanted = fold(value_of(change, "approval"))
+        # A verdict read from a state names an actor only when the Approval
+        # field agrees: otherwise the newest row may be from an earlier cycle.
+        if wanted != fold(value_of(change, "approval")):
+            return None, None
         if wanted not in {APPROVED, REJECTED} or not SYS_ID_RE.match(sys_id):
             return None, None
         try:

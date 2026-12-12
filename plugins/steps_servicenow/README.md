@@ -67,12 +67,13 @@ plus:
 - `use_approval_field` (default on): the change's Approval field decides.
   `approved` approves, `rejected` rejects, and `requested`, `not requested`
   or an empty value leave the approval pending.
-- `approve_states` and `reject_states` (default empty): states, by name such
-  as `Scheduled` or value such as `-2`, compared case ignored, that approve
-  or reject too. A rejection, by the field or a state, is read first. With
+- `approve_states` and `reject_states` (default empty): states, by value
+  such as `-2` (Scheduled) or by name, compared case ignored, that approve
+  or reject too. Prefer values: names follow the integration account's
+  language, so `Scheduled` does not match an account set to German. A rejection, by the field or a state, is read first. With
   `use_approval_field` off, only these decide.
 - `option_states`: for a decision node, which state picks which option
-  (`Scheduled=go`, `Canceled=stop`). A decision node reads only these: a
+  (`-2=go`, `4=stop`). A decision node reads only these: a
   decision has no rejection, so the Approval field, `approve_states` and
   `reject_states` do not apply to it. When the host passes the node's options,
   an option the node does not have is refused when the flow is committed (an
@@ -82,8 +83,10 @@ Each check reads the change request directly, with display values, so a
 state compares by name or by value. On a verdict, the change's newest
 approval row (`sysapproval_approver`) in the verdict's state names who
 decided and when; for a decision, the row matching the change's Approval
-value does. When no such row can be read, the verdict stands without an
-actor. Any other state and approval leave the approval pending. A missing
+value does. A verdict read from a state names an actor only when the
+Approval field agrees with it, so a rejecter from an earlier approval
+cycle is not reported. When no such row can be read, the verdict stands
+without an actor. Any other state and approval leave the approval pending. A missing
 change, refused credentials, no access or invalid settings are reported as
 permanent errors, a rate limit, a ServiceNow error (HTTP 5xx) or a network
 failure as transient ones; the host never decides the approval on an error.
