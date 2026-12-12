@@ -796,7 +796,7 @@ requires-dist = [{ name = "hegemony-step-sdk", editable = "packages/step_sdk" }]
 
 [[package]]
 name = "hegemony-steps-servicenow"
-version = "0.61.1"
+version = "0.62.0"
 source = { editable = "plugins/steps_servicenow" }
 dependencies = [
     { name = "hegemony-step-sdk" },

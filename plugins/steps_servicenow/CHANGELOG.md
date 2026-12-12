@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.62.0 (2026-12-12)
+
+### Features
+
+- add ServiceNow change steps and approval provider (c666b119)
+
+### Bug fixes
+
+- bound wait reads and match patterns in full (cad01e0c)
+- prefer state values and guard state-verdict actors (66ff1161)
+- close gaps found in review (ff4d7bb0)
+- let a fail list win over an until list in wait (658ed899)

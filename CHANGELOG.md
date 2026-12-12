@@ -1,3 +1,46 @@
+## [0.62.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.61.1...v0.62.0) (2026-12-12)
+
+### Features
+
+* **steps-servicenow:** add ServiceNow change steps and approval provider ([c666b11](https://github.com/hegemony-sh/hegemony-step-plugins/commit/c666b119979cd2046cc3cf8ac1a6a76b17a26387))
+
+### Bug Fixes
+
+* **steps-servicenow:** bound wait reads and match patterns in full ([cad01e0](https://github.com/hegemony-sh/hegemony-step-plugins/commit/cad01e0c33722d1b3b314c418ebc1dbfa383bd4d))
+* **steps-servicenow:** close gaps found in review ([ff4d7bb](https://github.com/hegemony-sh/hegemony-step-plugins/commit/ff4d7bb03be9ab2d247f032579341998b4b64f78))
+* **steps-servicenow:** let a fail list win over an until list in wait ([658ed89](https://github.com/hegemony-sh/hegemony-step-plugins/commit/658ed89905a5bd5ff8dd6b64884db81f576f2eba))
+* **steps-servicenow:** prefer state values and guard state-verdict actors ([66ff116](https://github.com/hegemony-sh/hegemony-step-plugins/commit/66ff1161cac27655ee19f2e009854b81aa808dbc))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.2.1 |  |
+| `hegemony-transport-support` | 0.61.1 |  |
+| `hegemony-steps-general` | 0.60.0 |  |
+| `hegemony-steps-probe` | 0.60.0 |  |
+| `hegemony-steps-netcli` | 0.60.0 |  |
+| `hegemony-steps-evidence` | 0.60.0 |  |
+| `hegemony-steps-container` | 0.61.0 |  |
+| `hegemony-steps-flow` | 0.60.0 |  |
+| `hegemony-steps-shell` | 0.60.0 |  |
+| `hegemony-steps-monitor` | 0.60.0 |  |
+| `hegemony-steps-ansible` | 0.61.0 |  |
+| `hegemony-steps-tf` | 0.61.0 |  |
+| `hegemony-steps-http` | 0.60.0 |  |
+| `hegemony-steps-secret` | 0.60.0 |  |
+| `hegemony-steps-inventory` | 0.60.0 |  |
+| `hegemony-steps-netbox` | 0.60.0 |  |
+| `hegemony-steps-jira` | 0.61.1 |  |
+| `hegemony-steps-servicenow` | 0.62.0 | yes |
+| `hegemony-steps-git` | 0.61.0 |  |
+| `hegemony-steps-netconf` | 0.60.0 |  |
+| `hegemony-probe-net` | 0.60.0 |  |
+| `hegemony-transport-netmiko` | 0.61.1 |  |
+| `hegemony-transport-scrapli` | 0.61.1 |  |
+| `hegemony-transport-asyncssh` | 0.61.1 |  |
+
 ## [0.61.1](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.61.0...v0.61.1) (2026-12-11)
 
 ### Bug Fixes
