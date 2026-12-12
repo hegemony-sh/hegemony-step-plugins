@@ -180,7 +180,7 @@ class UpdateChangeHandler(ServiceNowStepHandler):
                 record={**record, "changed": False},
             )
 
-        by_name = not _STATE_VALUE_RE.match(wanted)
+        by_name = not _STATE_VALUE_RE.fullmatch(wanted)
         reply = await client.call(
             "PATCH",
             path,

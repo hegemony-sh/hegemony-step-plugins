@@ -282,7 +282,7 @@ def change_ref_error(field_name: str, value: str, *, allow_templates: bool) -> s
             f"'{field_name}' must not contain ^ or a line break: ServiceNow would read "
             "them as more query conditions"
         )
-    if not (SYS_ID_RE.match(text) or NUMBER_RE.match(text)):
+    if not (SYS_ID_RE.fullmatch(text) or NUMBER_RE.fullmatch(text)):
         return (
             f"'{field_name}' must be a change number such as CHG0030001 or a sys_id "
             "(32 hexadecimal digits)"
@@ -302,7 +302,7 @@ def field_names_errors(field_name: str, names: Any) -> list[str]:
     return [
         f"'{field_name}' item {index} must be a field name such as assignment_group"
         for index, name in enumerate(names, 1)
-        if not FIELD_NAME_RE.match(str(name))
+        if not FIELD_NAME_RE.fullmatch(str(name))
     ]
 
 
@@ -582,7 +582,7 @@ class ServiceNowClient:
             "sysparm_exclude_reference_link": "true",
             "sysparm_fields": ",".join(wanted),
         }
-        if SYS_ID_RE.match(ref):
+        if SYS_ID_RE.fullmatch(ref):
             reply = await self.call(
                 "GET",
                 f"{CHANGE_TABLE}/{ref.lower()}",
@@ -623,7 +623,7 @@ class ServiceNowClient:
         if len(records) > 1 or not all(
             isinstance(record, dict)
             and fold(value_of(record, "number")) == fold(ref)
-            and SYS_ID_RE.match(value_of(record, "sys_id"))
+            and SYS_ID_RE.fullmatch(value_of(record, "sys_id"))
             for record in records
         ):
             return Reply(

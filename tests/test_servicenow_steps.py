@@ -20,6 +20,7 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import httpx
@@ -498,6 +499,7 @@ async def test_create_reports_servicenows_refusal():
         ({"fields": {"correlation_id": "x"}}, "'fields' must not set correlation_id"),
         ({"fields": {"Bad Name": "x"}}, "'fields' item 1 must be a field name"),
         ({"fields": {" risk ": "3"}}, "'fields' item 1 must be a field name"),
+        ({"fields": {"risk\n": "3"}}, "'fields' item 1 must be a field name"),
         (
             {"start_date": "0001-01-01T00:00:00+01:00"},
             "'start_date': '0001-01-01T00:00:00+01:00' is out of range",
@@ -944,6 +946,27 @@ async def test_wait_does_not_count_a_read_that_ends_after_max_wait(clock):
     )
     assert result.success is False
     assert "did not reach Scheduled" in (result.error or "")
+
+
+async def test_wait_bounds_each_read_by_the_time_max_wait_has_left(clock, monkeypatch):
+    budgets: list[float] = []
+
+    async def hangs(read: Any, timeout: float) -> Any:
+        read.close()  # never awaited: the read outlasts the budget
+        budgets.append(timeout)
+        raise TimeoutError
+
+    monkeypatch.setattr(
+        wait_module, "asyncio", SimpleNamespace(wait_for=hangs, sleep=asyncio.sleep)
+    )
+    result = await _run(
+        WaitChangeHandler,
+        _answers(("-2", "approved")),
+        _config(change="CHG0030001", until_states=["-2"], max_wait_seconds=300),
+    )
+    assert budgets == [300]
+    assert result.success is False
+    assert "did not reach -2 within 300 s" in (result.error or "")
 
 
 async def test_wait_times_out_with_the_last_state(clock):

@@ -388,7 +388,7 @@ class ServiceNowApprovalProvider(BaseApprovalProvider):
         # field agrees: otherwise the newest row may be from an earlier cycle.
         if wanted != fold(value_of(change, "approval")):
             return None, None
-        if wanted not in {APPROVED, REJECTED} or not SYS_ID_RE.match(sys_id):
+        if wanted not in {APPROVED, REJECTED} or not SYS_ID_RE.fullmatch(sys_id):
             return None, None
         try:
             reply = await client.call(

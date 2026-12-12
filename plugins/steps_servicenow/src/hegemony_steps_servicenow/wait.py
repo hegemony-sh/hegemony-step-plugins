@@ -223,7 +223,13 @@ class WaitChangeHandler(ServiceNowStepHandler):
             if left <= 0 or (polls and left < MIN_POLL_SECONDS):
                 break
             polls += 1
-            reply = await client.get_change(ref, fields=["state", "approval"])
+            try:
+                # A read may take no longer than Max Wait has left.
+                reply = await asyncio.wait_for(
+                    client.get_change(ref, fields=["state", "approval"]), timeout=left
+                )
+            except TimeoutError:
+                break
             if monotonic() > deadline:
                 # The read outlasted Max Wait: its answer comes too late to count.
                 break
