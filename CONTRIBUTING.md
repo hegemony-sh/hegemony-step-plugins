@@ -241,8 +241,8 @@ The workflow first lists the packages to release (`scripts/release_scope.py`):
   moves with it: an exact pin always (the transports and
   `hegemony-transport-support` on the SDK, the transports on
   `hegemony-transport-support`, `hegemony-steps-ansible`, `-tf` and `-git` on
-  `hegemony-steps-container`, `hegemony-steps-netbox` and
-  `hegemony-steps-jira` on `hegemony-steps-http`), a step's or probe's SDK range only when the range
+  `hegemony-steps-container`, `hegemony-steps-netbox`, `hegemony-steps-jira`
+  and `hegemony-steps-servicenow` on `hegemony-steps-http`), a step's or probe's SDK range only when the range
   changed, after an SDK minor or major. This repeats until nothing is added;
 - a package the last tag did not have.
 

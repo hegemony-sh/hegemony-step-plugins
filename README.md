@@ -86,6 +86,7 @@ entry-point group and the platform discovers them at startup.
   | `plugins/steps_netconf` | [`hegemony-steps-netconf`](https://pypi.org/project/hegemony-steps-netconf/) | `netconf.` | get, edit_config, commit, cancel_commit, rpc — NETCONF (RFC 6241): read, change as one transaction (candidate, diff, validate, dry run, confirmed commit), settle a pending commit, any other operation |
   | `plugins/steps_netbox` | [`hegemony-steps-netbox`](https://pypi.org/project/hegemony-steps-netbox/) | `netbox.` | request, ipam.allocate/release, render_config — NetBox objects, IP address management and config rendering (needs `hegemony-steps-http`) |
   | `plugins/steps_jira` | [`hegemony-steps-jira`](https://pypi.org/project/hegemony-steps-jira/) | `jira.` | issue.create, issue.comment, issue.transition, issue.get, issue.wait — Jira issues for change tickets, plus the `jira` approval provider that lets an issue's status decide an approval (needs `hegemony-steps-http`) |
+  | `plugins/steps_servicenow` | [`hegemony-steps-servicenow`](https://pypi.org/project/hegemony-steps-servicenow/) | `servicenow.` | change.create, change.comment, change.update, change.get, change.wait — ServiceNow change requests, plus the `servicenow` approval provider that lets a change request's approval or state decide an approval (needs `hegemony-steps-http`) |
 
 Device transports (`transports/`: netmiko, scrapli, asyncssh) and the network
 probes (`probes/probe_net`) are wheels of the same kind and release with the
@@ -116,8 +117,9 @@ The wheels that reach outside the worker are limited in different ways:
   commit by default. A device without one (`netconf.edit_config` Target
   `auto`) gets the change on running at once: no dry run and no confirmed
   commit.
-- `hegemony-steps-http`, `hegemony-steps-netbox` and `hegemony-steps-jira`
-  (which need `hegemony-steps-http`): the flow's egress policy. A flow without one can
+- `hegemony-steps-http`, `hegemony-steps-netbox`, `hegemony-steps-jira` and
+  `hegemony-steps-servicenow` (which need `hegemony-steps-http`): the flow's
+  egress policy. A flow without one can
   reach any address the worker can, except loopback, link-local (cloud
   metadata included), unspecified and multicast addresses.
 - `hegemony-steps-secret`: writes nothing until an organization admin turns on

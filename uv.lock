@@ -28,6 +28,7 @@ members = [
     "hegemony-steps-netconf",
     "hegemony-steps-probe",
     "hegemony-steps-secret",
+    "hegemony-steps-servicenow",
     "hegemony-steps-shell",
     "hegemony-steps-tf",
     "hegemony-transport-asyncssh",
@@ -792,6 +793,23 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "hegemony-step-sdk", editable = "packages/step_sdk" }]
+
+[[package]]
+name = "hegemony-steps-servicenow"
+version = "0.61.1"
+source = { editable = "plugins/steps_servicenow" }
+dependencies = [
+    { name = "hegemony-step-sdk" },
+    { name = "hegemony-steps-http" },
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hegemony-step-sdk", editable = "packages/step_sdk" },
+    { name = "hegemony-steps-http", editable = "plugins/steps_http" },
+    { name = "httpx", specifier = ">=0.27.0" },
+]
 
 [[package]]
 name = "hegemony-steps-shell"
