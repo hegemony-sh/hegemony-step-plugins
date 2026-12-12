@@ -868,6 +868,31 @@ async def test_wait_fails_early_on_a_fail_state_or_approval(clock, answer, messa
     assert len(instance.requests) == 2
 
 
+@pytest.mark.parametrize(
+    ("answer", "settings", "message"),
+    [
+        (
+            ("4", "approved"),
+            {"until_approvals": ["approved"], "fail_states": ["Canceled"]},
+            "CHG0030001 reached state 'Canceled', one of Fail States",
+        ),
+        (
+            ("-2", "rejected"),
+            {"until_states": ["Scheduled"], "fail_approvals": ["rejected"]},
+            "CHG0030001 reached approval 'rejected', one of Fail Approvals",
+        ),
+    ],
+)
+async def test_wait_fails_when_one_field_succeeds_and_the_other_fails(
+    clock, answer, settings, message
+):
+    """A cancelled change whose approval still reads approved is not a success."""
+    instance = _answers(answer)
+    result = await _run(WaitChangeHandler, instance, _config(change="CHG0030001", **settings))
+    assert result.success is False
+    assert result.error == message
+
+
 async def test_wait_times_out_with_the_last_state(clock):
     instance = _answers(("-4", "requested"))
     result = await _run(

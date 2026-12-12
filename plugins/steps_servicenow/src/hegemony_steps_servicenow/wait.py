@@ -231,10 +231,6 @@ class WaitChangeHandler(ServiceNowStepHandler):
                 if line != seen:
                     seen = line
                     await progress(line)
-                if matches(change, "state", until_states) or matches(
-                    change, "approval", until_approvals
-                ):
-                    return finish(True, f"reached: {line}")
                 if matches(change, "state", fail_states):
                     return finish(
                         False,
@@ -248,6 +244,12 @@ class WaitChangeHandler(ServiceNowStepHandler):
                         f"{output['number']} reached approval {output['approval']!r}, one of "
                         "Fail Approvals",
                     )
+                # Failures first: a change can match an until list on one field
+                # and a fail list on the other (approved, but Canceled).
+                if matches(change, "state", until_states) or matches(
+                    change, "approval", until_approvals
+                ):
+                    return finish(True, f"reached: {line}")
             elif reply.permanent:
                 return finish(False, f"waiting for {ref} failed", reply.error)
             else:

@@ -42,7 +42,8 @@ Requests go through `http.request`'s client with the rules of
 ## When It Fails
 
 The step fails when the change reaches one of Fail States or Fail
-Approvals, when Max Wait runs out (the error names the last state and
+Approvals, even if the other field matches an Until list at the same read (a
+Canceled change whose approval still reads approved fails), when Max Wait runs out (the error names the last state and
 approval), and at once when the change does not exist, the user cannot read
 it, the credentials are refused or the egress policy refuses the instance. A
 read that fails because the instance is busy or unreachable (a rate limit,
