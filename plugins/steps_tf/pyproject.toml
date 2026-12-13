@@ -5,7 +5,7 @@
 
 [project]
 name = "hegemony-steps-tf"
-version = "0.61.0"
+version = "0.62.2"
 description = "OpenTofu/Terraform plan and apply step handlers for Hegemony"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
