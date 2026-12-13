@@ -900,6 +900,36 @@ async def test_a_refused_eos_commit_is_an_error_and_nothing_is_saved():
     assert not getattr(cli, napalm_transport._CHECK_REPLIES)
 
 
+async def test_a_refused_eos_diff_is_an_error_not_an_empty_diff():
+    # NAPALM drops the reply's first two lines, so the refusal alone would
+    # come back as "" and the step would report no changes.
+    cli = _Cli(
+        {"show session-config named napalm_1 diffs": "% Invalid input (privileged mode required)"}
+    )
+    driver = _real_driver("eos", cli)
+    driver.config_session = "napalm_1"
+    session = napalm_transport.NapalmDriverSession(
+        _transport(22, FakeVerifier(), platform="eos"), "eos", driver
+    )
+
+    with pytest.raises(napalm_transport.DeviceRefusedError, match="privileged mode required"):
+        await session.compare_config()
+
+    assert not getattr(cli, napalm_transport._CHECK_REPLIES)
+
+
+async def test_an_eos_diff_still_reads_through_the_check():
+    diff = "--- system:/running-config\n+++ session:/napalm_1-session-config\n+hostname r2"
+    cli = _Cli({"show session-config named napalm_1 diffs": diff})
+    driver = _real_driver("eos", cli)
+    driver.config_session = "napalm_1"
+    session = napalm_transport.NapalmDriverSession(
+        _transport(22, FakeVerifier(), platform="eos"), "eos", driver
+    )
+
+    assert await session.compare_config() == "+hostname r2"
+
+
 async def test_a_confirmation_the_device_ignored_is_an_error():
     class Ios(_FakeDriver):
         device = _IosCli("Time configured: 10:02:11 UTC\nTimer value: 2 min\nUser: admin")

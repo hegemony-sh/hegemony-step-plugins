@@ -50,6 +50,19 @@ fired, the device stays as the timer left it. The value is 0 (commit at once) or
 86340 (23 hours 59 minutes) on EOS, and to 7200 (2 hours) on IOS. A longer
 value fails an IOS device before anything is loaded.
 
+Before a confirmed commit, the step checks whether another confirmed change
+is already waiting on the device, from another run or a person. If one is,
+or the device cannot say, the device fails, its candidate is discarded and
+nothing is committed: that change is left alone, to be confirmed, cancelled
+or rolled back by its timer. Run the step again once it is settled. The
+same holds when such a change starts between that check and the commit:
+NAPALM refuses the commit before sending anything, and the step leaves the
+other change alone. One rare case remains on IOS: if the device's answer
+to that last check fails in another way (a timeout, say), the step treats
+the commit as possibly applied and cancels the pending change, and on IOS
+that cancel is device-wide. Avoid starting confirmed changes by hand on a
+device while a flow commits to it.
+
 What each platform needs:
 
 - Cisco IOS and IOS XE: loading a candidate writes it to the device's flash
@@ -65,7 +78,8 @@ What each platform needs:
 
 On IOS and EOS, a line the device refuses fails the device and the candidate
 is discarded, and a commit, confirmation or rollback the device refuses is
-an error, not a success.
+an error, not a success. On EOS, so is a difference the device refuses to
+show: it fails the device rather than read as "no difference".
 
 ### One change per Cisco IOS device at a time
 
