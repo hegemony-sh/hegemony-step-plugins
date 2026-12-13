@@ -57,7 +57,11 @@ nothing is committed: that change is left alone, to be confirmed, cancelled
 or rolled back by its timer. Run the step again once it is settled. The
 same holds when such a change starts between that check and the commit:
 NAPALM refuses the commit before sending anything, and the step leaves the
-other change alone.
+other change alone. One rare case remains on IOS: if the device's answer
+to that last check fails in another way (a timeout, say), the step treats
+the commit as possibly applied and cancels the pending change, and on IOS
+that cancel is device-wide. Avoid starting confirmed changes by hand on a
+device while a flow commits to it.
 
 What each platform needs:
 

@@ -298,6 +298,14 @@ class NapalmConfigHandler(BaseHandler):
                     "commit; nothing was committed. Confirm or cancel it, or wait for its "
                     "timer, then run the step again"
                 ) from exc
+            # Accepted window, IOS only: if another change goes pending after
+            # the check above and NAPALM's own check inside commit_config then
+            # fails with something other than the refusal, the recovery
+            # below cancels that change too, since `configure revert now` is
+            # device-wide and IOS cannot say whose change is pending. EOS
+            # aborts only this step's named session. Leaving every unclear
+            # failure to the device timer instead would keep this step's own
+            # change applied for up to 2 hours after a reply timeout.
             # The device may have applied it and started its timer before
             # the call failed (a reply that timed out, say).
             left = await self._after_failed_commit(ctx, device, session, outcome, revert_in)
