@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 
+from hegemony_steps_netbox import client as netbox_client
 from hegemony_steps_netbox.ipam import AllocateHandler, ReleaseHandler
 from hegemony_steps_netbox.render_config import RenderConfigHandler
 from hegemony_steps_netbox.request import NetBoxRequestHandler
@@ -171,7 +172,9 @@ async def test_create_get_update_and_delete_one_object(api, seeded):
     assert strict.output["status"] == 404
 
 
-async def test_list_filters_and_pages_until_max_results(api, seeded):
+async def test_list_filters_and_pages_until_max_results(api, seeded, monkeypatch):
+    # Two objects a page, so five take three real requests and the offsets matter.
+    monkeypatch.setattr(netbox_client, "PAGE_SIZE", 2)
     tag = seeded.tag
     for n in range(5):
         create(api, "ipam/vlans/", {"vid": 3000 + n, "name": f"it-{tag}-{n}", "description": tag})

@@ -245,4 +245,5 @@ async def test_an_unknown_change_and_a_wrong_password_fail(instance, opened):
         context({**_connection(), "change": made.output["sys_id"]}, services)
     )
     assert not refused.success
+    assert "HTTP 401" in (refused.error or ""), refused.error
     assert "not-the-password-0000" not in everything(refused)
