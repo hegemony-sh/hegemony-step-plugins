@@ -89,7 +89,8 @@ class GitServices(LiveServices):
             shared_workspaces_enabled=False,
             shared_workspace_root="",
             shared_workspace_volume="",
-            docker_host="unix:///var/run/docker.sock",
+            # The daemon the runner script started its services on.
+            docker_host=env("HEGEMONY_IT_DOCKER_HOST") or "unix:///var/run/docker.sock",
             docker_network=env("HEGEMONY_IT_GITEA_NETWORK"),
         )
 

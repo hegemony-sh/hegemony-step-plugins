@@ -365,6 +365,23 @@ SERVICES: dict[str, Service] = {
 }
 
 
+def _docker_endpoint() -> str:
+    """The daemon the docker CLI uses: ``DOCKER_HOST``, else the current context's endpoint.
+
+    The steps get it as their sandbox daemon, so they reach the containers and
+    network this script started, whatever context or rootless socket is active.
+    """
+    if os.environ.get("DOCKER_HOST"):
+        return os.environ["DOCKER_HOST"]
+    current = subprocess.run(
+        ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    return current.stdout.strip() or "unix:///var/run/docker.sock"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -400,7 +417,12 @@ def main(argv: list[str] | None = None) -> int:
                 [sys.executable, "-m", "pytest", service.test_path, "-m", "integration",
                  "-v", "--tb=short", *pytest_args],
                 cwd=ROOT,
-                env={**os.environ, **test_env, "HEGEMONY_IT_IMAGE": image},
+                env={
+                    **os.environ,
+                    **test_env,
+                    "HEGEMONY_IT_IMAGE": image,
+                    "HEGEMONY_IT_DOCKER_HOST": _docker_endpoint(),
+                },
                 check=False,
             )  # fmt: skip
             if result.returncode != 0:

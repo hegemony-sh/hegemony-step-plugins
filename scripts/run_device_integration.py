@@ -368,6 +368,23 @@ def _network_lab(stack: ExitStack, args: argparse.Namespace, run_id: str) -> dic
     return variables
 
 
+def _docker_endpoint() -> str:
+    """The daemon the docker CLI uses: ``DOCKER_HOST``, else the current context's endpoint.
+
+    The steps get it as their sandbox daemon, so they reach the containers and
+    network this script started, whatever context or rootless socket is active.
+    """
+    if os.environ.get("DOCKER_HOST"):
+        return os.environ["DOCKER_HOST"]
+    current = subprocess.run(
+        ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    return current.stdout.strip() or "unix:///var/run/docker.sock"
+
+
 def _runners_lab(stack: ExitStack, args: argparse.Namespace, run_id: str) -> dict[str, str]:
     netlab = args.netlab_image or _build("netlab", NETLAB_DIR)
     network = f"hegemony-it-runners-{run_id}"
@@ -377,7 +394,7 @@ def _runners_lab(stack: ExitStack, args: argparse.Namespace, run_id: str) -> dic
     variables.update(
         DOCKER_NETWORK=network,
         NETLAB_ALIAS="netlab",
-        DOCKER_HOST=os.environ.get("DOCKER_HOST") or "unix:///var/run/docker.sock",
+        DOCKER_HOST=_docker_endpoint(),
     )
     chosen = {"ANSIBLE_IMAGE": args.ansible_image, "TOFU_IMAGE": args.tofu_image}
     registry = None

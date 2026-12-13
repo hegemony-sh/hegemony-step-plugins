@@ -149,7 +149,8 @@ class VaultStore:
             shared_workspaces_enabled=True,
             shared_workspace_root=str(self.shared_root),
             shared_workspace_volume="hegemony-shared",
-            docker_host="unix:///var/run/docker.sock",
+            # The daemon the runner script started its services on.
+            docker_host=env("HEGEMONY_IT_DOCKER_HOST") or "unix:///var/run/docker.sock",
         )
 
 
