@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.65.0 (2026-12-13)
+
+### Features
+
+- add NAPALM sessions, the napalm transport and napalm steps (64d81261)
+
+### Dependencies
+
+- hegemony-step-sdk 1.4.0
+- hegemony-steps-container 0.65.0
+
+
 ## 0.64.0 (2026-12-13)
 
 ### Dependencies

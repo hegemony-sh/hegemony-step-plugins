@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.65.0 (2026-12-13)
+
+### Dependencies
+
+- hegemony-step-sdk 1.4.0
+- hegemony-steps-http 0.65.0
+
+
 ## 0.63.0 (2026-12-13)
 
 ### Features

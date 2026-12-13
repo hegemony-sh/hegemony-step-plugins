@@ -1,3 +1,55 @@
+## [0.65.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.64.0...v0.65.0) (2026-12-13)
+
+### Features
+
+* **sdk,napalm:** add NAPALM sessions, the napalm transport and napalm steps ([64d8126](https://github.com/hegemony-sh/hegemony-step-plugins/commit/64d81261455a3b2cc394ca3403fcc037920fa1c9))
+
+### Bug Fixes
+
+* **napalm:** address the CodeRabbit review of the napalm steps ([58cae10](https://github.com/hegemony-sh/hegemony-step-plugins/commit/58cae10d92e1ddeddfe880b65be0645bcfe2e07b))
+* **napalm:** cancel a pending confirmed commit without NAPALM's rollback fallback ([0adf0a9](https://github.com/hegemony-sh/hegemony-step-plugins/commit/0adf0a97e1608f024b8fcf0d42bd4042ac249970))
+* **napalm:** confirm on the device that a pending commit was cancelled ([1f3d4ef](https://github.com/hegemony-sh/hegemony-step-plugins/commit/1f3d4ef441668a495db85b446bc688adc2b251b7))
+* **napalm:** keep IOS candidates in the secured session and getters free of secrets ([f402ca8](https://github.com/hegemony-sh/hegemony-step-plugins/commit/f402ca873ace783636d957de0dd53988df9b3141))
+* **napalm:** keep IOS file prompt cleanup right through confirmed commits ([3e08ccf](https://github.com/hegemony-sh/hegemony-step-plugins/commit/3e08ccf390db6f600dedccef4f0287b93f047f5a))
+* **napalm:** keep IOS file prompt, check refused commands, hide escaped commands in timeouts ([81c5f79](https://github.com/hegemony-sh/hegemony-step-plugins/commit/81c5f799b9c0d18cdebbb5891a7866650611a1aa))
+* **napalm:** keep the session's file prompt quiet out of IOS saves, cap the IOS timer ([06de74a](https://github.com/hegemony-sh/hegemony-step-plugins/commit/06de74aba6103024f1250de587e392274c576995))
+* **napalm:** mask a cleartext enable password and find NAPALM's templates ([71c5afa](https://github.com/hegemony-sh/hegemony-step-plugins/commit/71c5afae112351b53f92a6b804e42b7e0e8fcab7))
+* **napalm:** recover a failed timed commit and count only changes that stay ([6e7aea9](https://github.com/hegemony-sh/hegemony-step-plugins/commit/6e7aea970be49bee72474ac4b41d0e4f64b96e02))
+* **napalm:** report the cancellation when a cancelled driver call then fails ([c35315c](https://github.com/hegemony-sh/hegemony-step-plugins/commit/c35315ce2d429bc85d9b8421a8e81e0e9007973e))
+* **napalm:** treat an IOS pending-commit state it cannot read as unknown ([a21f2b5](https://github.com/hegemony-sh/hegemony-step-plugins/commit/a21f2b525fb9c404433fd6b1f1ab7f212b33d006))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.4.0 | yes |
+| `hegemony-transport-support` | 0.65.0 | yes |
+| `hegemony-steps-general` | 0.65.0 | yes |
+| `hegemony-steps-probe` | 0.65.0 | yes |
+| `hegemony-steps-netcli` | 0.65.0 | yes |
+| `hegemony-steps-evidence` | 0.65.0 | yes |
+| `hegemony-steps-container` | 0.65.0 | yes |
+| `hegemony-steps-flow` | 0.65.0 | yes |
+| `hegemony-steps-shell` | 0.65.0 | yes |
+| `hegemony-steps-monitor` | 0.65.0 | yes |
+| `hegemony-steps-ansible` | 0.65.0 | yes |
+| `hegemony-steps-tf` | 0.65.0 | yes |
+| `hegemony-steps-http` | 0.65.0 | yes |
+| `hegemony-steps-secret` | 0.65.0 | yes |
+| `hegemony-steps-inventory` | 0.65.0 | yes |
+| `hegemony-steps-netbox` | 0.65.0 | yes |
+| `hegemony-steps-jira` | 0.65.0 | yes, for the new `hegemony-step-sdk` and `hegemony-steps-http` versions |
+| `hegemony-steps-servicenow` | 0.65.0 | yes, for the new `hegemony-step-sdk` and `hegemony-steps-http` versions |
+| `hegemony-steps-git` | 0.65.0 | yes |
+| `hegemony-steps-netconf` | 0.65.0 | yes |
+| `hegemony-steps-napalm` | 0.65.0 | yes |
+| `hegemony-probe-net` | 0.65.0 | yes |
+| `hegemony-transport-netmiko` | 0.65.0 | yes |
+| `hegemony-transport-scrapli` | 0.65.0 | yes |
+| `hegemony-transport-asyncssh` | 0.65.0 | yes |
+| `hegemony-transport-napalm` | 0.65.0 | yes |
+
 ## [0.64.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.63.0...v0.64.0) (2026-12-13)
 
 ### Features
