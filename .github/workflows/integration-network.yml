@@ -9,11 +9,11 @@ name: Integration (network)
 # which `task test:integration:network` and `task test:integration:srlinux`
 # also run, starts throwaway containers, runs the suite and removes them.
 #
-# network: the netcli, netconf, shell and probe steps and the netmiko, scrapli
-# and asyncssh transports against a lab container (FRRouting's vtysh behind
-# OpenSSH, snmpd, nginx with a run-made certificate, a SOCKS5 proxy, dnsmasq)
-# and a netopeer2 NETCONF server, all on loopback with passwords made for the
-# run. No secrets, a few minutes. It runs on every push to `main`, nightly, by
+# network: the netcli, napalm, netconf, shell and probe steps and the netmiko,
+# scrapli, napalm and asyncssh transports against a lab container (FRRouting's
+# vtysh behind OpenSSH, snmpd, nginx with a run-made certificate, a SOCKS5
+# proxy, dnsmasq) and a netopeer2 NETCONF server, all on loopback with
+# passwords made for the run. No secrets, a few minutes. It runs on every push to `main`, nightly, by
 # hand, and on a pull request that can affect it
 # (scripts/device_integration_scope.py). The nightly run also tries the newest
 # netopeer2 image.
