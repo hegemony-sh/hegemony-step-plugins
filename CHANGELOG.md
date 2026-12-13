@@ -1,3 +1,39 @@
+## [0.64.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.63.0...v0.64.0) (2026-12-13)
+
+### Features
+
+* **container:** ask the flow editor for a Git sources picker ([43da35d](https://github.com/hegemony-sh/hegemony-step-plugins/commit/43da35d1d56c609aebe9a84d2d2ec0c4141e1010))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.3.0 |  |
+| `hegemony-transport-support` | 0.63.0 |  |
+| `hegemony-steps-general` | 0.63.0 |  |
+| `hegemony-steps-probe` | 0.63.0 |  |
+| `hegemony-steps-netcli` | 0.63.0 |  |
+| `hegemony-steps-evidence` | 0.63.0 |  |
+| `hegemony-steps-container` | 0.64.0 | yes |
+| `hegemony-steps-flow` | 0.63.0 |  |
+| `hegemony-steps-shell` | 0.63.0 |  |
+| `hegemony-steps-monitor` | 0.63.0 |  |
+| `hegemony-steps-ansible` | 0.64.0 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-tf` | 0.64.0 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-http` | 0.63.0 |  |
+| `hegemony-steps-secret` | 0.63.0 |  |
+| `hegemony-steps-inventory` | 0.63.0 |  |
+| `hegemony-steps-netbox` | 0.63.0 |  |
+| `hegemony-steps-jira` | 0.63.0 |  |
+| `hegemony-steps-servicenow` | 0.63.0 |  |
+| `hegemony-steps-git` | 0.64.0 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-netconf` | 0.63.0 |  |
+| `hegemony-probe-net` | 0.63.0 |  |
+| `hegemony-transport-netmiko` | 0.63.0 |  |
+| `hegemony-transport-scrapli` | 0.63.0 |  |
+| `hegemony-transport-asyncssh` | 0.63.0 |  |
+
 ## [0.63.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.62.2...v0.63.0) (2026-12-13)
 
 ### Features

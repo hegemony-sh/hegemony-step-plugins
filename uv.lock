@@ -576,7 +576,7 @@ requires-dist = [{ name = "pydantic", specifier = ">=2.7" }]
 
 [[package]]
 name = "hegemony-steps-ansible"
-version = "0.63.0"
+version = "0.64.0"
 source = { editable = "plugins/steps_ansible" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -591,7 +591,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-container"
-version = "0.63.0"
+version = "0.64.0"
 source = { editable = "plugins/steps_container" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -651,7 +651,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-git"
-version = "0.63.0"
+version = "0.64.0"
 source = { editable = "plugins/steps_git" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -828,7 +828,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-tf"
-version = "0.63.0"
+version = "0.64.0"
 source = { editable = "plugins/steps_tf" }
 dependencies = [
     { name = "hegemony-step-sdk" },
