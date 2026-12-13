@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import os
 import stat
@@ -502,3 +503,56 @@ def test_a_git_build_names_its_source_in_the_log_and_evidence() -> None:
     sources = [{"kind": "git", "repository": "images", "ref": "v2", "path": "docker"}]
     assert _context_description(sources, "tool") == "Git source images@v2:docker/tool"
     assert _context_description(None, "tool") == "attachments/tool"
+
+
+@pytest.mark.asyncio
+async def test_a_build_refuses_a_dockerfile_linking_out_of_the_context(
+    fake_docker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    services = _BuildServices(
+        fake_docker["bin"],
+        fake_docker["config_dir"],
+        {("images", "", ""): {"tool/Dockerfile": "-> ../secrets", "secrets": "x"}},
+    )
+    context = tmp_path / "context"
+    context.mkdir()
+    # What the link reaches once the context is copied: a worker file.
+    (tmp_path / "secrets").write_text("token")
+
+    with pytest.raises(Exception, match="links outside the build context"):
+        await BuildImageHandler()._stage_source_context(
+            _build_ctx({}, services, []),
+            str(context),
+            "tool",
+            "Dockerfile",
+            [{"kind": "git", "repository": "images"}],
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("config", "shared", "mount"),
+    [
+        ({}, True, "/shared/pb"),
+        ({"shared_path": "/state"}, True, "/state"),
+        ({"extra_mounts": ["/srv/host:/data:ro"]}, False, "/data/pb"),
+    ],
+)
+async def test_a_source_cannot_cover_a_mounted_folder(monkeypatch, config, shared, mount) -> None:
+    _install_docker(monkeypatch)
+    services = _RunServices({("pb", "", ""): {"a": "1"}})
+    ctx = _run_ctx({}, services)
+    ctx = dataclasses.replace(ctx, shared_workspace=shared)
+    job = ContainerJob(
+        config={
+            "image": "alpine:3.20",
+            "sources": [{"kind": "git", "repository": "pb", "mount": mount}],
+            **config,
+        }
+    )
+
+    result = await RunContainerHandler().run_job(ctx, job)
+
+    assert isinstance(result, HandlerResult) and result.success is False
+    assert "overlaps the step's own path" in (result.error or "")

@@ -1363,6 +1363,17 @@ def _canonical_path(path: str) -> str:
     return posixpath.normpath("/" + path.lstrip("/"))
 
 
+def _extra_mount_targets(extra_mounts: Any) -> list[str]:
+    """The container paths of ``extra_mounts`` entries (``<src>:<dst>[:<opts>]``)."""
+    if not isinstance(extra_mounts, list):
+        return []
+    return [
+        entry.split(":")[1]
+        for entry in extra_mounts
+        if isinstance(entry, str) and entry.count(":") in (1, 2)
+    ]
+
+
 def _write_sources_tar(tar_path: str, tree: str, mounts: list[str]) -> None:
     """Pack each mount's staged tree, and nothing above it, for ``docker cp -``."""
     with tarfile.open(tar_path, "w") as tar:
@@ -2160,6 +2171,14 @@ class RunContainerHandler(BaseHandler):
                         SECRET_FILES_DIR,
                         *(staged.path for staged in job.files),
                         *job.collect,
+                        # Mounted folders: a copy there would write into the
+                        # run's shared workspace or onto the host.
+                        *(
+                            [_normalize_container_root(config.get("shared_path"), "/shared")]
+                            if ctx.shared_workspace
+                            else []
+                        ),
+                        *_extra_mount_targets(config.get("extra_mounts")),
                     )
                 }
                 for source in git_sources:

@@ -1455,8 +1455,13 @@ class BuildImageHandler(BaseHandler):
             remove_staging(tree)
         staged = sum(len(files) for _, _, files in os.walk(context_root))
         dockerfile_path = os.path.join(context_root, *dockerfile.split("/"))
+        where = f"{context_dir}/{dockerfile}" if context_dir else dockerfile
+        # Links stay links, so the Dockerfile may be one: it must still land
+        # inside the context, never on a worker file such as the build secrets.
+        real_root = os.path.realpath(context_root)
+        if os.path.commonpath([real_root, os.path.realpath(dockerfile_path)]) != real_root:
+            raise _ContextError(f"The Dockerfile {where} links outside the build context")
         if not os.path.isfile(dockerfile_path):
-            where = f"{context_dir}/{dockerfile}" if context_dir else dockerfile
             raise _ContextError(f"The Dockerfile {where} is not in Git source {source.repository}")
         return staged
 
