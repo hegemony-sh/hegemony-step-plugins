@@ -94,6 +94,27 @@ _CANDIDATE_SETS_PROMPT = "_hegemony_candidate_sets_prompt"
 _SETS_PROMPT = re.compile(r"^\s*file prompt quiet\s*$", re.MULTILINE)
 
 
+#: Secrets NAPALM's own sanitizing leaves in a configuration text. Its Cisco
+#: filter masks ``enable password`` only with a type number after it, but IOS
+#: prints a cleartext one without (``enable password <text>``) while
+#: ``service password-encryption`` is off. A line NAPALM already masked is
+#: left alone.
+_UNMASKED_SECRETS = re.compile(
+    r"^(\s*enable (?:password|secret)(?: level \d+)?) (?!\d+ )(?!.*<removed>)\S.*$",
+    re.MULTILINE,
+)
+
+
+def _masked_config(value: Any) -> Any:
+    """``get_config``'s result with the secrets NAPALM leaves unmasked removed."""
+    if isinstance(value, dict):
+        return {
+            key: _UNMASKED_SECRETS.sub(r"\1 <removed>", item) if isinstance(item, str) else item
+            for key, item in value.items()
+        }
+    return value
+
+
 def _without_secrets(value: Any) -> Any:
     """``value`` with every credential field dropped, at any depth."""
     if isinstance(value, dict):
@@ -149,7 +170,14 @@ def _driver_class(name: str, transport: NapalmTransport) -> type:
     return type(
         f"Hegemony{base.__name__}",
         (base,),
-        {"_netmiko_open": _netmiko_open, "_netmiko_close": _netmiko_close},
+        {
+            "_netmiko_open": _netmiko_open,
+            "_netmiko_close": _netmiko_close,
+            # NAPALM finds a driver's TextFSM templates next to the module of
+            # each class in its MRO, and logs an error for every class without
+            # them; in NAPALM's module, this class finds them at once.
+            "__module__": base.__module__,
+        },
     )
 
 
@@ -213,7 +241,9 @@ class NapalmDriverSession:
         if getter == "config":
             # NAPALM's own sanitizing: passwords, keys and community strings
             # are masked in the configuration text.
-            result = await self._call(lambda driver: driver.get_config(sanitized=True))
+            result = _masked_config(
+                await self._call(lambda driver: driver.get_config(sanitized=True))
+            )
         else:
             method = f"get_{getter}"
             result = await self._call(lambda driver: getattr(driver, method)())

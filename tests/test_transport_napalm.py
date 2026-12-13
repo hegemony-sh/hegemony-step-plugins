@@ -385,6 +385,54 @@ async def test_getters_never_return_credentials():
     assert "pw" not in repr(bgp)
 
 
+async def test_a_cleartext_enable_password_napalm_leaves_is_masked():
+    # IOS prints a cleartext enable password without a type number, which
+    # NAPALM's own Cisco filter does not match.
+    running = "\n".join(
+        [
+            "enable password cleartext-pw",
+            "enable secret level 5 other-pw",
+            "enable secret 9 <removed>",
+            "enable password 7 <removed>",
+            "hostname r1",
+        ]
+    )
+
+    class _Driver(_FakeDriver):
+        def get_config(self, sanitized: bool = False) -> dict[str, Any]:
+            return {"running": running, "startup": ""}
+
+    session = _session(_Driver())
+
+    config = await session.get("config")
+
+    assert config["running"].splitlines() == [
+        "enable password <removed>",
+        "enable secret level 5 <removed>",
+        "enable secret 9 <removed>",
+        "enable password 7 <removed>",
+        "hostname r1",
+    ]
+    assert "-pw" not in repr(config)
+
+
+@pytest.mark.parametrize(
+    ("name", "template"),
+    [("ios", "show_lldp_neighbors"), ("eos", "bgp_detail"), ("nxos_ssh", "system_resources")],
+)
+def test_the_driver_finds_napalms_textfsm_templates_without_logging_errors(name, template, caplog):
+    from napalm.base.helpers import textfsm_extractor
+
+    driver_class = napalm_transport._driver_class(name, _transport(22, FakeVerifier()))
+    driver = driver_class(hostname=HOST, username=USERNAME, password="")
+
+    with caplog.at_level("ERROR", logger="napalm"):
+        assert textfsm_extractor(driver, template, "") == []
+
+    assert driver_class.__module__ == driver_class.__mro__[1].__module__
+    assert not caplog.records
+
+
 async def test_nxos_replace_is_refused_before_anything_is_sent():
     driver = _FakeDriver()
     session = napalm_transport.NapalmDriverSession(
