@@ -1,3 +1,39 @@
+## [0.62.1](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.62.0...v0.62.1) (2026-12-13)
+
+### Bug Fixes
+
+* **steps-servicenow:** name a shared change number and prefer the sys_id ([4698ec2](https://github.com/hegemony-sh/hegemony-step-plugins/commit/4698ec20eb8bdcf0496332cfb7292de3edb61839))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.2.1 |  |
+| `hegemony-transport-support` | 0.61.1 |  |
+| `hegemony-steps-general` | 0.60.0 |  |
+| `hegemony-steps-probe` | 0.60.0 |  |
+| `hegemony-steps-netcli` | 0.60.0 |  |
+| `hegemony-steps-evidence` | 0.60.0 |  |
+| `hegemony-steps-container` | 0.61.0 |  |
+| `hegemony-steps-flow` | 0.60.0 |  |
+| `hegemony-steps-shell` | 0.60.0 |  |
+| `hegemony-steps-monitor` | 0.60.0 |  |
+| `hegemony-steps-ansible` | 0.61.0 |  |
+| `hegemony-steps-tf` | 0.61.0 |  |
+| `hegemony-steps-http` | 0.60.0 |  |
+| `hegemony-steps-secret` | 0.60.0 |  |
+| `hegemony-steps-inventory` | 0.60.0 |  |
+| `hegemony-steps-netbox` | 0.60.0 |  |
+| `hegemony-steps-jira` | 0.61.1 |  |
+| `hegemony-steps-servicenow` | 0.62.1 | yes |
+| `hegemony-steps-git` | 0.61.0 |  |
+| `hegemony-steps-netconf` | 0.60.0 |  |
+| `hegemony-probe-net` | 0.60.0 |  |
+| `hegemony-transport-netmiko` | 0.61.1 |  |
+| `hegemony-transport-scrapli` | 0.61.1 |  |
+| `hegemony-transport-asyncssh` | 0.61.1 |  |
+
 ## [0.62.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.61.1...v0.62.0) (2026-12-12)
 
 ### Features

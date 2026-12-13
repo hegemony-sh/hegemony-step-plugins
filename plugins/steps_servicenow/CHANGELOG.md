@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.62.1 (2026-12-13)
+
+### Bug fixes
+
+- name a shared change number and prefer the sys_id (4698ec20)
+
+
 ## 0.62.0 (2026-12-12)
 
 ### Features
