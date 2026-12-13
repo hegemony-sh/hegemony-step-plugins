@@ -3294,57 +3294,59 @@ class RunContainerHandler(BaseHandler):
                     stop.result()
                 except (Exception, asyncio.CancelledError) as e:
                     logger.warning(f"Cleanup: graceful stop of {container_name} failed: {e!r}")
-            # Best-effort cleanup
+            # Best-effort cleanup. The local cleanup sits in a finally: a cancelled step
+            # still revokes its links and removes its staging folders.
             try:
-                await self._force_remove_container(
-                    docker_bin, container_name, docker_host=docker_host
-                )
-            except Exception as e:
-                logger.warning(f"Cleanup: container removal failed: {e}")
+                try:
+                    await self._force_remove_container(
+                        docker_bin, container_name, docker_host=docker_host
+                    )
+                except Exception as e:
+                    logger.warning(f"Cleanup: container removal failed: {e}")
+            finally:
+                try:
+                    await source_links.aclose()
+                except Exception as e:
+                    # Each link expires on its own, and the run's end ends it anyway.
+                    logger.warning(f"Cleanup: source link revocation failed: {e}")
 
-            try:
-                await source_links.aclose()
-            except Exception as e:
-                # Each link expires on its own, and the run's end ends it anyway.
-                logger.warning(f"Cleanup: source link revocation failed: {e}")
+                try:
+                    if staging_dir and os.path.exists(staging_dir):
+                        shutil.rmtree(staging_dir, ignore_errors=True)
+                except Exception as e:
+                    logger.warning(f"Cleanup: workspace removal failed: {e}")
 
-            try:
-                if staging_dir and os.path.exists(staging_dir):
-                    shutil.rmtree(staging_dir, ignore_errors=True)
-            except Exception as e:
-                logger.warning(f"Cleanup: workspace removal failed: {e}")
+                try:
+                    if artifact_staging_dir and os.path.exists(artifact_staging_dir):
+                        shutil.rmtree(artifact_staging_dir, ignore_errors=True)
+                except Exception as e:
+                    logger.warning(f"Cleanup: artifact staging removal failed: {e}")
 
-            try:
-                if artifact_staging_dir and os.path.exists(artifact_staging_dir):
-                    shutil.rmtree(artifact_staging_dir, ignore_errors=True)
-            except Exception as e:
-                logger.warning(f"Cleanup: artifact staging removal failed: {e}")
+                try:
+                    if generated_artifacts_staging_dir and os.path.exists(
+                        generated_artifacts_staging_dir
+                    ):
+                        shutil.rmtree(generated_artifacts_staging_dir, ignore_errors=True)
+                except Exception as e:
+                    logger.warning(f"Cleanup: generated artifact staging removal failed: {e}")
 
-            try:
-                if generated_artifacts_staging_dir and os.path.exists(
-                    generated_artifacts_staging_dir
-                ):
-                    shutil.rmtree(generated_artifacts_staging_dir, ignore_errors=True)
-            except Exception as e:
-                logger.warning(f"Cleanup: generated artifact staging removal failed: {e}")
+                try:
+                    if step_outputs_staging_dir and os.path.exists(step_outputs_staging_dir):
+                        shutil.rmtree(step_outputs_staging_dir, ignore_errors=True)
+                except Exception as e:
+                    logger.warning(f"Cleanup: step outputs staging removal failed: {e}")
 
-            try:
-                if step_outputs_staging_dir and os.path.exists(step_outputs_staging_dir):
-                    shutil.rmtree(step_outputs_staging_dir, ignore_errors=True)
-            except Exception as e:
-                logger.warning(f"Cleanup: step outputs staging removal failed: {e}")
+                try:
+                    if sources_staging_dir:
+                        remove_staging(sources_staging_dir)
+                except Exception as e:
+                    logger.warning(f"Cleanup: Git sources staging removal failed: {e}")
 
-            try:
-                if sources_staging_dir:
-                    remove_staging(sources_staging_dir)
-            except Exception as e:
-                logger.warning(f"Cleanup: Git sources staging removal failed: {e}")
-
-            try:
-                if root_dirs_staging_parent and os.path.exists(root_dirs_staging_parent):
-                    shutil.rmtree(root_dirs_staging_parent, ignore_errors=True)
-            except Exception as e:
-                logger.warning(f"Cleanup: container root staging removal failed: {e}")
+                try:
+                    if root_dirs_staging_parent and os.path.exists(root_dirs_staging_parent):
+                        shutil.rmtree(root_dirs_staging_parent, ignore_errors=True)
+                except Exception as e:
+                    logger.warning(f"Cleanup: container root staging removal failed: {e}")
 
             await _safe_emit_progress(
                 "Cleanup complete",

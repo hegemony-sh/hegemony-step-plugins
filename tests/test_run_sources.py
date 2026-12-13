@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import io
 import json
@@ -799,6 +800,30 @@ async def test_container_run_gets_its_links_and_they_end_after_the_container(mon
     assert services.link_events[-1] == "revoke"
     assert removals_before_revoke and removals_before_revoke[0] >= 1
     assert [s.get("delivery") for s in result.output["sources"]] == ["copy", "link"]
+
+
+@pytest.mark.asyncio
+async def test_a_step_cancelled_while_its_container_is_removed_still_revokes_its_links(
+    monkeypatch,
+) -> None:
+    _install_docker(monkeypatch)
+
+    async def _cancelled_removal(self, *args, **kwargs):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(RunContainerHandler, "_force_remove_container", _cancelled_removal)
+    services = _RunFileServices()
+    config = {
+        "image": "alpine:3.20",
+        "sources": [
+            {"kind": "file", "repository": "fw", "path": "big", "delivery": "link", "mount": "/fw"},
+        ],
+    }
+
+    with pytest.raises(asyncio.CancelledError):
+        await RunContainerHandler().execute(_run_ctx(config, services))
+
+    assert services.link_events[-1] == "revoke"
 
 
 def test_a_build_context_cannot_be_linked() -> None:
