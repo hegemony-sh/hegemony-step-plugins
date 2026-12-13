@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.66.1 (2026-12-13)
+
+### Bug fixes
+
+- leave a change that goes pending just before the commit alone (923ff03d)
+- leave another pending confirmed change alone (3e66d54a)
+- fail a refused EOS diff instead of reading it as no change (bc0f1861)
+
+
 ## 0.66.0 (2026-12-13)
 
 ### Dependencies
