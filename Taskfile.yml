@@ -62,7 +62,7 @@ tasks:
   # which the integration-network and integration-runners workflows also run).
   # Extra arguments go to the script, e.g. `task test:integration:network -- -- -k netconf`.
   test:integration:network:
-    desc: Run the netcli, netconf, shell, probe and transport integration tests (Docker)
+    desc: Run the netcli, napalm, netconf, shell, probe and transport integration tests (Docker)
     cmds:
       - uv run python scripts/run_device_integration.py network {{.CLI_ARGS}}
 

@@ -118,7 +118,7 @@ with passwords and keys made for the run, runs the suite with pytest and
 removes everything it started, pass or fail:
 
 ```bash
-task test:integration:network   # netcli, netconf, shell, probe steps; the three transports
+task test:integration:network   # netcli, napalm, netconf, shell, probe steps; the transports
 task test:integration:runners   # container.run, ansible.playbook, tf.plan/tf.apply
 task test:integration:srlinux   # netcli and NETCONF on Nokia SR Linux (containerlab)
 # the same without Task, with pytest arguments after the second --
