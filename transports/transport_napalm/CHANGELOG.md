@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.66.1 (2026-12-13)
+
+### Bug fixes
+
+- fail a refused EOS diff instead of reading it as no change (bc0f1861)
+
+
 ## 0.66.0 (2026-12-13)
 
 ### Dependencies

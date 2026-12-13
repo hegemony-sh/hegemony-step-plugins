@@ -80,9 +80,11 @@ _REFUSED = re.compile(r"^%(?!\s*Warning)", re.MULTILINE)
 
 #: The operations whose command replies are checked for a refusal, per
 #: driver. IOS's commit checks its own replies (and rolls a refused merge
-#: back), so only its confirm and rollback are checked here.
+#: back), so only its confirm and rollback are checked here. EOS's diff drops
+#: the first two lines of its reply, so a refused diff would read as empty,
+#: as "no changes".
 _CHECKED = {
-    "eos": frozenset({"commit", "confirm", "rollback", "discard"}),
+    "eos": frozenset({"compare", "commit", "confirm", "rollback", "discard"}),
     "ios": frozenset({"confirm", "rollback"}),
 }
 
@@ -284,7 +286,7 @@ class NapalmDriverSession:
                 diff = f"{diff.rstrip()}\n+file prompt quiet".lstrip()
             return diff
 
-        return await self._call(_compare)
+        return await self._checked("compare", _compare)
 
     async def _checked(self, operation: str, func: Callable[[Any], _T]) -> _T:
         """Run ``func`` with the device's command replies checked for a refusal."""

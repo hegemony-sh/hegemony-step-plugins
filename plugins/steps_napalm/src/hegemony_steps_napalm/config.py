@@ -79,7 +79,8 @@ class NapalmConfigConfig(NapalmConnectionConfig):
         title="Mode",
         description=(
             "Merge adds the lines to the running configuration. Replace makes the text the "
-            "whole configuration: anything it leaves out is removed. Defaults to merge."
+            "whole configuration: anything it leaves out is removed. Cisco NX-OS supports "
+            "merge only. Defaults to merge."
         ),
         json_schema_extra={
             "x_option_labels": {"merge": "Merge into running", "replace": "Replace running"}
@@ -125,6 +126,22 @@ CHANGE_OUTPUT_FIELDS = (
     ),
     OutputField("truncated", "Output texts cut short, as device.key", "list"),
 )
+
+
+# NAPALM 5.2 refuses a timed commit while another one is pending, before it
+# sends anything: EOS (eos.py) with CommitError, IOS (ios.py) with
+# CommandErrorException. Matching the message is crude, but the exception
+# types are shared with failures that may have reached the device.
+_PENDING_REFUSALS = (
+    "Pending commit confirm already in process",
+    "Configuration session already in progress",
+)
+
+
+def _refused_for_another_pending(exc: BaseException) -> bool:
+    """Whether NAPALM refused a timed commit because another one is pending."""
+    text = str(exc)
+    return any(marker in text for marker in _PENDING_REFUSALS)
 
 
 class NapalmConfigHandler(BaseHandler):
@@ -241,10 +258,54 @@ class NapalmConfigHandler(BaseHandler):
         outcome: DeviceOutcome,
     ) -> None:
         revert_in = config.revert_in_seconds
+        # NAPALM refuses a timed commit while another confirmed change is
+        # pending, and the recovery below would then take that change for
+        # this one: on IOS it reverts it at once. So a pending change found
+        # after a failed commit must be this step's own: check first, and
+        # leave another run's or a person's change alone.
+        # A state it cannot read stops the commit too: the recovery could not
+        # tell this step's change from another one.
+        try:
+            pending = await session.has_pending_commit()
+        except Exception as exc:
+            await log_line(ctx, device, "cannot tell whether a change is pending; discard_config")
+            with contextlib.suppress(Exception):
+                await session.discard_config()
+            raise NapalmStepError(
+                "cannot tell whether another confirmed change is pending on the device "
+                f"({describe_error(exc)}); nothing was committed"
+            ) from exc
+        if pending:
+            await log_line(ctx, device, "another confirmed change is pending; discard_config")
+            await session.discard_config()
+            raise NapalmStepError(
+                "another confirmed change is pending on the device; nothing was committed. "
+                "Confirm or cancel it, or wait for its timer, then run the step again"
+            )
         await log_line(ctx, device, f"commit_config (rolls back in {revert_in} s unless confirmed)")
         try:
             await session.commit_config(revert_in=revert_in)
         except Exception as exc:
+            if _refused_for_another_pending(exc):
+                # Another change went pending after the check above. The
+                # driver refused before sending anything, so that change is
+                # not this step's: leave it alone.
+                await log_line(ctx, device, "another confirmed change is pending; discard_config")
+                with contextlib.suppress(Exception):
+                    await session.discard_config()
+                raise NapalmStepError(
+                    "another confirmed change went pending on the device just before the "
+                    "commit; nothing was committed. Confirm or cancel it, or wait for its "
+                    "timer, then run the step again"
+                ) from exc
+            # Accepted window, IOS only: if another change goes pending after
+            # the check above and NAPALM's own check inside commit_config then
+            # fails with something other than the refusal, the recovery
+            # below cancels that change too, since `configure revert now` is
+            # device-wide and IOS cannot say whose change is pending. EOS
+            # aborts only this step's named session. Leaving every unclear
+            # failure to the device timer instead would keep this step's own
+            # change applied for up to 2 hours after a reply timeout.
             # The device may have applied it and started its timer before
             # the call failed (a reply that timed out, say).
             left = await self._after_failed_commit(ctx, device, session, outcome, revert_in)

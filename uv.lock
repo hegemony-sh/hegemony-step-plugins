@@ -869,7 +869,7 @@ requires-dist = [{ name = "hegemony-step-sdk", editable = "packages/step_sdk" }]
 
 [[package]]
 name = "hegemony-steps-napalm"
-version = "0.66.0"
+version = "0.66.1"
 source = { editable = "plugins/steps_napalm" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -1020,7 +1020,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-transport-napalm"
-version = "0.66.0"
+version = "0.66.1"
 source = { editable = "transports/transport_napalm" }
 dependencies = [
     { name = "hegemony-step-sdk" },
