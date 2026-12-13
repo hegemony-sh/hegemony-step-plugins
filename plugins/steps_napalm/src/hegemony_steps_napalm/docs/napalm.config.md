@@ -50,6 +50,12 @@ fired, the device stays as the timer left it. The value is 0 (commit at once) or
 86340 (23 hours 59 minutes) on EOS, and to 7200 (2 hours) on IOS. A longer
 value fails an IOS device before anything is loaded.
 
+Before a confirmed commit, the step checks whether another confirmed change
+is already waiting on the device, from another run or a person. If one is,
+or the device cannot say, the device fails, its candidate is discarded and
+nothing is committed: that change is left alone, to be confirmed, cancelled
+or rolled back by its timer. Run the step again once it is settled.
+
 What each platform needs:
 
 - Cisco IOS and IOS XE: loading a candidate writes it to the device's flash

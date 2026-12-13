@@ -79,7 +79,8 @@ class NapalmConfigConfig(NapalmConnectionConfig):
         title="Mode",
         description=(
             "Merge adds the lines to the running configuration. Replace makes the text the "
-            "whole configuration: anything it leaves out is removed. Defaults to merge."
+            "whole configuration: anything it leaves out is removed. Cisco NX-OS supports "
+            "merge only. Defaults to merge."
         ),
         json_schema_extra={
             "x_option_labels": {"merge": "Merge into running", "replace": "Replace running"}
@@ -241,6 +242,30 @@ class NapalmConfigHandler(BaseHandler):
         outcome: DeviceOutcome,
     ) -> None:
         revert_in = config.revert_in_seconds
+        # NAPALM refuses a timed commit while another confirmed change is
+        # pending, and the recovery below would then take that change for
+        # this one: on IOS it reverts it at once. So a pending change found
+        # after a failed commit must be this step's own: check first, and
+        # leave another run's or a person's change alone.
+        # A state it cannot read stops the commit too: the recovery could not
+        # tell this step's change from another one.
+        try:
+            pending = await session.has_pending_commit()
+        except Exception as exc:
+            await log_line(ctx, device, "cannot tell whether a change is pending; discard_config")
+            with contextlib.suppress(Exception):
+                await session.discard_config()
+            raise NapalmStepError(
+                "cannot tell whether another confirmed change is pending on the device "
+                f"({describe_error(exc)}); nothing was committed"
+            ) from exc
+        if pending:
+            await log_line(ctx, device, "another confirmed change is pending; discard_config")
+            await session.discard_config()
+            raise NapalmStepError(
+                "another confirmed change is pending on the device; nothing was committed. "
+                "Confirm or cancel it, or wait for its timer, then run the step again"
+            )
         await log_line(ctx, device, f"commit_config (rolls back in {revert_in} s unless confirmed)")
         try:
             await session.commit_config(revert_in=revert_in)
