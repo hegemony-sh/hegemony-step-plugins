@@ -75,6 +75,17 @@ class Vault:
         """Delete the secret with every version, as the platform does."""
         self.client.delete(f"/v1/secret/metadata/{folder}").raise_for_status()
 
+    def delete_tree(self, folder: str) -> None:
+        """Delete every secret under ``folder``: LIST names a sub-folder, not its secrets."""
+        listed = self.client.request("LIST", f"/v1/secret/metadata/{folder}")
+        if listed.status_code != 200:
+            return
+        for key in listed.json()["data"]["keys"]:
+            if key.endswith("/"):
+                self.delete_tree(f"{folder}/{key.rstrip('/')}")
+            else:
+                self.delete(f"{folder}/{key}")
+
     def versions(self, folder: str) -> int:
         response = self.client.get(f"/v1/secret/metadata/{folder}")
         response.raise_for_status()
@@ -154,10 +165,7 @@ def prefix(vault):
     """A path prefix of the test's own; every secret under it is removed afterwards."""
     name = f"it-{uuid.uuid4().hex[:10]}"
     yield name
-    listed = vault.client.request("LIST", f"/v1/secret/metadata/{ORG_ROOT}/{name}")
-    if listed.status_code == 200:
-        for key in listed.json()["data"]["keys"]:
-            vault.delete(f"{ORG_ROOT}/{name}/{key.rstrip('/')}")
+    vault.delete_tree(f"{ORG_ROOT}/{name}")
 
 
 @pytest.fixture
@@ -250,7 +258,9 @@ async def test_files_from_the_workspace_are_stored_and_their_copies_removed(
     assert base64.b64decode(stored["cert"]).decode() == CERT
     assert base64.b64decode(stored["key"]).decode() == KEY
     assert os.listdir(out) == []
-    assert CERT not in everything(result) and KEY not in everything(result)
+    # Line by line: everything() is JSON, which escapes the files' newlines.
+    shown = everything(result)
+    assert not [line for line in (CERT + KEY).splitlines() if line in shown]
 
     (out / "cert.pem").write_text(CERT)
     text = await _write(
