@@ -528,7 +528,7 @@ class RunContainerConfig(BaseModel):
             "to /sources/<repository>). The run pins each branch to one commit when it "
             "starts, so every step sees the same files."
         ),
-        json_schema_extra={"x_advanced": True, "x_col_span": 2},
+        json_schema_extra={"x_widget": "git-sources", "x_advanced": True, "x_col_span": 2},
     )
     # Rendered by the editor's attachments widget; the selection is stored as
     # step-level data (mounted_files on the step, resolved to ctx.mounted_files),
