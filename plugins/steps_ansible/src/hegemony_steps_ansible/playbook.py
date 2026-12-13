@@ -31,11 +31,15 @@ from pydantic import Field
 from hegemony_step_sdk import (
     BaseHandler,
     DeviceCredentials,
+    GitSource,
     HandlerContext,
     HandlerResult,
     HandlerTargeting,
     OutputField,
+    SourceError,
     StepKind,
+    parse_sources,
+    resolve_under_sources,
 )
 from hegemony_steps_container.run import RunContainerHandler
 from hegemony_steps_container.runner import (
@@ -163,8 +167,9 @@ class AnsiblePlaybookConfig(ContainerExecutionConfig):
         title="Playbook",
         description=(
             "Path of the playbook among the flow attachments, e.g. site.yml or "
-            "ansible/site.yml. It runs from its own folder, so roles/, group_vars/ "
-            "and ansible.cfg next to it are picked up."
+            "ansible/site.yml, or an absolute path inside a Git source, e.g. "
+            "/sources/playbooks/site.yml. It runs from its own folder, so roles/, "
+            "group_vars/ and ansible.cfg next to it are picked up."
         ),
         json_schema_extra={"x_placeholder": "site.yml"},
     )
@@ -380,12 +385,26 @@ class AnsiblePlaybookConfig(ContainerExecutionConfig):
     )
 
 
-def _relative_path_error(field_name: str, value: object) -> str | None:
+def _relative_path_error(
+    field_name: str, value: object, sources: list[GitSource] | None = None
+) -> str | None:
+    """Why ``value`` is not a usable file path, or ``None``.
+
+    A relative path names a flow attachment; an absolute one must lie inside
+    the mount of one of the step's Git ``sources``.
+    """
     if not isinstance(value, str) or not value.strip():
         return f"'{field_name}' must be a non-empty relative path"
     path = value.strip()
-    if path.startswith("/") or "\\" in path or "\0" in path:
+    if "\\" in path or "\0" in path:
         return f"'{field_name}' must be a relative path among the flow attachments"
+    if path.startswith("/"):
+        if ".." in path.split("/") or resolve_under_sources(path, sources or []) is None:
+            return (
+                f"'{field_name}' must be a relative path among the flow attachments, "
+                "or an absolute path inside one of the step's Git sources"
+            )
+        return None
     if ".." in path.split("/"):
         return f"'{field_name}' must not contain '..'"
     return None
@@ -786,17 +805,22 @@ class AnsiblePlaybookHandler(BaseHandler):
         errors = super().validate_config(config)
         if errors:
             return errors
+        try:
+            sources = parse_sources(config.get("sources"))
+        except SourceError as e:
+            errors.append(f"'sources': {e}")
+            sources = []
         for field_name in ("playbook",):
-            error = _relative_path_error(field_name, config.get(field_name))
+            error = _relative_path_error(field_name, config.get(field_name), sources)
             if error:
                 errors.append(error)
         requirements = config.get("requirements_file")
         if isinstance(requirements, str) and requirements.strip():
-            error = _relative_path_error("requirements_file", requirements)
+            error = _relative_path_error("requirements_file", requirements, sources)
             if error:
                 errors.append(error)
         for index, source in enumerate(config.get("extra_inventory") or []):
-            error = _relative_path_error(f"extra_inventory[{index}]", source)
+            error = _relative_path_error(f"extra_inventory[{index}]", source, sources)
             if error:
                 errors.append(error)
         for field_name in ("tags", "skip_tags"):

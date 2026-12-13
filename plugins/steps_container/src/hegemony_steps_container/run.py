@@ -32,7 +32,12 @@ from hegemony_step_sdk import (
     HandlerTargeting,
     ImageCache,
     OutputField,
+    SourceError,
+    StagedSource,
     StepKind,
+    parse_sources,
+    remove_staging,
+    stage_sources,
 )
 from hegemony_step_sdk.trust import (
     CONTAINER_CA_BUNDLE,
@@ -508,6 +513,19 @@ class RunContainerConfig(BaseModel):
             "default."
         ),
         json_schema_extra={"x_widget": "mounted-step-outputs", "x_col_span": 2},
+    )
+    sources: list[dict[str, Any]] | None = Field(
+        default=None,
+        title="Git sources",
+        description=(
+            "Folders of registered Git repositories, copied read-only into the container. "
+            "One entry per folder: kind (git), repository (its name on the platform), ref "
+            "(branch, tag or commit; blank for the repository's branch), path (folder; "
+            "blank for the whole tree) and mount (absolute path in the container; defaults "
+            "to /sources/<repository>). The run pins each branch to one commit when it "
+            "starts, so every step sees the same files."
+        ),
+        json_schema_extra={"x_advanced": True, "x_col_span": 2},
     )
     # Rendered by the editor's attachments widget; the selection is stored as
     # step-level data (mounted_files on the step, resolved to ctx.mounted_files),
@@ -1249,6 +1267,7 @@ def _container_run_result(ctx: HandlerContext, outcome: ContainerJobResult) -> H
     output: dict[str, Any] = {
         "stdout": outcome.stdout[:MAX_CHAIN_OUTPUT_CHARS],
         "stderr": outcome.stderr[:MAX_CHAIN_OUTPUT_CHARS],
+        "sources": outcome.sources,
     }
     evidence = list(outcome.evidence)
     data, problem = _read_output_data(outcome.collected)
@@ -1326,6 +1345,12 @@ _OUTPUT_FIELDS = (
     OutputField("stderr", "Standard error (first 4096 characters)", "string"),
     OutputField(
         "data", "Contents of /hegemony/out/output.json, when the container wrote it", "object"
+    ),
+    OutputField(
+        "sources",
+        "The Git sources copied in (empty without any): repository, ref, path, mount, "
+        "commit_sha, file_count and size_bytes",
+        "list",
     ),
 )
 
@@ -1665,6 +1690,11 @@ class RunContainerHandler(BaseHandler):
                             f"'mount_step_artifacts[{i}].kind' must be a non-empty string"
                         )
 
+        try:
+            parse_sources(config.get("sources"))
+        except SourceError as e:
+            errors.append(f"'sources': {e}")
+
         return errors
 
     def build_docker_args(
@@ -2002,6 +2032,8 @@ class RunContainerHandler(BaseHandler):
         artifact_staging_dir: str | None = None
         generated_artifacts_staging_dir: str | None = None
         step_outputs_staging_dir: str | None = None
+        sources_staging_dir: str | None = None
+        staged_sources: list[StagedSource] = []
         root_dirs_staging_parent: str | None = None
         root_dirs_staging_dir: str | None = None
 
@@ -2091,6 +2123,64 @@ class RunContainerHandler(BaseHandler):
                     success=False,
                     error=f"Failed to provision attachments: {e}",
                     summary="Attachment provisioning failed",
+                )
+
+            # 3b. Pinned Git sources: downloaded from the platform (never from
+            # Git), unpacked read-only in a staging tree laid out as the
+            # container sees it, and copied to the container's / after create.
+            try:
+                git_sources = parse_sources(config.get("sources"))
+                runner_roots = {
+                    working_dir,
+                    attachments_path,
+                    artifacts_path,
+                    new_artifacts_path,
+                    step_outputs_path,
+                }
+                for source in git_sources:
+                    clash = next(
+                        (
+                            root
+                            for root in sorted(runner_roots)
+                            if source.mount == root
+                            or source.mount.startswith(root + "/")
+                            or root.startswith(source.mount + "/")
+                        ),
+                        None,
+                    )
+                    if clash is not None:
+                        raise SourceError(
+                            f"source {source.repository!r} mounted at {source.mount} "
+                            f"overlaps the step's own folder {clash}"
+                        )
+                if git_sources:
+                    sources_staging_dir = tempfile.mkdtemp(prefix="hegemony-sources-")
+                    staged_sources = await stage_sources(
+                        services, ctx.run_id, git_sources, sources_staging_dir
+                    )
+                    logger.info(
+                        "Git sources provisioned",
+                        extra={
+                            "run_id": ctx.run_id,
+                            "step_id": ctx.step_id,
+                            "step_run_id": ctx.step_run_id,
+                            "sources": [s.as_output() for s in staged_sources],
+                        },
+                    )
+            except Exception as e:
+                logger.warning(
+                    "Failed to provision Git sources",
+                    extra={
+                        "run_id": ctx.run_id,
+                        "step_id": ctx.step_id,
+                        "step_run_id": ctx.step_run_id,
+                        "error": str(e),
+                    },
+                )
+                return HandlerResult(
+                    success=False,
+                    error=f"Failed to provision Git sources: {e}",
+                    summary="Source provisioning failed",
                 )
 
             # 4. Best-effort snapshot of completed step outputs for filesystem access.
@@ -2579,6 +2669,20 @@ class RunContainerHandler(BaseHandler):
                         summary="Attachment provisioning failed",
                     )
 
+            if sources_staging_dir and any(os.scandir(sources_staging_dir)):
+                cp_proc = await self._run_docker(
+                    docker_bin,
+                    ["cp", f"{sources_staging_dir}/.", f"{container_name}:/"],
+                    env=docker_env,
+                    timeout=max(deadline - time.monotonic(), 1),
+                )
+                if cp_proc.returncode != 0:
+                    return HandlerResult(
+                        success=False,
+                        error=f"Failed to copy Git sources into container: {cp_proc.stderr[:500]}",
+                        summary="Source provisioning failed",
+                    )
+
             if step_outputs_staging_dir and any(os.scandir(step_outputs_staging_dir)):
                 cp_proc = await self._run_docker(
                     docker_bin,
@@ -3060,6 +3164,7 @@ class RunContainerHandler(BaseHandler):
                 skipped_artifacts=len(skipped_generated_artifacts),
                 collected=collected,
                 collect_errors=collect_errors,
+                sources=[source.as_output() for source in staged_sources],
                 image_digest=image_digest,
                 image_id=image_id,
                 image_local_id=identity.local_id,
@@ -3151,6 +3256,12 @@ class RunContainerHandler(BaseHandler):
                     shutil.rmtree(step_outputs_staging_dir, ignore_errors=True)
             except Exception as e:
                 logger.warning(f"Cleanup: step outputs staging removal failed: {e}")
+
+            try:
+                if sources_staging_dir:
+                    remove_staging(sources_staging_dir)
+            except Exception as e:
+                logger.warning(f"Cleanup: Git sources staging removal failed: {e}")
 
             try:
                 if root_dirs_staging_parent and os.path.exists(root_dirs_staging_parent):

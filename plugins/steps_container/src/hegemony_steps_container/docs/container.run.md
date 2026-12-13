@@ -183,12 +183,32 @@ runs. Pass such values in Environment Variables and read them as `"$NAME"`.
 Environment variables are passed through except keys starting with
 `HEGEMONY_`, which are reserved and ignored.
 
+## Git Sources
+
+Git sources put folders of the organization's registered Git repositories
+into the container. Each entry names a repository, a ref (blank for the
+repository's branch), a folder inside it (blank for the whole tree) and,
+optionally, a mount: the absolute path it appears at, by default
+`/sources/<repository>`. A repository name with a `/` needs a mount. Mounts
+may not overlap each other or the step's own folders (working directory,
+attachments, artifacts, step outputs).
+
+The platform pins every source to one commit when the run starts, so every
+step and every retry of the run reads the same files, and a push in the
+meantime changes nothing. A ref or folder cannot use templates for that
+reason. The files arrive read-only for any user but root; copy them first
+to change them. A platform that does not serve run sources fails the step
+and names the upgrade it needs.
+
 ## Output
 
 Later steps can read `steps.NODE_ID.output.stdout` and
 `steps.NODE_ID.output.stderr`, each capped at 4096 characters, and
 `steps.NODE_ID.output.data` when the container wrote
-`/hegemony/out/output.json`. The full output is stored as a `container_output` evidence
+`/hegemony/out/output.json`. With Git sources,
+`steps.NODE_ID.output.sources` lists each one with the commit it was
+pinned to (`repository`, `ref`, `path`, `mount`, `commit_sha`,
+`file_count`, `size_bytes`), an empty list without any. The full output is stored as a `container_output` evidence
 artifact - stdout and stderr each capped at 2.5 MB (half of a 5 MB budget),
 with a truncation marker beyond that - that also records the exit code, image and its digest, duration, and the separated
 stdout/stderr streams. Text files harvested from the new-artifacts folder are
