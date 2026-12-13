@@ -107,6 +107,122 @@ request, and a pull request is not merged while CI is red:
   command on every pull request to `main` and on every push to
   it.
 
+### Device and runner integration tests
+
+The tests under `tests/integration/network`, `tests/integration/runners` and
+`tests/integration/containerlab` drive the steps against real servers in
+throwaway Docker containers. They carry the `integration` marker and skip
+themselves in a plain `uv run pytest`; `scripts/run_device_integration.py`
+starts a suite's containers on loopback (or a Docker network of the run's own),
+with passwords and keys made for the run, runs the suite with pytest and
+removes everything it started, pass or fail:
+
+```bash
+task test:integration:network   # netcli, netconf, shell, probe steps; the three transports
+task test:integration:runners   # container.run, ansible.playbook, tf.plan/tf.apply
+task test:integration:srlinux   # netcli and NETCONF on Nokia SR Linux (containerlab)
+# the same without Task, with pytest arguments after the second --
+uv run python scripts/run_device_integration.py network -- -k netconf
+```
+
+- `network` builds the lab image in `tests/integration/network/netlab`
+  (FRRouting's vtysh behind OpenSSH, a shell user, snmpd, nginx with a
+  certificate made for the run, a Dante SOCKS5 proxy, dnsmasq) and starts a
+  netopeer2 NETCONF server with the YANG module in
+  `tests/integration/network/netconf`. A few probe tests reach the lab
+  container by its own address, which needs a Linux Docker host.
+- `runners` uses the Docker daemon the script runs against (`DOCKER_HOST`) as
+  the steps' sandbox daemon. The tools run in the steps' default images;
+  `--ansible-image` and `--tofu-image` test other ones, and
+  `--build-runner-images` builds both from `images/` first (OpenTofu compiles
+  from source: slow). The steps always pull their image, so the script pushes
+  the built images to a registry on loopback it starts for the run; an image
+  given with `--ansible-image` or `--tofu-image` must be pullable too.
+- `srlinux` runs containerlab from its release image and needs a privileged
+  Docker host with the kernel modules containerlab checks for (a GitHub
+  ubuntu runner has them; most containers and Docker Desktop do not).
+  `--image` picks the SR Linux release.
+
+`--netlab-image` and `--netconf-image` reuse images you already have. CI runs
+the same script in `.github/workflows/integration-network.yml` and
+`.github/workflows/integration-runners.yml`: on a pull request only the suites
+its changes can affect (`scripts/device_integration_scope.py`), all of them on
+every push to `main`, and nightly also with the newest server images, SR Linux
+and the runner images built from `images/`.
+
+### Integration tests of the steps that call outside systems
+
+`tests/integration/external/` runs the steps that reach an outside system
+against a real one, through `BaseHandler.execute` as a worker runs them, and
+checks every write by reading the system back. Only the platform around the
+step is stood in for (`live.py`: secret references, the egress gate, the
+organization's trusted CAs). Each module carries the `integration` marker and
+skips itself until its variables are set, so plain `uv run pytest` stays
+offline. A script starts the server, sets the variables, runs the module and
+removes everything it started; CI runs the same script as the task:
+
+| Step | Real system | Command |
+| --- | --- | --- |
+| `http.request` | go-httpbin on HTTP and on HTTPS with a CA made for the run | `task test:integration:http` |
+| `git.commit` | Gitea over HTTPS; git runs in the step's runner image through the real container runner on the local Docker daemon | `task test:integration:git` |
+| `secret.write` | OpenBao or Vault dev server, standing in for the platform's secret store as `apps/api/services/step_secrets.py` uses it | `task test:integration:openbao`, `task test:integration:vault` |
+| `netbox.*` | NetBox from a source checkout, with PostgreSQL and Redis in Docker | `task test:integration:netbox NETBOX=... NETBOX_PYTHON=...` |
+| `jira.*` | a Jira Cloud test site | `task test:integration:jira-cloud` |
+| `servicenow.change.*` | a ServiceNow test instance | `task test:integration:servicenow-cloud` |
+
+The Docker servers bind to `127.0.0.1` on ports Docker picks, so the tests let
+the steps reach loopback for that run only. `git.commit` reaches Gitea as
+`gitea.it.test` on a network made for the run, as the platform attaches a step
+to its egress network; the runner image must come from a registry, since the
+runner always pulls. For NetBox, check out a release and install its
+requirements in an interpreter of its own, as
+[hegemony-inventory-plugins](https://github.com/hegemony-sh/hegemony-inventory-plugins)
+does (the NetBox runner and seed are adapted from there):
+
+```bash
+git clone --depth 1 --branch v4.7.7 https://github.com/netbox-community/netbox.git ~/src/netbox
+sed -E -i 's/^psycopg\[c([],])/psycopg[binary\1/' ~/src/netbox/requirements.txt
+uv venv --python 3.12 ~/src/netbox-venv
+VIRTUAL_ENV=~/src/netbox-venv uv pip install -r ~/src/netbox/requirements.txt
+task test:integration:netbox NETBOX=~/src/netbox NETBOX_PYTHON=~/src/netbox-venv/bin/python
+```
+
+`.github/workflows/integration-external.yml` runs the Docker and NetBox jobs
+on GitHub-hosted runners (never `CI_RUNNER`) with the pinned versions on every
+push to `main`, nightly and by hand, and on a pull request only the jobs its
+changes can affect (`scripts/integration_scope_external.py`). NetBox runs
+every minor version hegemony-inventory-plugins tests. The nightly run adds
+each server's newest release; when it passes, pin it.
+
+Jira Cloud and ServiceNow cannot run in a container.
+`.github/workflows/integration-external-saas.yml` runs them nightly and by
+hand from `main` only, in the `integration-saas` environment, and each job
+skips with a notice until its settings exist there:
+
+| Setting | Kind | What |
+| --- | --- | --- |
+| `HEGEMONY_IT_STEPS_JIRA_URL` | variable | the site, such as `https://example.atlassian.net` |
+| `HEGEMONY_IT_STEPS_JIRA_EMAIL` | secret | the test account's email |
+| `HEGEMONY_IT_STEPS_JIRA_API_TOKEN` | secret | its API token |
+| `HEGEMONY_IT_STEPS_JIRA_PROJECT` | variable, optional | the test project's key, `HSTEP` by default |
+| `HEGEMONY_IT_STEPS_JIRA_STATUS` | variable, optional | a status the first status leads to, `In Progress` by default |
+| `HEGEMONY_IT_STEPS_SERVICENOW_URL` | variable | the instance, such as `https://dev12345.service-now.com` |
+| `HEGEMONY_IT_STEPS_SERVICENOW_USERNAME` | secret | the test user |
+| `HEGEMONY_IT_STEPS_SERVICENOW_PASSWORD` | secret | its password |
+
+The Jira account needs a project of its own for these tests, with the `Task`
+issue type and a workflow from the first status to the status above (Jira's
+default workflows have one), and may browse, create, edit, comment on,
+transition and delete issues there. The ServiceNow user needs the `itil` role
+and the right to delete change requests (`admin` on a personal developer
+instance). Each test deletes what it created, pass or fail; an issue or change
+request a crashed run left (labelled `hegemony-it`, or with `[hegemony-it]` in
+its short description) is deleted by the next run. Set the same variables in
+your shell to run the tasks locally.
+
+`inventory.sync` has no test here: it never reaches a source of truth, only
+the platform's `sync_inventory` service, so its unit tests cover it.
+
 ### Fuzzing
 
 The Atheris targets in `fuzz/*_fuzzer.py` exercise code that reads input a

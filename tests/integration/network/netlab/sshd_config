@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+# SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Password login for the run's own users only. The container listens on
+# loopback (or on the run's own Docker network) and lives for one test run.
+Port 22
+PermitRootLogin no
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+AllowUsers admin ops
+PrintMotd no
+Subsystem sftp internal-sftp

@@ -57,6 +57,79 @@ tasks:
     cmds:
       - uv run pytest -v --tb=short
 
+  # ── Device and runner integration tests ─────────────────────────────────
+  # Real servers in throwaway Docker containers (scripts/run_device_integration.py,
+  # which the integration-network and integration-runners workflows also run).
+  # Extra arguments go to the script, e.g. `task test:integration:network -- -- -k netconf`.
+  test:integration:network:
+    desc: Run the netcli, netconf, shell, probe and transport integration tests (Docker)
+    cmds:
+      - uv run python scripts/run_device_integration.py network {{.CLI_ARGS}}
+
+  test:integration:runners:
+    desc: Run the container.run, ansible.playbook and tf.* integration tests (Docker)
+    cmds:
+      - uv run python scripts/run_device_integration.py runners {{.CLI_ARGS}}
+
+  test:integration:srlinux:
+    desc: Run netcli and NETCONF against Nokia SR Linux in containerlab (privileged Docker)
+    cmds:
+      - uv run python scripts/run_device_integration.py srlinux {{.CLI_ARGS}}
+  # ── end device and runner integration tests ─────────────────────────────
+
+  # --- Integration tests of the steps that call outside systems -------------
+  # (tests/integration/external; see CONTRIBUTING.md, "Integration tests")
+
+  test:integration:http:
+    desc: "Run http.request against go-httpbin (HTTP and HTTPS) in Docker. Usage: task test:integration:http [IMAGE=ghcr.io/mccutchen/go-httpbin:2.26.0]"
+    cmds:
+      - uv run python scripts/run_integration_external.py http {{if .IMAGE}}--image {{.IMAGE}}{{end}} -- {{.CLI_ARGS}}
+
+  test:integration:git:
+    desc: "Run git.commit against Gitea in Docker, with git in the step's runner image. Usage: task test:integration:git [IMAGE=gitea/gitea:1.25] [RUNNER_IMAGE=ghcr.io/hegemony-sh/git-runner:0.61]"
+    cmds:
+      - uv run python scripts/run_integration_external.py git {{if .IMAGE}}--image {{.IMAGE}}{{end}} {{if .RUNNER_IMAGE}}--runner-image {{.RUNNER_IMAGE}}{{end}} -- {{.CLI_ARGS}}
+
+  test:integration:openbao:
+    desc: "Run secret.write against an OpenBao dev server in Docker. Usage: task test:integration:openbao [IMAGE=openbao/openbao:2.7]"
+    cmds:
+      - uv run python scripts/run_integration_external.py openbao {{if .IMAGE}}--image {{.IMAGE}}{{end}} -- {{.CLI_ARGS}}
+
+  test:integration:vault:
+    desc: "Run secret.write against a Vault dev server in Docker. Usage: task test:integration:vault [IMAGE=hashicorp/vault:1.21]"
+    cmds:
+      - uv run python scripts/run_integration_external.py vault {{if .IMAGE}}--image {{.IMAGE}}{{end}} -- {{.CLI_ARGS}}
+
+  test:integration:netbox:
+    desc: "Run the NetBox steps against a NetBox source checkout, with PostgreSQL and Redis in Docker. Usage: task test:integration:netbox NETBOX=~/src/netbox NETBOX_PYTHON=~/src/netbox-venv/bin/python"
+    requires:
+      vars: [NETBOX, NETBOX_PYTHON]
+    cmds:
+      - uv run python scripts/run_netbox_integration.py --docker-services --netbox {{.NETBOX}} --netbox-python {{.NETBOX_PYTHON}} -- {{.CLI_ARGS}}
+
+  test:integration:jira-cloud:
+    desc: "Run the Jira steps against a Jira Cloud test site; creates and deletes issues. Needs HEGEMONY_IT_STEPS_JIRA_URL, _EMAIL and _API_TOKEN (and optionally _PROJECT, _STATUS)"
+    requires:
+      vars: [HEGEMONY_IT_STEPS_JIRA_URL, HEGEMONY_IT_STEPS_JIRA_EMAIL, HEGEMONY_IT_STEPS_JIRA_API_TOKEN]
+    cmds:
+      - uv run pytest tests/integration/external/test_ext_jira_integration.py -m integration -v --tb=short {{.CLI_ARGS}}
+
+  test:integration:servicenow-cloud:
+    desc: "Run the ServiceNow steps against a test instance; creates and deletes change requests. Needs HEGEMONY_IT_STEPS_SERVICENOW_URL, _USERNAME and _PASSWORD"
+    requires:
+      vars: [HEGEMONY_IT_STEPS_SERVICENOW_URL, HEGEMONY_IT_STEPS_SERVICENOW_USERNAME, HEGEMONY_IT_STEPS_SERVICENOW_PASSWORD]
+    cmds:
+      - uv run pytest tests/integration/external/test_ext_servicenow_integration.py -m integration -v --tb=short {{.CLI_ARGS}}
+
+  test:integration:external:
+    desc: Run every Docker-based external-system integration test against its default image (NetBox and the cloud services have their own tasks)
+    cmds:
+      - task: test:integration:http
+      - task: test:integration:git
+      - task: test:integration:openbao
+      - task: test:integration:vault
+  # --- end of external-system integration tests ------------------------------
+
   reuse:lint:
     desc: Verify REUSE 3.3 SPDX compliance
     cmds:
