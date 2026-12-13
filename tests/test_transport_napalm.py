@@ -732,6 +732,84 @@ async def test_ios_commit_never_saves_the_sessions_own_file_prompt_quiet(candida
         assert cli.sent.count("no file prompt quiet") == 1
 
 
+def _ios_session(cli: _Cli, *, had_prompt: bool = False) -> tuple[Any, Any]:
+    """A session on NAPALM's IOS driver whose file operations and commits are stubbed."""
+    if had_prompt:
+        cli.replies["show running-config | include ^file prompt"] = "file prompt quiet"
+    cli.replies["show archive config rollback timer"] = "No Rollback Confirmed Change pending"
+    driver = _real_driver("ios", cli)
+    napalm_transport._keep_file_prompt(driver)
+
+    def load_merge_candidate(config: str) -> None:
+        # Loading is a file operation: NAPALM turns the prompt off for it.
+        if driver.auto_file_prompt and not driver.prompt_quiet_configured:
+            cli.send_config_set(["file prompt quiet"])
+            driver.prompt_quiet_changed = driver.prompt_quiet_configured = True
+
+    driver.load_merge_candidate = load_merge_candidate
+    driver.compare_config = lambda: ""  # NAPALM drops every "file prompt quiet" line
+    driver.commit_config = lambda message="", revert_in=None: None
+    driver.confirm_commit = lambda: cli.save_config()
+    driver._commit_handler = lambda command: cli.send_command(command)
+    session = napalm_transport.NapalmDriverSession(_transport(22, FakeVerifier()), "ios", driver)
+    return session, driver
+
+
+@pytest.mark.parametrize(
+    ("candidate", "had_prompt", "diff"),
+    [
+        ("file prompt quiet\n", False, "+file prompt quiet"),
+        ("file prompt quiet\n", True, ""),
+        ("hostname r1\n", False, ""),
+    ],
+)
+async def test_an_ios_candidate_that_sets_file_prompt_quiet_shows_in_the_diff(
+    candidate, had_prompt, diff
+):
+    session, _ = _ios_session(_Cli(), had_prompt=had_prompt)
+
+    await session.load_config(candidate)
+
+    assert await session.compare_config() == diff
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+async def test_an_unconfirmed_ios_commit_leaves_the_prompt_the_sessions_own(confirmed):
+    cli = _Cli()
+    session, _ = _ios_session(cli)
+
+    await session.load_config("file prompt quiet\nhostname r2\n")
+    await session.commit_config(revert_in=60)
+    if confirmed:
+        await session.confirm_commit()
+    else:
+        await session.cancel_pending_commit()
+    await session.close()
+
+    if confirmed:
+        # The confirmed change sets it: saved, and close() leaves it.
+        assert "<save>" in cli.sent
+        assert "no file prompt quiet" not in cli.sent
+    else:
+        # Rolled back: what the session turned on goes again.
+        assert "configure revert now" in cli.sent
+        assert cli.sent.count("no file prompt quiet") == 1
+
+
+def test_a_failed_prompt_removal_leaves_it_for_close_to_try_again():
+    class _RefusingCli(_Cli):
+        def send_config_set(self, commands: list[str], *args: Any, **kwargs: Any) -> str:
+            raise TimeoutError("no prompt")
+
+    driver = _real_driver("ios", _RefusingCli())
+    driver.prompt_quiet_changed = True
+
+    with pytest.raises(TimeoutError):
+        napalm_transport._settle_file_prompt(driver)
+
+    assert driver.prompt_quiet_changed is True
+
+
 async def test_a_cancelled_close_still_closes_the_connection():
     release = asyncio.Event()
     closed: list[bool] = []

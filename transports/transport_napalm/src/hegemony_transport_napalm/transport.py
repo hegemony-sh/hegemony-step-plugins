@@ -92,6 +92,8 @@ _CHECK_REPLIES = "_hegemony_check_replies"
 #: Set on an IOS driver whose loaded candidate sets ``file prompt quiet``.
 _CANDIDATE_SETS_PROMPT = "_hegemony_candidate_sets_prompt"
 _SETS_PROMPT = re.compile(r"^\s*file prompt quiet\s*$", re.MULTILINE)
+#: Set on an IOS driver whose device had ``file prompt quiet`` before the session.
+_HAD_PROMPT = "_hegemony_had_file_prompt"
 
 
 #: Secrets NAPALM's own sanitizing leaves in a configuration text. Its Cisco
@@ -266,8 +268,23 @@ class NapalmDriverSession:
         await self._call(_load)
 
     async def compare_config(self) -> str:
-        diff = await self._call(lambda driver: driver.compare_config())
-        return diff or ""
+        name = self.driver
+
+        def _compare(driver: Any) -> str:
+            diff = str(driver.compare_config() or "")
+            # NAPALM drops every "file prompt quiet" line from an IOS diff,
+            # since the session turns it on for itself; a candidate that
+            # sets it on a device without it still changes the device.
+            if (
+                name == "ios"
+                and getattr(driver, _CANDIDATE_SETS_PROMPT, False)
+                and not getattr(driver, _HAD_PROMPT, True)
+                and "file prompt quiet" not in diff
+            ):
+                diff = f"{diff.rstrip()}\n+file prompt quiet".lstrip()
+            return diff
+
+        return await self._call(_compare)
 
     async def _checked(self, operation: str, func: Callable[[Any], _T]) -> _T:
         """Run ``func`` with the device's command replies checked for a refusal."""
@@ -295,9 +312,11 @@ class NapalmDriverSession:
     async def commit_config(self, *, message: str = "", revert_in: int | None = None) -> None:
         def _commit(driver: Any) -> None:
             driver.commit_config(message=message, revert_in=revert_in)
-            if getattr(driver, _CANDIDATE_SETS_PROMPT, False):
+            if revert_in is None and getattr(driver, _CANDIDATE_SETS_PROMPT, False):
                 # The committed change sets it: the driver's close() must not
-                # take it away again.
+                # take it away again. A confirmed commit keeps it the
+                # session's until it is confirmed (the save then settles
+                # it), so a rolled-back one still has it removed.
                 driver.prompt_quiet_changed = False
 
         await self._checked("commit", _commit)
@@ -321,7 +340,12 @@ class NapalmDriverSession:
         await self._checked("confirm", _confirm)
 
     async def rollback(self) -> None:
-        await self._checked("rollback", lambda driver: driver.rollback())
+        def _rollback(driver: Any) -> None:
+            # Whatever the candidate set is being undone.
+            setattr(driver, _CANDIDATE_SETS_PROMPT, False)
+            driver.rollback()
+
+        await self._checked("rollback", _rollback)
 
     async def cancel_pending_commit(self) -> None:
         # The platforms' own commands for "undo the pending confirmed commit".
@@ -331,6 +355,7 @@ class NapalmDriverSession:
         name = self.driver
 
         def _cancel(driver: Any) -> None:
+            setattr(driver, _CANDIDATE_SETS_PROMPT, False)
             if name == "eos":
                 session = getattr(driver, "config_session", None)
                 if not session:
@@ -511,7 +536,9 @@ def _keep_file_prompt(driver: Any) -> None:
     it itself.
     """
     output = str(driver.device.send_command("show running-config | include ^file prompt") or "")
-    if re.search(r"^file prompt quiet\b", output, re.MULTILINE):
+    had_prompt = bool(re.search(r"^file prompt quiet\b", output, re.MULTILINE))
+    setattr(driver, _HAD_PROMPT, had_prompt)
+    if had_prompt:
         driver.auto_file_prompt = False
     connection = driver.device
     save_config = connection.save_config
@@ -527,10 +554,12 @@ def _settle_file_prompt(driver: Any) -> None:
     """End the session's own ``file prompt quiet`` before the configuration is saved."""
     if not (driver.auto_file_prompt and driver.prompt_quiet_changed):
         return
-    driver.prompt_quiet_changed = False
     if getattr(driver, _CANDIDATE_SETS_PROMPT, False):
+        driver.prompt_quiet_changed = False
         return  # the change sets it: it stays, and is saved
     driver.device.send_config_set(["no file prompt quiet"])
+    # Only once it is gone: if removing it failed, close() still tries.
+    driver.prompt_quiet_changed = False
     # A later file operation turns it on again, for the session only.
     driver.prompt_quiet_configured = None
 
