@@ -37,6 +37,9 @@ class FakeDevice:
         self.timer_fires_before_check = False
         self.rollbacks_by_timer = False
         self.timer_fires_after_check = False
+        #: Another run's confirmed change goes pending right after the step
+        #: checked that none was.
+        self.other_change_races_in = False
         self.rollback_calls = 0
         self.startup = list(self.running)
         self.big_result = 0
@@ -98,6 +101,11 @@ class FakeSession:
             raise NotImplementedError("Commit confirm has not been implemented on this platform.")
         if revert_in is not None and self.device.pending:
             # NAPALM's IOS and EOS drivers refuse before touching the device.
+            if self.driver == "ios":
+                raise RuntimeError(
+                    "CommandErrorException: Configuration session already in progress, "
+                    "cannot perform configuration actions"
+                )
             raise RuntimeError("CommitError: Pending commit confirm already in process!")
         if self.device.commit_times_out == "before":
             raise TimeoutError("Timed out after 30 seconds reading the device's answer")
@@ -116,6 +124,11 @@ class FakeSession:
 
     async def has_pending_commit(self) -> bool:
         pending = self.device.pending
+        if self.device.other_change_races_in:
+            self.device.other_change_races_in = False
+            self.device.before_commit = list(self.device.running)
+            self.device.running = [*self.device.running, "ntp server 192.0.2.1"]
+            self.device.pending = True
         if pending and self.device.timer_fires_after_check:
             # The race: the timer fires right after the step sees "pending".
             self.device.running = list(self.device.before_commit or self.device.running)
@@ -394,6 +407,28 @@ async def test_another_pending_confirmed_change_is_left_alone(driver):
     entry = result.output["devices"]["r1"]
     assert not entry.get("committed") and not entry.get("rolled_back")
     assert services.sessions[0].candidate is None and services.sessions[0].closed
+
+
+@pytest.mark.parametrize("driver", ["ios", "eos"])
+async def test_another_change_pending_just_before_the_commit_is_left_alone(driver):
+    # The race between the check and the commit: NAPALM refuses the commit,
+    # and the recovery must not take the other change for the step's own.
+    device = FakeDevice("r1", driver=driver)
+    device.other_change_races_in = True
+    services = FakeServices(device)
+
+    result = await NapalmConfigHandler().execute(
+        _ctx({"config": "interface Loopback100", "revert_in_seconds": 120}, services)
+    )
+
+    assert not result.success
+    assert "went pending on the device just before the commit" in (result.error or "")
+    assert device.pending
+    assert device.running == ["hostname r1", "ntp server 192.0.2.1"]
+    assert device.commits == 0
+    entry = result.output["devices"]["r1"]
+    assert not entry.get("committed") and not entry.get("rolled_back")
+    assert services.sessions[0].candidate is None
 
 
 async def test_a_confirmed_commit_that_cuts_the_device_off_is_rolled_back():

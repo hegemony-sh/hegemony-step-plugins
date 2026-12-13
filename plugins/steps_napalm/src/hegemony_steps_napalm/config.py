@@ -128,6 +128,22 @@ CHANGE_OUTPUT_FIELDS = (
 )
 
 
+# NAPALM 5.2 refuses a timed commit while another one is pending, before it
+# sends anything: EOS (eos.py) with CommitError, IOS (ios.py) with
+# CommandErrorException. Matching the message is crude, but the exception
+# types are shared with failures that may have reached the device.
+_PENDING_REFUSALS = (
+    "Pending commit confirm already in process",
+    "Configuration session already in progress",
+)
+
+
+def _refused_for_another_pending(exc: BaseException) -> bool:
+    """Whether NAPALM refused a timed commit because another one is pending."""
+    text = str(exc)
+    return any(marker in text for marker in _PENDING_REFUSALS)
+
+
 class NapalmConfigHandler(BaseHandler):
     """Change each device's configuration with NAPALM: diff, then commit or discard."""
 
@@ -270,6 +286,18 @@ class NapalmConfigHandler(BaseHandler):
         try:
             await session.commit_config(revert_in=revert_in)
         except Exception as exc:
+            if _refused_for_another_pending(exc):
+                # Another change went pending after the check above. The
+                # driver refused before sending anything, so that change is
+                # not this step's: leave it alone.
+                await log_line(ctx, device, "another confirmed change is pending; discard_config")
+                with contextlib.suppress(Exception):
+                    await session.discard_config()
+                raise NapalmStepError(
+                    "another confirmed change went pending on the device just before the "
+                    "commit; nothing was committed. Confirm or cancel it, or wait for its "
+                    "timer, then run the step again"
+                ) from exc
             # The device may have applied it and started its timer before
             # the call failed (a reply that timed out, say).
             left = await self._after_failed_commit(ctx, device, session, outcome, revert_in)
