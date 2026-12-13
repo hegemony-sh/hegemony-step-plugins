@@ -29,6 +29,13 @@ What it returns to is what the NAPALM driver saved at that commit:
 A device with nothing saved (no NAPALM commit was ever made on it) fails
 with the driver's message.
 
+On Cisco IOS and IOS XE the saved copy is one file on flash
+(`rollback_config.txt`), which every NAPALM commit on the device
+overwrites. Run only one `napalm.config` or `napalm.rollback` on an IOS
+device at a time: after two overlapping commits, the rollback returns to the
+state before the later one. See `napalm.config`, "One change per Cisco IOS
+device at a time".
+
 ## Output
 
 The summary reads `napalm rollback: N/M devices`.

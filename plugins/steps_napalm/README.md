@@ -22,6 +22,12 @@ Handlers:
 - `napalm.rollback` — return to the configuration before the last NAPALM
   commit.
 
+Run only one `napalm.config` or `napalm.rollback` on a Cisco IOS or IOS XE
+device at a time: NAPALM's IOS driver keeps the candidate and the rollback
+copy under fixed file names on the device's flash, so overlapping runs can
+commit each other's candidate. Nothing enforces this; the `napalm.config`
+page explains it.
+
 The platform opens the NAPALM session (`services.open_napalm`) through
 `hegemony-transport-napalm`, with the device's SSH credentials, the flow's
 egress policy, the organization's trusted host keys and the device's jump

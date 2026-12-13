@@ -59,13 +59,35 @@ What each platform needs:
   saved to the startup configuration, unless the change itself sets it; one
   that has it keeps it.
 - Arista EOS: uses configuration sessions; nothing extra is needed.
-
-On both, a line the device refuses fails the device and the candidate is
-discarded, and a commit, confirmation or rollback the device refuses is an
-error, not a success.
 - Cisco NX-OS: Merge only. Replace would copy the file with SCP, outside
   the secured session, so the device fails with that reason. Confirm Within
   is not supported either.
+
+On IOS and EOS, a line the device refuses fails the device and the candidate
+is discarded, and a commit, confirmation or rollback the device refuses is
+an error, not a success.
+
+### One change per Cisco IOS device at a time
+
+Run only one `napalm.config` or `napalm.rollback` on a Cisco IOS or IOS XE
+device at a time, whether from one flow or several. Nothing stops two runs
+from overlapping, so arrange it in the flows: target each IOS device from
+one step at a time, and do not schedule flows that change the same IOS
+devices to run at once.
+
+The reason is that NAPALM's IOS driver keeps its working files under fixed
+names on the device's flash: the candidate (`candidate_config.txt` for
+Replace, `merge_config.txt` for Merge) and the copy it restores on rollback
+(`rollback_config.txt`). Two sessions to the same device share them. If a
+second run loads its candidate after the first compared its own, the first
+commits the second's candidate, while its recorded difference still shows
+its own. A second commit also overwrites the rollback copy, so a later
+`napalm.rollback` returns to the state before the second commit, not the
+first.
+
+Arista EOS keeps each candidate in a configuration session of its own, so
+overlapping runs cannot swap candidates there. They can still change the
+same lines, and the last commit wins.
 
 Max Parallel Devices defaults to 1, so devices change one after another.
 Connect Timeout (sec), Command Timeout (sec) and Allow legacy SSH are
