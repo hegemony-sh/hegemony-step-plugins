@@ -51,10 +51,11 @@ class ChangeField(BaseModel):
         min_length=1,
         title="Change",
         description=(
-            "The change request's number, such as CHG0030001, or its sys_id. May use "
-            "templates such as {{ steps.change.output.number }}."
+            "The change request's sys_id, or its number such as CHG0030001. Prefer the "
+            "sys_id, such as {{ steps.change.output.sys_id }}: a number can be shared by "
+            "more than one change, and then the step fails."
         ),
-        json_schema_extra={"x_placeholder": "{{ steps.change.output.number }}"},
+        json_schema_extra={"x_placeholder": "{{ steps.change.output.sys_id }}"},
     )
 
 

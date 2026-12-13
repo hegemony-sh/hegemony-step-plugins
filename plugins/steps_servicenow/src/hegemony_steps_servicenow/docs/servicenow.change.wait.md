@@ -16,7 +16,9 @@ step has no targets.
 ## Using It
 
 The connection fields are those of `servicenow.change.create`. Change names
-the change request by number or sys_id. Until States and Until Approvals end
+the change request by sys_id or number. Prefer the sys_id: ServiceNow
+does not keep numbers unique, and the step fails on a number that more
+than one change has. Until States and Until Approvals end
 the wait with success (give one or both), Fail States and Fail Approvals
 with failure. States compare by value, such as -2 (Scheduled), or by name, approvals by
 value such as `approved`, all case ignored. Prefer state values: names

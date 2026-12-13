@@ -16,7 +16,9 @@ targets.
 ## Using It
 
 The connection fields are those of `servicenow.change.create`. Change names
-the change request by number or sys_id. Fields lists more field names to
+the change request by sys_id or number. Prefer the sys_id: ServiceNow
+does not keep numbers unique, and the step fails on a number that more
+than one change has. Fields lists more field names to
 read, such as `risk` or `start_date`. Required State lists states the change
 must be in, by name or value, case ignored; Required Approval lists approval
 values it must have, such as `approved`. Empty lists require nothing.

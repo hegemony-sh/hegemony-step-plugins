@@ -79,10 +79,12 @@ class ServiceNowApprovalConfig(ServiceNowConnection):
         min_length=1,
         title="Change",
         description=(
-            "The change request that decides: its number, such as CHG0030001, or its "
-            "sys_id. May use templates such as {{ steps.change.output.number }}."
+            "The change request that decides: its sys_id, or its number such as "
+            "CHG0030001. Prefer the sys_id, such as {{ steps.change.output.sys_id }}: "
+            "a number can be shared by more than one change, and then the approval "
+            "keeps waiting."
         ),
-        json_schema_extra={"x_placeholder": "{{ steps.change.output.number }}"},
+        json_schema_extra={"x_placeholder": "{{ steps.change.output.sys_id }}"},
     )
     use_approval_field: bool = Field(
         default=True,

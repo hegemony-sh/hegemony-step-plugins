@@ -354,6 +354,18 @@ async def test_records_a_query_did_not_ask_for_are_never_used():
     assert "holds other records" in (result.error or "")
 
 
+async def test_a_number_two_changes_share_asks_for_the_sys_id():
+    """Imported or demo records can reuse a number: neither is picked."""
+    twin = _change(sys_id="ef75a3b1b7917210693cfeb0be11a9ce", state="3", approval="approved")
+    instance = Instance(_by_number(_change(), twin))
+    result = await _run(GetChangeHandler, instance, _config(change="CHG0030001"))
+    assert result.success is False
+    assert "More than one ServiceNow change request has the number CHG0030001" in (
+        result.error or ""
+    )
+    assert "sys_id" in (result.error or "")
+
+
 async def test_a_number_nobody_has_is_not_found():
     instance = Instance(lambda request, body: _json({"result": []}))
     result = await _run(GetChangeHandler, instance, _config(change="CHG0099999"))
@@ -1275,6 +1287,14 @@ async def test_a_number_nobody_has_is_a_permanent_error():
         await _check({"change": "CHG0099999"}, lambda request, body: _json({"result": []}))
     assert caught.value.permanent is True
     assert "CHG0099999 not found" in str(caught.value)
+
+
+async def test_a_shared_number_never_decides_and_asks_for_the_sys_id():
+    twin = _change(sys_id="ef75a3b1b7917210693cfeb0be11a9ce", state="3", approval="approved")
+    with pytest.raises(ApprovalCheckError) as caught:
+        await _check({"change": "CHG0030001"}, _by_number(_change(), twin))
+    assert "More than one ServiceNow change request has the number" in str(caught.value)
+    assert "{{ steps.change.output.sys_id }}" in str(caught.value)
 
 
 async def test_a_hibernating_instance_is_transient():
