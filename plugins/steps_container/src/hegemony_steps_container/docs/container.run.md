@@ -191,7 +191,7 @@ repository's branch), a folder (blank for the whole tree) and, optionally,
 a mount: the absolute path it appears at, by default
 `/sources/<repository>`. A repository name with a `/` needs a mount. Mounts
 may not overlap each other or the step's own paths: the working directory,
-attachments, artifacts, step outputs, the shared workspace, extra mounts,
+attachments, artifacts, step outputs, the shared workspace, extra mounts, the Docker socket,
 `/hegemony`, `/run/secrets`, and the files a tool step writes.
 
 The platform pins every source to one commit when the run starts, so every

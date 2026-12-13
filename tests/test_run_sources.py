@@ -537,6 +537,7 @@ async def test_a_build_refuses_a_dockerfile_linking_out_of_the_context(
         ({}, True, "/shared/pb"),
         ({"shared_path": "/state"}, True, "/state"),
         ({"extra_mounts": ["/srv/host:/data:ro"]}, False, "/data/pb"),
+        ({"attach_docker_socket": True}, False, "/var/run"),
     ],
 )
 async def test_a_source_cannot_cover_a_mounted_folder(monkeypatch, config, shared, mount) -> None:

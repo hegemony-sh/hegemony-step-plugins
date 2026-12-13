@@ -2179,6 +2179,11 @@ class RunContainerHandler(BaseHandler):
                             else []
                         ),
                         *_extra_mount_targets(config.get("extra_mounts")),
+                        *(
+                            ["/var/run/docker.sock"]
+                            if config.get("attach_docker_socket") is True
+                            else []
+                        ),
                     )
                 }
                 for source in git_sources:
