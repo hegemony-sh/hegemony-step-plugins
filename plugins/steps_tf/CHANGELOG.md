@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.63.0 (2026-12-13)
+
+### Features
+
+- mount Git sources in container, Ansible and tf steps (4ed8e70e)
+- read Git run sources the platform pins (664cb67f)
+
+### Dependencies
+
+- hegemony-step-sdk 1.3.0
+- hegemony-steps-container 0.63.0
+
+
 ## 0.62.2 (2026-12-13)
 
 ### Bug fixes
