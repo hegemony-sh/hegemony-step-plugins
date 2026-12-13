@@ -36,7 +36,7 @@ from hegemony_steps_servicenow.comment import CommentHandler
 from hegemony_steps_servicenow.create import CreateChangeHandler, correlation_marker
 from hegemony_steps_servicenow.get import GetChangeHandler
 from hegemony_steps_servicenow.update import UpdateChangeHandler
-from hegemony_steps_servicenow.wait import WaitChangeHandler
+from hegemony_steps_servicenow.wait import MIN_POLL_INTERVAL_SECONDS, WaitChangeHandler
 from tests.integration.external.live import LiveServices, context, env, everything, needs, ref
 
 pytestmark = [
@@ -201,7 +201,11 @@ async def test_get_comment_update_wait_and_approval(instance, opened):
 
     waited = await _step(
         WaitChangeHandler,
-        {"change": sys_id, "until_states": ["Canceled"], "poll_interval_seconds": 10},
+        {
+            "change": sys_id,
+            "until_states": ["Canceled"],
+            "poll_interval_seconds": MIN_POLL_INTERVAL_SECONDS,
+        },
     )
     assert waited.success, waited.error
     assert waited.output["state"] == "Canceled"
