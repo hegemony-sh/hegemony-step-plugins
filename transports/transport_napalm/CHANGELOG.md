@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.66.0 (2026-12-13)
+
+### Dependencies
+
+- hegemony-step-sdk 1.5.0
+- hegemony-transport-netmiko 0.66.0
+
+
 ## 0.65.0 (2026-12-13)
 
 ### Features

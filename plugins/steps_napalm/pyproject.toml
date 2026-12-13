@@ -5,7 +5,7 @@
 
 [project]
 name = "hegemony-steps-napalm"
-version = "0.65.0"
+version = "0.66.0"
 description = "NAPALM step handlers (get, config with diff and confirmed commit, rollback) for Hegemony"
 readme = "README.md"
 license = "AGPL-3.0-or-later"

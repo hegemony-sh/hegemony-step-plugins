@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0 (2026-12-13, Release v0.66.0)
+
+### Features
+
+- read file-repository run sources, copied or linked (81b94de3)
+
+### Other changes
+
+- bump hegemony-step-sdk to 1.5.0 for file-repository sources (bc04ec77)
+
+
 ## 1.4.0 (2026-12-13, Release v0.65.0)
 
 ### Features

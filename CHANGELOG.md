@@ -1,3 +1,42 @@
+## [0.66.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.65.0...v0.66.0) (2026-12-13)
+
+### Features
+
+* **container:** take file-repository sources, by copy or by link ([2a5cdf2](https://github.com/hegemony-sh/hegemony-step-plugins/commit/2a5cdf20d0f4f7809e5cd8c2fd65c4df29d83fb8))
+* **sdk:** read file-repository run sources, copied or linked ([81b94de](https://github.com/hegemony-sh/hegemony-step-plugins/commit/81b94de3a71fd43f2670b449566d6845f145e946))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.5.0 | yes |
+| `hegemony-transport-support` | 0.66.0 | yes |
+| `hegemony-steps-general` | 0.66.0 | yes |
+| `hegemony-steps-probe` | 0.66.0 | yes |
+| `hegemony-steps-netcli` | 0.66.0 | yes |
+| `hegemony-steps-evidence` | 0.66.0 | yes |
+| `hegemony-steps-container` | 0.66.0 | yes |
+| `hegemony-steps-flow` | 0.66.0 | yes |
+| `hegemony-steps-shell` | 0.66.0 | yes |
+| `hegemony-steps-monitor` | 0.66.0 | yes |
+| `hegemony-steps-ansible` | 0.66.0 | yes |
+| `hegemony-steps-tf` | 0.66.0 | yes |
+| `hegemony-steps-http` | 0.66.0 | yes |
+| `hegemony-steps-secret` | 0.66.0 | yes |
+| `hegemony-steps-inventory` | 0.66.0 | yes |
+| `hegemony-steps-netbox` | 0.66.0 | yes |
+| `hegemony-steps-jira` | 0.66.0 | yes |
+| `hegemony-steps-servicenow` | 0.66.0 | yes |
+| `hegemony-steps-git` | 0.66.0 | yes |
+| `hegemony-steps-netconf` | 0.66.0 | yes |
+| `hegemony-steps-napalm` | 0.66.0 | yes, for the new `hegemony-step-sdk` version |
+| `hegemony-probe-net` | 0.66.0 | yes |
+| `hegemony-transport-netmiko` | 0.66.0 | yes |
+| `hegemony-transport-scrapli` | 0.66.0 | yes |
+| `hegemony-transport-asyncssh` | 0.66.0 | yes |
+| `hegemony-transport-napalm` | 0.66.0 | yes, for the new `hegemony-step-sdk` and `hegemony-transport-netmiko` versions |
+
 ## [0.65.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.64.0...v0.65.0) (2026-12-13)
 
 ### Features

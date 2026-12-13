@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.66.0 (2026-12-13)
+
+### Features
+
+- read file-repository run sources, copied or linked (81b94de3)
+
+### Dependencies
+
+- hegemony-step-sdk 1.5.0
+- hegemony-transport-support 0.66.0
+
+
 ## 0.65.0 (2026-12-13)
 
 ### Features
