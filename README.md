@@ -251,6 +251,12 @@ curl -fsSL https://raw.githubusercontent.com/hegemony-sh/hegemony-step-plugins/v
   | grep -m1 '^version'
 ```
 
+[hegemony.sh/docs/compatibility](https://hegemony.sh/docs/compatibility) shows,
+for the current stable Hegemony release, the release of this repository it
+pins and every package at its tested version, marked bundled in the
+platform images or optional. It is generated from that release's
+`hegemony-release.json`. The table below lists the first public pin.
+
 | Hegemony | hegemony-step-plugins |
 | --- | --- |
 | 1.0.0 | 0.33.0 |
