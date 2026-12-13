@@ -16,6 +16,7 @@ import posixpath
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import time
 from collections.abc import Awaitable, Callable
@@ -1357,6 +1358,18 @@ _OUTPUT_FIELDS = (
 )
 
 
+def _canonical_path(path: str) -> str:
+    """``path`` as one absolute, normalized folder ("//x" and "/./x" are "/x")."""
+    return posixpath.normpath("/" + path.lstrip("/"))
+
+
+def _write_sources_tar(tar_path: str, tree: str, mounts: list[str]) -> None:
+    """Pack each mount's staged tree, and nothing above it, for ``docker cp -``."""
+    with tarfile.open(tar_path, "w") as tar:
+        for mount in mounts:
+            tar.add(os.path.join(tree, mount.lstrip("/")), arcname=mount.lstrip("/"))
+
+
 class RunContainerHandler(BaseHandler):
     """Handler for running commands inside Docker containers.
 
@@ -2035,6 +2048,7 @@ class RunContainerHandler(BaseHandler):
         generated_artifacts_staging_dir: str | None = None
         step_outputs_staging_dir: str | None = None
         sources_staging_dir: str | None = None
+        sources_tar: str | None = None
         staged_sources: list[StagedSource] = []
         root_dirs_staging_parent: str | None = None
         root_dirs_staging_dir: str | None = None
@@ -2133,24 +2147,28 @@ class RunContainerHandler(BaseHandler):
             try:
                 git_sources = parse_sources(config.get("sources"))
                 runner_roots = {
-                    working_dir,
-                    attachments_path,
-                    artifacts_path,
-                    new_artifacts_path,
-                    step_outputs_path,
-                    # The runner's own I/O (context, results), secret files,
-                    # and every path the job stages or collects.
-                    IO_ROOT,
-                    SECRET_FILES_DIR,
-                    *(posixpath.normpath(staged.path) for staged in job.files),
-                    *(posixpath.normpath(folder) for folder in job.collect),
+                    _canonical_path(root)
+                    for root in (
+                        working_dir,
+                        attachments_path,
+                        artifacts_path,
+                        new_artifacts_path,
+                        step_outputs_path,
+                        # The runner's own I/O (context, results), secret
+                        # files, and every path the job stages or collects.
+                        IO_ROOT,
+                        SECRET_FILES_DIR,
+                        *(staged.path for staged in job.files),
+                        *job.collect,
+                    )
                 }
                 for source in git_sources:
                     clash = next(
                         (
                             root
                             for root in sorted(runner_roots)
-                            if source.mount == root
+                            if root == "/"
+                            or source.mount == root
                             or source.mount.startswith(root + "/")
                             or root.startswith(source.mount + "/")
                         ),
@@ -2163,8 +2181,11 @@ class RunContainerHandler(BaseHandler):
                         )
                 if git_sources:
                     sources_staging_dir = tempfile.mkdtemp(prefix="hegemony-sources-")
-                    staged_sources = await stage_sources(
-                        services, ctx.run_id, git_sources, sources_staging_dir
+                    tree = os.path.join(sources_staging_dir, "tree")
+                    staged_sources = await stage_sources(services, ctx.run_id, git_sources, tree)
+                    sources_tar = os.path.join(sources_staging_dir, "sources.tar")
+                    await asyncio.to_thread(
+                        _write_sources_tar, sources_tar, tree, [s.mount for s in git_sources]
                     )
                     logger.info(
                         "Git sources provisioned",
@@ -2677,12 +2698,16 @@ class RunContainerHandler(BaseHandler):
                         summary="Attachment provisioning failed",
                     )
 
-            if sources_staging_dir and any(os.scandir(sources_staging_dir)):
+            if sources_tar:
+                # A tar stream with only each mount's own tree: docker creates
+                # missing parents (0755) and leaves the image's folders, and /,
+                # as they are.
                 cp_proc = await self._run_docker(
                     docker_bin,
-                    ["cp", f"{sources_staging_dir}/.", f"{container_name}:/"],
+                    ["cp", "-", f"{container_name}:/"],
                     env=docker_env,
                     timeout=max(deadline - time.monotonic(), 1),
+                    stdin_path=sources_tar,
                 )
                 if cp_proc.returncode != 0:
                     return HandlerResult(
@@ -4195,6 +4220,7 @@ class RunContainerHandler(BaseHandler):
         *,
         env: dict[str, str],
         timeout: float,
+        stdin_path: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
         """Run one docker CLI call with captured text output.
 
@@ -4206,13 +4232,23 @@ class RunContainerHandler(BaseHandler):
         """
 
         def _invoke() -> subprocess.CompletedProcess[str]:
-            return subprocess.run(
-                [docker_bin, *args],
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                env=env,
-            )
+            if stdin_path is None:
+                return subprocess.run(
+                    [docker_bin, *args],
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                    env=env,
+                )
+            with open(stdin_path, "rb") as stdin:
+                return subprocess.run(
+                    [docker_bin, *args],
+                    stdin=stdin,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                    env=env,
+                )
 
         return await asyncio.to_thread(_invoke)
 

@@ -1436,7 +1436,11 @@ class BuildImageHandler(BaseHandler):
                     f"The build context folder {context_dir} is not in Git source "
                     f"{source.repository}"
                 )
-            shutil.copytree(folder, context_root, dirs_exist_ok=True)
+            try:
+                # Links stay links: one pointing nowhere is the build's business.
+                shutil.copytree(folder, context_root, symlinks=True, dirs_exist_ok=True)
+            except (OSError, shutil.Error) as exc:
+                raise _ContextError(f"Could not copy the Git source: {exc}") from exc
         finally:
             remove_staging(tree)
         staged = sum(len(files) for _, _, files in os.walk(context_root))

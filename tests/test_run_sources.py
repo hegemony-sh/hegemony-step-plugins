@@ -11,6 +11,7 @@ import io
 import os
 import stat
 import tarfile
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,7 @@ from tests.test_container_build import (
 from tests.test_container_runner import _ctx as _run_ctx, _FakeServices, _install_docker
 
 RUN_ID = "run-12345678"
+_CONTAINER = "hegemony-run-1234-step-123-a1"
 
 
 def _tar(files: dict[str, str]) -> bytes:
@@ -221,17 +223,42 @@ class _RunServices(_FakeServices, _SourceServices):
 @pytest.mark.asyncio
 async def test_container_run_copies_sources_in_and_reports_the_commit(monkeypatch) -> None:
     state = _install_docker(monkeypatch)
+    staged_dirs: list[str] = []
+    real_mkdtemp = tempfile.mkdtemp
+
+    def mkdtemp(*args, **kwargs):
+        path = real_mkdtemp(*args, **kwargs)
+        staged_dirs.append(path)
+        return path
+
+    monkeypatch.setattr(tempfile, "mkdtemp", mkdtemp)
     services = _RunServices({("pb", "", ""): {"site.yml": "x\n"}})
-    config = {"image": "alpine:3.20", "sources": [{"kind": "git", "repository": "pb"}]}
+    config = {
+        "image": "alpine:3.20",
+        "sources": [
+            {"kind": "git", "repository": "pb"},
+            {"kind": "git", "repository": "pb", "mount": "/opt/playbooks"},
+        ],
+    }
 
     result = await RunContainerHandler().execute(_run_ctx(config, services))
 
     assert result.success is True, result.error
-    copies = [call for call in state["calls"] if call[1] == "cp" and call[3].endswith(":/")]
-    source_copy = next(call for call in copies if "hegemony-sources-" in call[2])
-    assert source_copy[2].endswith("/.")
-    # The staging folder is gone, read-only files and all.
-    assert not os.path.exists(source_copy[2][: -len("/.")])
+    (entries,) = state["stdin_tars"]
+    # Only each mount's own tree: no "opt", "sources" or "." entry, so docker
+    # leaves the image's folders above a mount, and /, as they are.
+    assert set(entries) == {
+        (f"{_CONTAINER}:/", name)
+        for name in (
+            "sources/pb",
+            "sources/pb/site.yml",
+            "opt/playbooks",
+            "opt/playbooks/site.yml",
+        )
+    }
+    assert all(mode & 0o222 == 0 for mode in entries.values())
+    # The staging folders are gone, read-only files and all.
+    assert not any(os.path.exists(path) for path in staged_dirs if "hegemony-sources-" in path)
     assert result.output["sources"][0]["commit_sha"] == "0" * 40
 
 
@@ -381,3 +408,89 @@ def test_read_only_staging_strips_write_bits(tmp_path: Path) -> None:
     os.chmod(folder, stat.S_IRUSR | stat.S_IXUSR)
     remove_staging(tmp_path / "s")
     assert not (tmp_path / "s").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("folder", "mount"),
+    [("/srv/./pb", "/srv/pb"), ("//srv/pb", "/srv/pb"), ("/", "/srv/pb")],
+)
+async def test_the_steps_own_paths_are_compared_in_canonical_form(
+    monkeypatch, folder, mount
+) -> None:
+    _install_docker(monkeypatch)
+    services = _RunServices({("pb", "", ""): {"a": "1"}})
+    config = {
+        "image": "alpine:3.20",
+        "sources": [{"kind": "git", "repository": "pb", "mount": mount}],
+    }
+    job = ContainerJob(config=config, collect=[folder])
+
+    result = await RunContainerHandler().run_job(_run_ctx({}, services), job)
+
+    assert isinstance(result, HandlerResult) and result.success is False
+    assert "overlaps the step's own path" in (result.error or "")
+
+
+@pytest.mark.asyncio
+async def test_a_build_context_keeps_a_link_that_points_nowhere(
+    fake_docker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    services = _BuildServices(
+        fake_docker["bin"],
+        fake_docker["config_dir"],
+        {("images", "", ""): {"Dockerfile": "FROM alpine\n", "cache": "-> missing"}},
+    )
+    context = tmp_path / "context"
+    context.mkdir()
+
+    staged = await BuildImageHandler()._stage_source_context(
+        _build_ctx({}, services, []),
+        str(context),
+        "",
+        "Dockerfile",
+        [{"kind": "git", "repository": "images"}],
+    )
+
+    assert staged == 2
+    assert os.readlink(context / "cache") == "missing"
+
+
+def test_a_repository_named_dot_needs_its_own_mount() -> None:
+    with pytest.raises(SourceError, match="explicit mount"):
+        parse_sources([{"kind": "git", "repository": "."}])
+
+
+@pytest.mark.asyncio
+async def test_a_pinned_path_matches_however_it_was_spelled(tmp_path: Path) -> None:
+    services = _SourceServices({("pb", "", "/ansible/./site/"): {"a": "1"}})
+    sources = parse_sources([{"kind": "git", "repository": "pb", "path": "ansible/site"}])
+
+    staged = await stage_sources(services, RUN_ID, sources, tmp_path / "s")
+
+    assert staged[0].path == "ansible/site"
+    remove_staging(tmp_path / "s")
+
+
+@pytest.mark.asyncio
+async def test_a_python_without_extraction_filters_refuses_to_unpack(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.delattr(tarfile, "data_filter")
+    services = _SourceServices({("pb", "", ""): {"a": "1"}})
+    with pytest.raises(SourceError, match="3.11.4"):
+        await stage_sources(services, RUN_ID, parse_sources(_PB), tmp_path)
+    assert services.downloads == []
+
+
+@pytest.mark.asyncio
+async def test_folders_above_a_mount_stay_writable(tmp_path: Path) -> None:
+    services = _SourceServices({("pb", "", ""): {"a": "1"}})
+    sources = parse_sources([{"kind": "git", "repository": "pb", "mount": "/opt/pb"}])
+
+    await stage_sources(services, RUN_ID, sources, tmp_path / "s")
+
+    assert (tmp_path / "s" / "opt").stat().st_mode & stat.S_IWUSR
+    assert (tmp_path / "s" / "opt" / "pb").stat().st_mode & 0o222 == 0
+    remove_staging(tmp_path / "s")

@@ -135,13 +135,26 @@ def _text(entry: dict[str, Any], key: str) -> str:
 
 def _mount(raw: str, repository: str) -> str:
     if not raw:
-        return f"{SOURCES_ROOT}/{repository}"
+        # The repository name becomes a folder: "." or "" must not collapse
+        # onto /sources itself.
+        name = _clean_relative(repository, "repository", limit=_MAX_NAME_LENGTH)
+        if not name:
+            raise SourceError(f"repository {repository!r} needs an explicit mount")
+        return f"{SOURCES_ROOT}/{name}"
     if not raw.startswith("/"):
         raise SourceError(f"a source's mount must be an absolute path, got {raw!r}")
     cleaned = "/" + _clean_relative(raw, "mount", limit=_MAX_PATH_LENGTH)
     if cleaned == "/":
         raise SourceError("a source cannot be mounted at /")
     return cleaned
+
+
+def _record_path(value: str) -> str:
+    """A pinned record's path in the form :func:`parse_sources` gives it."""
+    try:
+        return _clean_relative(value, "path", limit=_MAX_PATH_LENGTH)
+    except SourceError:
+        return value
 
 
 def _overlaps(a: str, b: str) -> bool:
@@ -243,8 +256,15 @@ async def stage_sources(
         raise SourceError(
             "this platform version does not serve Git run sources; upgrade the platform"
         )
+    if not hasattr(tarfile, "data_filter"):
+        # Python 3.11.0-3.11.3 lack extraction filters; never unpack unfiltered.
+        raise SourceError("this worker's Python cannot unpack sources safely; use 3.11.4 or later")
     pinned = {
-        (str(r.get("repository", "")), str(r.get("ref", "")), str(r.get("path", ""))): r
+        (
+            str(r.get("repository", "")),
+            str(r.get("ref", "")),
+            _record_path(str(r.get("path", ""))),
+        ): r
         for r in await fetch(run_id)
     }
     root = Path(staging_dir)
@@ -277,7 +297,9 @@ async def stage_sources(
                 )
             )
     if read_only:
-        _make_read_only(root)
+        # Only the sources themselves: folders above a mount stay as they are.
+        for source in sources:
+            _make_read_only(root / source.mount.lstrip("/"))
     return staged
 
 
