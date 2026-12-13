@@ -21,6 +21,8 @@ NONE = dict.fromkeys(SUITES, False)
     [
         ("plugins/steps_netcli/src/hegemony_steps_netcli/execute.py", "network"),
         ("plugins/steps_netconf/README.md", "network"),
+        ("plugins/steps_napalm/src/hegemony_steps_napalm/config.py", "network"),
+        ("transports/transport_napalm/src/hegemony_transport_napalm/transport.py", "network"),
         ("plugins/steps_shell/pyproject.toml", "network"),
         ("plugins/steps_probe/src/hegemony_steps_probe/x.py", "network"),
         ("probes/probe_net/src/hegemony_probe_net/snmp.py", "network"),

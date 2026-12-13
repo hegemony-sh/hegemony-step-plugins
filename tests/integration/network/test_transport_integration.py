@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""The three device transports' host-key policy and the asyncssh transport, against OpenSSH.
+"""The device transports' host-key policy and the asyncssh transport, against OpenSSH.
 
 Each transport dials the netlab container's OpenSSH server through the host's
 verifier (the in-memory one of ``tests/ssh_fakes.py``): on first contact it
@@ -23,6 +23,7 @@ import pytest
 
 from hegemony_steps_netcli.execute import ExecuteCLIActionHandler
 from hegemony_transport_asyncssh.transport import AsyncSSHTransport
+from hegemony_transport_napalm.transport import NapalmTransport
 from hegemony_transport_netmiko.transport import SSHTransport
 from hegemony_transport_scrapli.transport import ScrapliTransport
 from tests.integration.network.harness import CliServices, Netlab, context, device, marker
@@ -39,6 +40,7 @@ pytestmark = [
 
 #: Each transport with the login and a command its device answers.
 LOGINS = {
+    "napalm": (NapalmTransport, "cli", "show version", "FRRouting"),
     "netmiko": (SSHTransport, "cli", "show version", "FRRouting"),
     "scrapli": (ScrapliTransport, "cli", "show version", "FRRouting"),
     "asyncssh": (AsyncSSHTransport, "shell", "uname -s", "Linux"),

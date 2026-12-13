@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""The netcli steps through netmiko and scrapli against a real router CLI.
+"""The netcli steps through netmiko, scrapli and napalm against a real router CLI.
 
 The router is FRRouting's vtysh, an IOS-like CLI, behind OpenSSH in the netlab
 container: the transports log in, find the prompt, turn paging off, enter and
@@ -26,6 +26,7 @@ import pytest
 from hegemony_steps_netcli.collect_evidence import CollectEvidenceHandler
 from hegemony_steps_netcli.execute import ExecuteCLIActionHandler
 from hegemony_steps_netcli.wait_for import WaitForCliHandler
+from hegemony_transport_napalm.transport import NapalmTransport
 from hegemony_transport_netmiko.transport import SSHTransport
 from hegemony_transport_scrapli.transport import ScrapliTransport
 from tests.integration.network.harness import (
@@ -46,8 +47,12 @@ pytestmark = [
     ),
 ]
 
+# The napalm transport is the netmiko one for CLI steps (a device whose SSH
+# transport is napalm runs netcli steps too), so it must behave the same.
 TRANSPORTS = pytest.mark.parametrize(
-    "transport", [SSHTransport, ScrapliTransport], ids=["netmiko", "scrapli"]
+    "transport",
+    [SSHTransport, ScrapliTransport, NapalmTransport],
+    ids=["netmiko", "scrapli", "napalm"],
 )
 
 
@@ -123,7 +128,7 @@ async def test_a_rejected_config_line_fails_and_nothing_after_it_is_sent(transpo
 @TRANSPORTS
 async def test_long_output_arrives_whole_without_paging(transport):
     """Three hundred static routes: a pager would stop the output after a screen."""
-    prefix = {SSHTransport: 61, ScrapliTransport: 62}[transport]
+    prefix = {SSHTransport: 61, ScrapliTransport: 62, NapalmTransport: 63}[transport]
     routes = [f"ip route 10.{prefix}.{n // 100}.{n % 100}/32 Null0" for n in range(300)]
     LAB.vtysh("configure terminal", *routes)
     try:
