@@ -64,8 +64,38 @@ State decides where the state lives:
 - `ephemeral`: local state that lives only for this run, for tests and
   demos.
 
+State name may be a template, such as `network-{{ inputs.site }}`: the step
+checks the rendered name against the same rules before it opens any state.
+Whoever starts the run then picks the state, so use a choice input.
+
 With a State encryption key (OpenTofu only), OpenTofu encrypts the state and
 the saved plan before writing them anywhere.
+
+## Private Modules And Internal CAs
+
+For modules in private Git repositories, set **Git SSH key** (a deploy key's
+secret reference) with **Git known hosts** (`ssh-keyscan` lines; empty
+trusts the first key a server shows) for `git::ssh://` sources, or **Git
+HTTPS credentials** (`HOST=token reference`, user `x-access-token` unless
+written as `user@host`) for `git::https://` ones. Git gets them from a
+private folder outside the workspace only while init runs; they never reach
+the plan or the modules' `.git` folders, and are redacted from output.
+
+**Trust the organization's CAs** (on both steps) adds the CAs from Settings,
+Trusted CAs, to the worker's trust store in `/hegemony/ca/ca-bundle.pem` and
+points `SSL_CERT_FILE` at it, for registries, mirrors and provider APIs
+behind an internal CA. It replaces the image's own store, so it is off by
+default.
+
+Offline, mirror the providers into your own
+image (`tofu providers mirror providers`) and set Image to it:
+
+```dockerfile
+FROM ghcr.io/hegemony-sh/opentofu-runner:0.66
+COPY providers/ /usr/share/tf-providers/
+RUN printf 'provider_installation {\n filesystem_mirror { path = "/usr/share/tf-providers" }\n direct { exclude = ["*/*"] }\n}\n' > /etc/tf-cli.hcl
+ENV TF_CLI_CONFIG_FILE=/etc/tf-cli.hcl
+```
 
 ## The Image
 

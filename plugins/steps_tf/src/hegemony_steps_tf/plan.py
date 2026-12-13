@@ -88,9 +88,16 @@ from .common import (
     tool_kill_after,
     tool_version,
     tool_version_line,
+    trusted_ca_job,
     typed_variable,
     variable_map_errors,
     workdir_for,
+)
+from .git_access import (
+    DEFAULT_TOKEN_USER,
+    git_access_errors,
+    git_access_files,
+    git_access_lines,
 )
 from .summary import plan_line, summarize_plan
 
@@ -158,7 +165,11 @@ class TfPlanConfig(TfContainerConfig):
         title="State name",
         description=(
             "Name of the managed state in this organization, e.g. network-core. Every flow "
-            "and laptop using the same name shares one state (and its lock)."
+            "and laptop using the same name shares one state (and its lock). May use a "
+            "template, such as network-{{ inputs.site }}, to keep one state per site or "
+            "environment; the rendered name must follow the same rules. Anyone who can "
+            "start the run can then pick any state the template can render to, so prefer "
+            "a choice input over free text."
         ),
         json_schema_extra={
             "x_placeholder": "network-core",
@@ -256,6 +267,49 @@ class TfPlanConfig(TfContainerConfig):
             'aws_instance.web["blue"].'
         ),
         json_schema_extra={"x_widget": "commands", "x_rows": 2, "x_advanced": True},
+    )
+    git_ssh_key: str = Field(
+        default="",
+        title="Git SSH key",
+        description=(
+            "Secret reference of an SSH private key (a deploy key) for modules from private "
+            "Git repositories over SSH, such as git::ssh://git@git.example.com/net/mod.git. "
+            "It is used only while init fetches modules, from a private file outside the "
+            "workspace, and is redacted from output."
+        ),
+        json_schema_extra={
+            "x_placeholder": "vault://orgs/acme/secrets/git/deploy-key",
+            "x_advanced": True,
+            "x_col_span": 2,
+        },
+    )
+    git_known_hosts: list[str] = Field(
+        default_factory=list,
+        title="Git known hosts",
+        description=(
+            "known_hosts lines (host key-type key), one per line, for the Git servers the "
+            "SSH key logs in to; ssh-keyscan prints them. With lines here SSH accepts those "
+            "keys only. Empty, it trusts the key a server shows first in each run."
+        ),
+        json_schema_extra={"x_widget": "commands", "x_rows": 2, "x_advanced": True},
+    )
+    git_credentials: dict[str, str] = Field(
+        default_factory=dict,
+        title="Git HTTPS credentials",
+        description=(
+            "HOST=secret reference, one per line, for modules from private Git repositories "
+            "over HTTPS, such as git::https://git.example.com/net/mod.git. The secret is a "
+            f"token; the user name is {DEFAULT_TOKEN_USER} unless the entry names one, as in "
+            "deploy@git.example.com. Used only while init fetches modules, and redacted "
+            "from output."
+        ),
+        json_schema_extra={
+            "x_widget": "env-vars",
+            "x_placeholder": "git.example.com=vault://orgs/acme/secrets/git/token",
+            "x_rows": 2,
+            "x_col_span": 2,
+            "x_advanced": True,
+        },
     )
     lock_timeout: LockTimeout = "300s"
     state_encryption_key: str = Field(
@@ -367,6 +421,11 @@ def build_plan_script(
     ]
     if config.state in ("managed", "ephemeral"):
         lines.append(f"cp {BACKEND_OVERRIDE_FILE} {quoted_workdir}/")
+    lines += git_access_lines(
+        ssh_key=bool(config.git_ssh_key.strip()),
+        known_hosts=any(line.strip() for line in config.git_known_hosts),
+        credentials=bool(config.git_credentials),
+    )
     lines += [
         f"cd {quoted_workdir}",
         run + " ".join(shlex.quote(part) for part in init),
@@ -478,7 +537,9 @@ class TfPlanHandler(BaseHandler):
     # The plan lives in /shared/tf/<node id>; apply finds it by node id.
     node_scoped_state = True
     # Secret references reach the handler as written (see resolve_secret_values).
-    raw_config_keys = frozenset({"secret_vars", "secret_env", "state_encryption_key"})
+    raw_config_keys = frozenset(
+        {"secret_vars", "secret_env", "state_encryption_key", "git_ssh_key", "git_credentials"}
+    )
     default_timeout_seconds = 1800
     config_model = TfPlanConfig
     output_fields = _OUTPUT_FIELDS
@@ -507,6 +568,7 @@ class TfPlanHandler(BaseHandler):
         errors += variable_map_errors("secret_vars", config.get("secret_vars"))
         errors += secret_map_errors("secret_vars", config.get("secret_vars"))
         errors += backend_config_errors(config.get("backend_config"))
+        errors += git_access_errors(config)
         if (config.get("state") or "managed") == "managed":
             errors += state_name_errors(config.get("state_name"))
             errors += managed_timeout_errors(config.get("timeout_seconds"))
@@ -528,6 +590,9 @@ class TfPlanHandler(BaseHandler):
 
     async def execute(self, ctx: HandlerContext) -> HandlerResult:
         errors = self.validate_config(ctx.config)
+        if not errors and (ctx.config.get("state") or "managed") == "managed":
+            # Saving accepts a templated name; this is the name it rendered to.
+            errors = state_name_errors(ctx.config.get("state_name"), allow_templates=False)
         if errors:
             return HandlerResult(
                 success=False,
@@ -555,15 +620,18 @@ class TfPlanHandler(BaseHandler):
                     tool_deadline(timeout, config.stop_grace_seconds),
                     tool_kill_after(timeout, config.stop_grace_seconds),
                 )
+                trust_files, job_config = await trusted_ca_job(
+                    ctx, {**ctx.config, "timeout_seconds": timeout}, config.trusted_cas
+                )
                 job = ContainerJob(
                     config=container_config_from(
-                        {**ctx.config, "timeout_seconds": timeout},
+                        job_config,
                         image=image,
                         command=[f"exec sh {RUN_SCRIPT}"],
                         entrypoint="/bin/sh",
                         env=tool_env(),
                     ),
-                    files=files + env_files,
+                    files=files + env_files + trust_files,
                     collect=[OUTPUT_DIR, PLAN_OUTPUTS_DIR, PLAN_JSON_DIR],
                     handler_id=self.handler_id,
                     extra_hosts=dict(access.extra_hosts) if access else {},
@@ -638,6 +706,9 @@ class TfPlanHandler(BaseHandler):
                     json.dumps(secret_vars) + "\n",
                 )
             )
+        files += await git_access_files(
+            ctx, config.git_ssh_key, config.git_known_hosts, config.git_credentials
+        )
         files.append(
             StagedFile(
                 RUN_SCRIPT,
