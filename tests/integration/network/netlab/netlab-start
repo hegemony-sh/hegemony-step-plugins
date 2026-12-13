@@ -1,0 +1,38 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+# SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Sets the run's credentials, starts the services and then FRR in the
+# foreground. Every value comes from the environment the run gives.
+set -euo pipefail
+
+: "${NETLAB_CLI_PASSWORD:?}" "${NETLAB_SHELL_PASSWORD:?}"
+: "${NETLAB_SNMP_COMMUNITY:?}" "${NETLAB_SNMP_USER:?}"
+: "${NETLAB_SNMP_AUTH_KEY:?}" "${NETLAB_SNMP_PRIV_KEY:?}"
+
+echo "admin:${NETLAB_CLI_PASSWORD}" | chpasswd
+echo "ops:${NETLAB_SHELL_PASSWORD}" | chpasswd
+ssh-keygen -A
+/usr/sbin/sshd -e
+
+# -C: this file only, not the package's default configuration as well.
+cat > /etc/snmp/netlab.conf <<SNMP
+agentAddress udp:161
+sysName netlab
+sysLocation integration-test-rack
+sysContact noc@netlab.test
+rocommunity ${NETLAB_SNMP_COMMUNITY} default
+createUser ${NETLAB_SNMP_USER} SHA-256 "${NETLAB_SNMP_AUTH_KEY}" AES "${NETLAB_SNMP_PRIV_KEY}"
+rouser ${NETLAB_SNMP_USER} priv
+SNMP
+snmpd -Lf /var/log/snmpd.log -C -c /etc/snmp/netlab.conf
+
+# /tls holds the certificate the run made (server.crt, server.key).
+nginx
+
+sockd -D -f /etc/sockd.conf
+dnsmasq --conf-file=/etc/dnsmasq.d/netlab.conf
+
+exec /usr/lib/frr/docker-start

@@ -1,0 +1,132 @@
+# SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+# SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Integration (runners)
+
+# The steps that run a tool in a container, on a real Docker daemon:
+# container.run, ansible.playbook (against the network suite's lab container,
+# on a Docker network made for the run) and tf.plan/tf.apply (OpenTofu,
+# built-in resources and ephemeral state only, so nothing leaves the run).
+# scripts/run_device_integration.py runners, which `task
+# test:integration:runners` also runs, starts the lab, runs the suite and
+# removes everything. No secrets.
+#
+# published: the tools in the steps' default images, the published
+# ansible-runner and opentofu-runner releases the plugins name. It runs on
+# every push to `main`, nightly, by hand, and on a pull request that can affect
+# it (scripts/device_integration_scope.py).
+#
+# built: the same tests in the runner images built from images/ (each image's
+# default variant). Building OpenTofu from source takes a while, so it runs on
+# a pull request only when the images change, and nightly and by hand.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "53 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-runners-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.14"
+  # uv reads UV_PYTHON; keep it equal to PYTHON_VERSION, as ci.yml does.
+  UV_PYTHON: "3.14"
+
+jobs:
+  changes:
+    name: Choose integration jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runners: ${{ steps.scope.outputs.runners }}
+      runner_images: ${{ steps.scope.outputs.runner_images }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+          # A pull request checks out its merge commit; the first parent is the
+          # base branch, so the two commits give exactly the request's changes.
+          # --no-renames lists both sides of a move.
+          fetch-depth: 2
+
+      - name: Choose the suites
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git diff --name-only --no-renames HEAD^1 HEAD | python3 scripts/device_integration_scope.py >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/device_integration_scope.py --all >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
+  published:
+    name: runners (published images)
+    needs: changes
+    if: needs.changes.outputs.runners == 'true'
+    # GitHub-hosted on purpose, not vars.CI_RUNNER: the job needs Docker, and a
+    # fork's pull request must not run on the self-hosted host (see ci.yml).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@5a095e7a2014a4212f075830d4f7277575a9d098 # v7
+        with:
+          version: "0.9.28"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      - name: Run integration tests
+        run: uv run python scripts/run_device_integration.py runners
+
+  built:
+    name: runners (images built from images/)
+    needs: changes
+    if: >-
+      needs.changes.outputs.runner_images == 'true'
+      || github.event_name == 'schedule'
+      || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@5a095e7a2014a4212f075830d4f7277575a9d098 # v7
+        with:
+          version: "0.9.28"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      - name: Run integration tests
+        run: uv run python scripts/run_device_integration.py runners --build-runner-images

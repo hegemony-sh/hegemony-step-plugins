@@ -130,6 +130,13 @@ indent-style = "space"
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    # Each integration module skips itself until its runner script sets its
+    # HEGEMONY_IT_* variables, so a plain `pytest` needs no Docker or account.
+    # Runners: scripts/run_device_integration.py, run_integration_external.py and
+    # run_netbox_integration.py.
+    "integration: needs a live server or container; see CONTRIBUTING.md, Integration tests",
+]
 
 [tool.ty.environment]
 python-version = "3.11"
