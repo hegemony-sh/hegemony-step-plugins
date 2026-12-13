@@ -113,7 +113,7 @@ async def test_plan_then_apply_writes_the_planned_state(workspaces):
     assert apply.success, apply.error
     assert apply.output["applied"] is True
     assert apply.output["outputs"] == {"greeting": value}
-    state = json.loads(state_file.read_text())
+    state = json.loads(workspaces.read(state_file))
     (resource,) = state["resources"]
     assert (resource["type"], resource["name"]) == ("terraform_data", "it")
     # A dynamic attribute: OpenTofu keeps its type next to the value.

@@ -74,6 +74,20 @@ class SharedWorkspaces:
         path.chmod(0o777)
         return path
 
+    def read(self, path: Path) -> str:
+        """A file a step container left, read as root through a container.
+
+        The tf step's run script sets ``umask 077`` (state can hold secrets)
+        and the runner images run as root, so this host's user may not read
+        such a file directly.
+        """
+        relative = path.relative_to(self.root)
+        return subprocess.run(
+            ["docker", "run", "--rm", "--volume", f"{self.root}:/shared:ro", "--entrypoint",
+             "cat", "--user", "0", STEP_IMAGE, f"/shared/{relative.as_posix()}"],
+            check=True, capture_output=True, text=True, timeout=120,
+        ).stdout  # fmt: skip
+
     def remove(self) -> None:
         subprocess.run(
             ["docker", "run", "--rm", "--volume", f"{self.root}:/shared", "--entrypoint", "sh",
