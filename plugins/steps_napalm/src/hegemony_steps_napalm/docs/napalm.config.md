@@ -42,9 +42,11 @@ confirms it only after a second, new session to the device succeeds. When
 that session fails and the commit is still waiting for confirmation, the
 step cancels it at once with the platform's own command (`configure session`
 abort on EOS, `configure revert now` on IOS); if that fails too, the
-device's own timer does. That command only ever undoes the pending commit,
-so when the timer has already fired, the device stays as the timer left
-it. The value is 0 (commit at once) or a multiple of 60 from 60 to
+device's own timer does. The same happens when the commit itself fails
+(its reply timed out, say) but the device applied it and started its timer;
+when the step cannot tell, it says so and leaves it to the timer. That
+command only ever undoes the pending commit, so when the timer has already
+fired, the device stays as the timer left it. The value is 0 (commit at once) or a multiple of 60 from 60 to
 86340 (23 hours 59 minutes) on EOS, and to 7200 (2 hours) on IOS. A longer
 value fails an IOS device before anything is loaded.
 
@@ -72,7 +74,9 @@ advanced.
 ## Output
 
 The summary reads `napalm config <mode>: N/M devices ok, K changed` (or
-`would change` for a dry run). Each device adds one `cli_output` evidence
+`would change` for a dry run). K counts only changes that stayed: not one
+rolled back, and not one a failed device leaves to its rollback timer, which
+the summary counts as `left to the device's rollback timer`. Each device adds one `cli_output` evidence
 record named `<device>:napalm diff` with its difference, or
 `(no difference)`. Its command is `napalm diff`.
 

@@ -41,6 +41,10 @@ class FakeDevice:
         self.startup = list(self.running)
         self.big_result = 0
         self.commits = 0
+        self.loads = 0
+        #: A timed commit's reply times out: before the device applied it,
+        #: or after it applied it and started its timer.
+        self.commit_times_out: str | None = None
         self.facts = {"hostname": name, "os_version": "4.30"}
 
     def diff(self, candidate: list[str]) -> str:
@@ -68,8 +72,12 @@ class FakeSession:
         return {getter: True}
 
     async def load_config(self, config: str, *, replace: bool = False) -> None:
+        self.device.loads += 1
         lines = [line for line in config.splitlines() if line.strip()]
         if any(line.startswith("bad") for line in lines):
+            # The lines before the refused one are already in the candidate.
+            good = [line for line in lines if not line.startswith("bad")]
+            self.candidate = self.device.running + good
             raise RuntimeError("MergeConfigException: % Invalid input detected")
         self.candidate = (
             lines
@@ -88,9 +96,13 @@ class FakeSession:
         assert self.candidate is not None
         if revert_in is not None and self.driver == "nxos_ssh":
             raise NotImplementedError("Commit confirm has not been implemented on this platform.")
+        if self.device.commit_times_out == "before":
+            raise TimeoutError("Timed out after 30 seconds reading the device's answer")
         self.device.before_commit = list(self.device.running)
         self.device.running = self.candidate
         self.device.pending = revert_in is not None
+        if self.device.commit_times_out == "after":
+            raise TimeoutError("Timed out after 30 seconds reading the device's answer")
         if self.device.pending and self.device.timer_fires_before_check:
             # The device's own timer reverts before the step checks.
             self.device.running = list(self.device.before_commit)
@@ -310,7 +322,9 @@ async def test_a_refused_candidate_is_discarded_and_fails_the_device():
     device = FakeDevice("r1")
     services = FakeServices(device)
 
-    result = await NapalmConfigHandler().execute(_ctx({"config": "bad line"}, services))
+    result = await NapalmConfigHandler().execute(
+        _ctx({"config": "ntp server 192.0.2.9\nbad line"}, services)
+    )
 
     assert not result.success
     assert "Invalid input" in (result.error or "")
@@ -350,6 +364,9 @@ async def test_a_confirmed_commit_that_cuts_the_device_off_is_rolled_back():
     entry = result.output["devices"]["r1"]
     assert entry["committed"] and not entry["confirmed"] and entry["rolled_back"]
     assert device.running == ["hostname r1"] and not device.pending
+    # A change the step undid is no change.
+    assert "0/1 devices ok, 0 changed" in result.summary
+    assert "rollback timer" not in result.summary
 
 
 async def test_a_driver_without_confirmed_commit_fails_and_changes_nothing():
@@ -381,7 +398,8 @@ async def test_an_ios_timer_over_two_hours_fails_before_anything_is_loaded():
     devices = result.output["devices"]
     assert not devices["r1"]["ok"]
     assert "up to 7200 seconds" in devices["r1"]["error"]
-    assert services.sessions[0].candidate is None  # nothing loaded on IOS
+    assert ios.loads == 0  # nothing loaded on IOS
+    assert eos.loads == 1
     assert ios.running == ["hostname r1"]
     assert devices["r2"]["ok"] and devices["r2"]["confirmed"]  # EOS takes it
 
@@ -553,6 +571,7 @@ async def test_a_refused_cancel_leaves_it_to_the_devices_timer(monkeypatch):
     assert "rolled back now" not in (result.error or "")
     assert "the device rolls it back within 120 s" in (result.error or "")
     assert "rolled_back" not in result.output["devices"]["r1"]
+    assert "0 changed, 1 left to the device's rollback timer" in result.summary
 
 
 async def test_an_unknown_pending_state_leaves_it_to_the_devices_timer(monkeypatch):
@@ -577,4 +596,60 @@ async def test_an_unknown_pending_state_leaves_it_to_the_devices_timer(monkeypat
     assert not result.success
     assert cancels == []
     assert "the device rolls it back within 120 s" in (result.error or "")
+    assert "rolled_back" not in result.output["devices"]["r1"]
+
+
+async def test_a_timed_commit_that_fails_after_the_device_applied_it_is_cancelled():
+    device = FakeDevice("r1")
+    device.commit_times_out = "after"
+    services = FakeServices(device)
+
+    result = await NapalmConfigHandler().execute(
+        _ctx({"config": "interface Loopback100", "revert_in_seconds": 120}, services)
+    )
+
+    assert not result.success
+    error = result.error or ""
+    assert "the commit failed (Timed out after 30 seconds" in error
+    assert "rolled back now" in error
+    entry = result.output["devices"]["r1"]
+    assert entry["committed"] and entry["rolled_back"] and not entry["confirmed"]
+    assert device.running == ["hostname r1"] and not device.pending
+    assert "0 changed" in result.summary
+
+
+async def test_a_timed_commit_that_fails_before_the_device_applied_it_changes_nothing():
+    device = FakeDevice("r1")
+    device.commit_times_out = "before"
+    services = FakeServices(device)
+
+    result = await NapalmConfigHandler().execute(
+        _ctx({"config": "interface Loopback100", "revert_in_seconds": 120}, services)
+    )
+
+    assert not result.success
+    assert "no commit is pending on the device" in (result.error or "")
+    entry = result.output["devices"]["r1"]
+    assert not entry["committed"] and "rolled_back" not in entry
+    assert device.running == ["hostname r1"]
+
+
+async def test_a_failed_timed_commit_whose_state_is_unknown_is_left_to_the_timer(monkeypatch):
+    device = FakeDevice("r1")
+    device.commit_times_out = "after"
+    services = FakeServices(device)
+
+    async def unknown(self: FakeSession) -> bool:
+        raise RuntimeError("cannot tell whether a commit is pending")
+
+    monkeypatch.setattr(FakeSession, "has_pending_commit", unknown)
+
+    result = await NapalmConfigHandler().execute(
+        _ctx({"config": "interface Loopback100", "revert_in_seconds": 120}, services)
+    )
+
+    assert not result.success
+    error = result.error or ""
+    assert "whether the device applied it is unknown" in error
+    assert "within 120 s at the latest" in error
     assert "rolled_back" not in result.output["devices"]["r1"]

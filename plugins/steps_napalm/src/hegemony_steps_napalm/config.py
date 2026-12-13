@@ -166,14 +166,27 @@ class NapalmConfigHandler(BaseHandler):
         except SessionUnavailable as exc:
             return unavailable(exc)
         passed = sum(outcome.ok for outcome in outcomes)
-        changed = sum(bool(outcome.output.get("changed")) for outcome in outcomes)
-        verb = "would change" if config.dry_run else "changed"
+        if config.dry_run:
+            changed = sum(bool(outcome.output.get("changed")) for outcome in outcomes)
+            tail = f"{changed} would change"
+        else:
+            # Only a change that stayed: a commit the device rolled back, or
+            # one a failed device leaves to its rollback timer, is not one.
+            changed = sum(
+                outcome.ok and bool(outcome.output.get("committed")) for outcome in outcomes
+            )
+            timed_out = sum(
+                not outcome.ok
+                and bool(outcome.output.get("committed"))
+                and not outcome.output.get("rolled_back")
+                for outcome in outcomes
+            )
+            tail = f"{changed} changed"
+            if timed_out:
+                tail += f", {timed_out} left to the device's rollback timer"
         return build_result(
             outcomes,
-            summary=(
-                f"napalm config {config.mode}: {passed}/{len(outcomes)} devices ok, "
-                f"{changed} {verb}"
-            ),
+            summary=f"napalm config {config.mode}: {passed}/{len(outcomes)} devices ok, {tail}",
         )
 
     async def _change(
@@ -229,7 +242,13 @@ class NapalmConfigHandler(BaseHandler):
     ) -> None:
         revert_in = config.revert_in_seconds
         await log_line(ctx, device, f"commit_config (rolls back in {revert_in} s unless confirmed)")
-        await session.commit_config(revert_in=revert_in)
+        try:
+            await session.commit_config(revert_in=revert_in)
+        except Exception as exc:
+            # The device may have applied it and started its timer before
+            # the call failed (a reply that timed out, say).
+            left = await self._after_failed_commit(ctx, device, session, outcome, revert_in)
+            raise NapalmStepError(f"the commit failed ({describe_error(exc)}); {left}") from exc
         outcome.output["committed"] = True
         try:
             # The proof the change left the device manageable: a new login.
@@ -243,6 +262,28 @@ class NapalmConfigHandler(BaseHandler):
         await log_line(ctx, device, "confirm_commit")
         await session.confirm_commit()
         outcome.output["confirmed"] = True
+
+    async def _after_failed_commit(
+        self,
+        ctx: HandlerContext,
+        device: dict[str, Any],
+        session: NapalmSession,
+        outcome: DeviceOutcome,
+        revert_in: int,
+    ) -> str:
+        """What a confirmed commit that raised left on the device, cancelled if pending."""
+        try:
+            pending = await session.has_pending_commit()
+        except Exception:  # noqa: BLE001 - unknown: leave it to the device's timer
+            await log_line(ctx, device, "cannot tell whether the commit is pending")
+            return (
+                "whether the device applied it is unknown; if it did, "
+                f"the device rolls it back within {revert_in} s at the latest"
+            )
+        if not pending:
+            return "no commit is pending on the device"
+        outcome.output["committed"] = True
+        return await self._cancel(ctx, device, session, outcome, revert_in, "the commit failed")
 
     async def _undo_pending(
         self,
@@ -266,12 +307,27 @@ class NapalmConfigHandler(BaseHandler):
             pending = await session.has_pending_commit()
         except Exception:  # noqa: BLE001 - unknown: leave it to the device's timer
             await log_line(ctx, device, "cannot tell whether the commit is pending")
-            return f"the device rolls it back within {revert_in} s"
+            # "At the latest": closing an EOS session aborts a pending one.
+            return f"the device rolls it back within {revert_in} s at the latest"
         if not pending:
             await log_line(ctx, device, "the device already rolled the commit back")
             outcome.output["rolled_back"] = True
             return "the device already rolled it back"
-        await log_line(ctx, device, "no new session after the commit; cancelling it")
+        return await self._cancel(
+            ctx, device, session, outcome, revert_in, "no new session after the commit"
+        )
+
+    async def _cancel(
+        self,
+        ctx: HandlerContext,
+        device: dict[str, Any],
+        session: NapalmSession,
+        outcome: DeviceOutcome,
+        revert_in: int,
+        reason: str,
+    ) -> str:
+        """Cancel the pending commit; how it ended."""
+        await log_line(ctx, device, f"{reason}; cancelling it")
         try:
             await session.cancel_pending_commit()
         except Exception:  # noqa: BLE001 - the device's own timer still runs
