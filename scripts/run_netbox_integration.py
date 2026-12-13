@@ -10,11 +10,10 @@ adapted: it runs ``tests/integration/external/test_ext_netbox_integration.py`` w
 the ``HEGEMONY_IT_NETBOX_*`` variables, and ``--docker-services`` starts PostgreSQL
 and Redis for the run. Keep the two copies alike when either changes.
 
-NetBox runs from a source checkout, as the ``netbox-hegemony`` repository's CI runs
-it: PostgreSQL and Redis come from the environment (CI service containers, or the
-ones on a laptop), and NetBox's own Python packages live in an interpreter of their
-own, given as ``--netbox-python``, because NetBox pins versions the workspace does
-not share.
+NetBox runs from a source checkout: PostgreSQL and Redis come from the environment
+(CI service containers, or the ones on a laptop), and NetBox's own Python packages
+live in an interpreter of their own, given as ``--netbox-python``, because NetBox
+pins versions the workspace does not share.
 
 The script empties the database, applies NetBox's migrations, creates a superuser
 and an API token (a v2 ``nbt_`` token where the release has them, a v1 token on
