@@ -187,18 +187,18 @@ Environment variables are passed through except keys starting with
 
 Git sources put folders of the organization's registered Git repositories
 into the container. Each entry names a repository, a ref (blank for the
-repository's branch), a folder inside it (blank for the whole tree) and,
-optionally, a mount: the absolute path it appears at, by default
+repository's branch), a folder (blank for the whole tree) and, optionally,
+a mount: the absolute path it appears at, by default
 `/sources/<repository>`. A repository name with a `/` needs a mount. Mounts
-may not overlap each other or the step's own folders (working directory,
-attachments, artifacts, step outputs).
+may not overlap each other or the step's own paths: the working directory,
+attachments, artifacts, step outputs, `/hegemony`, `/run/secrets`, and the
+files a tool step writes into the container.
 
 The platform pins every source to one commit when the run starts, so every
-step and every retry of the run reads the same files, and a push in the
-meantime changes nothing. A ref or folder cannot use templates for that
-reason. The files arrive read-only for any user but root; copy them first
-to change them. A platform that does not serve run sources fails the step
-and names the upgrade it needs.
+step and retry of the run reads the same files. A ref or folder cannot use
+templates for that reason. The files are read-only for any user but root;
+copy them first to change them. A platform that does not serve run sources
+fails the step and names the upgrade it needs.
 
 ## Output
 

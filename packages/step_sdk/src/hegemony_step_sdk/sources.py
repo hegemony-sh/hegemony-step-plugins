@@ -193,7 +193,9 @@ def _make_read_only(root: Path) -> None:
     for dirpath, _dirnames, filenames in os.walk(root):
         for name in filenames:
             p = Path(dirpath, name)
-            p.chmod(p.stat().st_mode & ~_WRITE_BITS)
+            # A link has no mode of its own, and may point nowhere yet.
+            if not p.is_symlink():
+                p.chmod(p.stat().st_mode & ~_WRITE_BITS)
     # Folders last, deepest first, so the walk above could still list them.
     for dirpath, _dirnames, _filenames in sorted(os.walk(root), key=lambda w: -len(w[0])):
         p = Path(dirpath)
@@ -209,8 +211,10 @@ def remove_staging(staging_dir: str | os.PathLike[str]) -> None:
     root.chmod(root.stat().st_mode | stat.S_IWUSR | stat.S_IXUSR)
     for dirpath, dirnames, _filenames in os.walk(root):
         for name in dirnames:
+            p = Path(dirpath, name)
+            if p.is_symlink():
+                continue
             with suppress(OSError):
-                p = Path(dirpath, name)
                 p.chmod(p.stat().st_mode | stat.S_IWUSR | stat.S_IXUSR)
     shutil.rmtree(root, ignore_errors=True)
 

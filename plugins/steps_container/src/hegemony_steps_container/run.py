@@ -12,6 +12,7 @@ import ipaddress
 import json
 import logging
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -72,6 +73,7 @@ from .pull_progress import (
 from .runner import (
     COLLECT_GRACE_SECONDS,
     CONTEXT_PATH,
+    IO_ROOT,
     MAX_COLLECTED_BYTES,
     MAX_STOP_GRACE_SECONDS,
     OUTPUT_DIR,
@@ -2136,6 +2138,12 @@ class RunContainerHandler(BaseHandler):
                     artifacts_path,
                     new_artifacts_path,
                     step_outputs_path,
+                    # The runner's own I/O (context, results), secret files,
+                    # and every path the job stages or collects.
+                    IO_ROOT,
+                    SECRET_FILES_DIR,
+                    *(posixpath.normpath(staged.path) for staged in job.files),
+                    *(posixpath.normpath(folder) for folder in job.collect),
                 }
                 for source in git_sources:
                     clash = next(
@@ -2151,7 +2159,7 @@ class RunContainerHandler(BaseHandler):
                     if clash is not None:
                         raise SourceError(
                             f"source {source.repository!r} mounted at {source.mount} "
-                            f"overlaps the step's own folder {clash}"
+                            f"overlaps the step's own path {clash}"
                         )
                 if git_sources:
                     sources_staging_dir = tempfile.mkdtemp(prefix="hegemony-sources-")

@@ -18,6 +18,7 @@ import pytest
 
 from hegemony_step_sdk import (
     GitSource,
+    HandlerResult,
     SourceError,
     parse_sources,
     remove_staging,
@@ -27,6 +28,7 @@ from hegemony_step_sdk import (
 from hegemony_steps_ansible.playbook import AnsiblePlaybookHandler
 from hegemony_steps_container.build import BuildImageHandler
 from hegemony_steps_container.run import RunContainerHandler
+from hegemony_steps_container.runner import ContainerJob, StagedFile
 from hegemony_steps_tf.plan import TfPlanConfig, TfPlanHandler, build_plan_script
 from tests.test_container_build import (
     _builds,
@@ -44,6 +46,12 @@ def _tar(files: dict[str, str]) -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w") as tar:
         for name, text in files.items():
+            if text.startswith("-> "):
+                link = tarfile.TarInfo(name)
+                link.type = tarfile.SYMTYPE
+                link.linkname = text[3:]
+                tar.addfile(link)
+                continue
             data = text.encode()
             info = tarfile.TarInfo(name)
             info.size = len(data)
@@ -167,6 +175,23 @@ async def test_sources_are_staged_read_only_at_their_mounts(tmp_path: Path) -> N
 
 
 @pytest.mark.asyncio
+async def test_a_dangling_link_in_a_source_is_kept(tmp_path: Path) -> None:
+    services = _SourceServices(
+        {("pb", "", ""): {"site.yml": "x\n", "later.cfg": "-> generated/later.cfg"}}
+    )
+    staging = tmp_path / "staging"
+    await stage_sources(
+        services, RUN_ID, parse_sources([{"kind": "git", "repository": "pb"}]), staging
+    )
+
+    link = staging / "sources" / "pb" / "later.cfg"
+    assert link.is_symlink() and not link.exists()
+    assert (staging / "sources" / "pb" / "site.yml").stat().st_mode & 0o222 == 0
+    remove_staging(staging)
+    assert not staging.exists()
+
+
+@pytest.mark.asyncio
 async def test_a_source_the_run_did_not_pin_is_refused(tmp_path: Path) -> None:
     services = _SourceServices({("pb", "", ""): {"a": "1"}})
     with pytest.raises(SourceError, match="not pinned"):
@@ -211,19 +236,41 @@ async def test_container_run_copies_sources_in_and_reports_the_commit(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_container_run_refuses_a_source_over_a_step_folder(monkeypatch) -> None:
+@pytest.mark.parametrize("mount", ["/workspace/pb", "/hegemony/out", "/hegemony", "/run"])
+async def test_container_run_refuses_a_source_over_a_step_folder(monkeypatch, mount) -> None:
     _install_docker(monkeypatch)
     services = _RunServices({("pb", "", ""): {"a": "1"}})
     config = {
         "image": "alpine:3.20",
-        "sources": [{"kind": "git", "repository": "pb", "mount": "/workspace/pb"}],
+        "sources": [{"kind": "git", "repository": "pb", "mount": mount}],
     }
 
     result = await RunContainerHandler().execute(_run_ctx(config, services))
 
     assert result.success is False
-    assert "Git sources" in (result.error or "")
+    assert "overlaps the step's own path" in (result.error or "")
     assert services.downloads == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mount", ["/opt/tool", "/results"])
+async def test_a_source_cannot_cover_what_the_job_stages_or_collects(monkeypatch, mount) -> None:
+    """A tool step's generated scripts and the folders it reads back stay its own."""
+    _install_docker(monkeypatch)
+    services = _RunServices({("pb", "", ""): {"a": "1"}})
+    job = ContainerJob(
+        config={
+            "image": "alpine:3.20",
+            "sources": [{"kind": "git", "repository": "pb", "mount": mount}],
+        },
+        files=[StagedFile(path="/opt/tool/run.sh", content="true\n")],
+        collect=["/results/out"],
+    )
+
+    result = await RunContainerHandler().run_job(_run_ctx({}, services), job)
+
+    assert isinstance(result, HandlerResult) and result.success is False
+    assert "overlaps the step's own path" in (result.error or "")
 
 
 def test_container_run_validates_sources() -> None:
