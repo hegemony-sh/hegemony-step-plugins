@@ -65,7 +65,8 @@ What each platform needs:
 
 On IOS and EOS, a line the device refuses fails the device and the candidate
 is discarded, and a commit, confirmation or rollback the device refuses is
-an error, not a success.
+an error, not a success. On EOS, so is a difference the device refuses to
+show: it fails the device rather than read as "no difference".
 
 ### One change per Cisco IOS device at a time
 
