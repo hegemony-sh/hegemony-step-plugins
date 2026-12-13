@@ -63,7 +63,9 @@ Registered under the `hegemony.approval_providers` entry-point group (id
 plus:
 
 - `change`: the change request that decides, such as
-  `{{ steps.change.output.number }}`.
+  `{{ steps.change.output.sys_id }}`. Prefer the sys_id: ServiceNow does
+  not keep numbers unique (imported or demo records can reuse one), and
+  a number that more than one change has keeps the approval waiting.
 - `use_approval_field` (default on): the change's Approval field decides.
   `approved` approves, `rejected` rejects, and `requested`, `not requested`
   or an empty value leave the approval pending.

@@ -14,8 +14,9 @@ run. The step has no targets.
 ## Using It
 
 The connection fields are those of `servicenow.change.create`. Change names
-the change request by number, such as `{{ steps.change.output.number }}`,
-or by sys_id. Comment is plain text. Add As is Work note (the default),
+the change request by sys_id, such as `{{ steps.change.output.sys_id }}`,
+or by number. Prefer the sys_id: ServiceNow does not keep numbers unique,
+and the step fails on a number that more than one change has. Comment is plain text. Add As is Work note (the default),
 which only fulfillers see, or Additional comment, which the caller sees too.
 
 ## Output

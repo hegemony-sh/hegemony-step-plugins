@@ -14,7 +14,9 @@ has no targets.
 ## Using It
 
 The connection fields are those of `servicenow.change.create`. Change names
-the change request by number or sys_id. State is the state's name as
+the change request by sys_id or number. Prefer the sys_id: ServiceNow
+does not keep numbers unique, and the step fails on a number that more
+than one change has. State is the state's name as
 ServiceNow shows it, such as Implement (ServiceNow matches the case:
 `implement` is not a state), or its value, such as `-1`. Other Fields sets fields
 by field name, such as `{"close_code": "successful", "close_notes": "Done"}`.

@@ -620,12 +620,23 @@ class ServiceNowClient:
                 status=404,
                 error=(f"ServiceNow has no change request {ref}, or the account cannot read it"),
             )
-        if len(records) > 1 or not all(
+        matching = all(
             isinstance(record, dict)
             and fold(value_of(record, "number")) == fold(ref)
             and SYS_ID_RE.fullmatch(value_of(record, "sys_id"))
             for record in records
-        ):
+        )
+        if matching and len(records) > 1:
+            # Numbers are not unique: imported or demo records can reuse one.
+            return Reply(
+                status=reply.status,
+                error=(
+                    f"More than one ServiceNow change request has the number {ref}; "
+                    "name the change by its sys_id instead, such as "
+                    "{{ steps.change.output.sys_id }}"
+                ),
+            )
+        if not matching:
             return Reply(
                 status=reply.status,
                 error=(
