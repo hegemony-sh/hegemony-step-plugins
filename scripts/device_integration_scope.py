@@ -9,7 +9,7 @@ Reads the changed paths, one per line, on stdin and prints one ``<suite>=true``
 or ``<suite>=false`` line per suite, the format of ``$GITHUB_OUTPUT``:
 
 ``network``
-    the netcli, netconf, shell and probe steps, the probes and the transports
+    the netcli, napalm, netconf, shell and probe steps, the probes and the transports
     (``.github/workflows/integration-network.yml``);
 ``runners``
     container.run, ansible.playbook and tf.plan/tf.apply
@@ -40,6 +40,7 @@ import sys
 SUITES: dict[str, tuple[str, ...]] = {
     "network": (
         "plugins/steps_netcli/",
+        "plugins/steps_napalm/",
         "plugins/steps_netconf/",
         "plugins/steps_shell/",
         "plugins/steps_probe/",

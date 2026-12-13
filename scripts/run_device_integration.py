@@ -18,8 +18,10 @@ a run on a laptop is the run CI does.
 Suites:
 
 ``network``
-    The netcli, shell, netconf and probe steps and the three device transports
-    (netmiko, scrapli, asyncssh). The lab is two containers on loopback ports:
+    The netcli, napalm, shell, netconf and probe steps and the device transports
+    (netmiko, scrapli, napalm, asyncssh). The napalm steps run NAPALM's IOS
+    driver against vtysh, which has no candidate store, so they read and fail
+    safely there but commit nothing. The lab is two containers on loopback ports:
     ``netlab``, built from ``tests/integration/network/netlab`` (FRRouting's
     vtysh behind OpenSSH, a shell user, snmpd, nginx with a certificate made for
     the run, a Dante SOCKS5 proxy, dnsmasq), and a netopeer2 NETCONF server with

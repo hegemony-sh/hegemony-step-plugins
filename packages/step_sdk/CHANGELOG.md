@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.4.0 (2026-12-13, Release v0.65.0)
+
+### Features
+
+- add NAPALM sessions, the napalm transport and napalm steps (64d81261)
+
+### Bug fixes
+
+- cancel a pending confirmed commit without NAPALM's rollback fallback (0adf0a97)
+- keep IOS candidates in the secured session and getters free of secrets (f402ca87)
+
+### Other changes
+
+- bump hegemony-step-sdk to 1.4.0 for NapalmSession (97792f9c)
+- bump hegemony-step-sdk to 1.3.0 for NapalmSession (e388b169)
+
+
 ## 1.3.0 (2026-12-13, Release v0.63.0)
 
 ### Features
