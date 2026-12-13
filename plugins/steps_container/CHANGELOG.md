@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.63.0 (2026-12-13)
+
+### Features
+
+- mount Git sources in container, Ansible and tf steps (4ed8e70e)
+- read Git run sources the platform pins (664cb67f)
+
+### Bug fixes
+
+- keep sources off the attached Docker socket (1ee73058)
+- keep sources off mounted folders and Dockerfile links in (91c636c4)
+- name the Git source in a build's log and evidence (3a79d39f)
+- copy only each source's tree and match pinned paths (d0898a0e)
+- keep Git sources off the step's own paths and links (82070665)
+
+### Dependencies
+
+- hegemony-step-sdk 1.3.0
+
+
 ## 0.61.0 (2026-12-11)
 
 ### Features

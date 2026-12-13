@@ -16,7 +16,7 @@ dependencies = [
     # Built on the netmiko transport's hardened SSH login (host-key trust,
     # jump host, algorithm policy, cancellation): NAPALM's SSH drivers run on
     # a netmiko connection, and this wheel hands them that one.
-    "hegemony-transport-netmiko==0.61.1",
+    "hegemony-transport-netmiko==0.63.0",
     "napalm>=5.0,<6",
 ]
 

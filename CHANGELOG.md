@@ -1,3 +1,51 @@
+## [0.63.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.62.2...v0.63.0) (2026-12-13)
+
+### Features
+
+* **container:** mount Git sources in container, Ansible and tf steps ([4ed8e70](https://github.com/hegemony-sh/hegemony-step-plugins/commit/4ed8e70e49ea98bc4a8f630f8d3894b0dfde9619))
+* **sdk:** read Git run sources the platform pins ([664cb67](https://github.com/hegemony-sh/hegemony-step-plugins/commit/664cb67ffc8efa1ca179ab50c5d294776a2852d6))
+
+### Bug Fixes
+
+* **container:** copy only each source's tree and match pinned paths ([d0898a0](https://github.com/hegemony-sh/hegemony-step-plugins/commit/d0898a0e054ed68ee96b98859ceda7a06e6b7c5f))
+* **container:** keep Git sources off the step's own paths and links ([8207066](https://github.com/hegemony-sh/hegemony-step-plugins/commit/820706655b4a64bc3ebd1feb46ff36514c3fe095))
+* **container:** keep sources off mounted folders and Dockerfile links in ([91c636c](https://github.com/hegemony-sh/hegemony-step-plugins/commit/91c636c4514872ca2dc6fcd4e79c661c3c977d03))
+* **container:** keep sources off the attached Docker socket ([1ee7305](https://github.com/hegemony-sh/hegemony-step-plugins/commit/1ee73058e144accc9158dde944034f5c3ad9b34a))
+* **container:** name the Git source in a build's log and evidence ([3a79d39](https://github.com/hegemony-sh/hegemony-step-plugins/commit/3a79d39f9b7a5342c0abd69313c58216854abf89))
+* **tests:** give the steps the Docker daemon the runner scripts used ([db20dd9](https://github.com/hegemony-sh/hegemony-step-plugins/commit/db20dd99eab9cca4c00025e4ada98ca196a6cd29))
+* **tests:** read the OpenTofu state through a root container ([93ed92c](https://github.com/hegemony-sh/hegemony-step-plugins/commit/93ed92ca3715ea1f970889327fd15bf271a89193))
+* **tests:** serve built runner images from a loopback registry ([9803b32](https://github.com/hegemony-sh/hegemony-step-plugins/commit/9803b329ff49d4c76f15d8453f75df14154043b6))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.3.0 | yes |
+| `hegemony-transport-support` | 0.63.0 | yes |
+| `hegemony-steps-general` | 0.63.0 | yes |
+| `hegemony-steps-probe` | 0.63.0 | yes |
+| `hegemony-steps-netcli` | 0.63.0 | yes |
+| `hegemony-steps-evidence` | 0.63.0 | yes |
+| `hegemony-steps-container` | 0.63.0 | yes |
+| `hegemony-steps-flow` | 0.63.0 | yes |
+| `hegemony-steps-shell` | 0.63.0 | yes |
+| `hegemony-steps-monitor` | 0.63.0 | yes |
+| `hegemony-steps-ansible` | 0.63.0 | yes |
+| `hegemony-steps-tf` | 0.63.0 | yes |
+| `hegemony-steps-http` | 0.63.0 | yes |
+| `hegemony-steps-secret` | 0.63.0 | yes |
+| `hegemony-steps-inventory` | 0.63.0 | yes |
+| `hegemony-steps-netbox` | 0.63.0 | yes |
+| `hegemony-steps-jira` | 0.63.0 | yes |
+| `hegemony-steps-servicenow` | 0.63.0 | yes |
+| `hegemony-steps-git` | 0.63.0 | yes |
+| `hegemony-steps-netconf` | 0.63.0 | yes |
+| `hegemony-probe-net` | 0.63.0 | yes |
+| `hegemony-transport-netmiko` | 0.63.0 | yes |
+| `hegemony-transport-scrapli` | 0.63.0 | yes |
+| `hegemony-transport-asyncssh` | 0.63.0 | yes |
+
 ## [0.62.2](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.62.1...v0.62.2) (2026-12-13)
 
 ### Bug Fixes
