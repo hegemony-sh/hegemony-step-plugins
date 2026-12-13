@@ -231,13 +231,18 @@ async def test_a_state_servicenow_does_not_take_fails_the_step(instance, opened)
     assert _record(instance, made.output["sys_id"], "state")["state"]["value"] == before
 
 
-async def test_an_unknown_change_and_a_wrong_password_fail(instance):
+async def test_an_unknown_change_and_a_wrong_password_fail(instance, opened):
     missing = await _step(GetChangeHandler, {"change": "CHG9999999"})
     assert not missing.success
 
+    # A change the right password reads, so only the password can fail the second read.
+    made, _, _ = await _open(opened)
+    assert made.success, made.error
+    readable = await _step(GetChangeHandler, {"change": made.output["sys_id"]})
+    assert readable.success, readable.error
     services = LiveServices({PASSWORD_REF: "not-the-password-0000"})
     refused = await GetChangeHandler().execute(
-        context({**_connection(), "change": "CHG9999999"}, services)
+        context({**_connection(), "change": made.output["sys_id"]}, services)
     )
     assert not refused.success
     assert "not-the-password-0000" not in everything(refused)

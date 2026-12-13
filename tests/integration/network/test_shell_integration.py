@@ -74,8 +74,10 @@ async def test_execute_stops_at_the_first_failure_with_fail_fast():
 
 async def test_wait_for_polls_until_the_host_reports_the_state():
     flag = f"/home/ops/{marker('ready')}"
+    seen = f"{flag}.pending"
     config = {
-        "command": f"cat {flag} 2>/dev/null || echo pending",
+        # A poll that answers "pending" leaves a mark, so the test knows one ran.
+        "command": f"cat {flag} 2>/dev/null || {{ echo x >> {seen}; echo pending; }}",
         "pattern": "^state=ready$",
         "match_scope": "lines",
         "poll_interval_seconds": 1,
@@ -85,7 +87,14 @@ async def test_wait_for_polls_until_the_host_reports_the_state():
     step = asyncio.ensure_future(
         ShellWaitForHandler().execute(context(config, services, devices=[HOST]))
     )
-    await asyncio.sleep(2.5)
+    # However long the first SSH login takes, a "pending" poll has run before the flag.
+    for _ in range(120):
+        if LAB.exec("sh", "-c", f"test -s {seen} && echo yes || echo no").strip() == "yes":
+            break
+        assert not step.done(), step.result()
+        await asyncio.sleep(0.5)
+    else:
+        pytest.fail("no poll answered pending within 60 s")
     assert not step.done()
     LAB.exec("sh", "-c", f"echo state=ready > {flag}")
 

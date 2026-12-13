@@ -217,8 +217,9 @@ async def test_an_unknown_issue_and_an_unknown_transition_fail(jira, created):
 
     made, _, _ = await _create(created)
     assert made.success, made.error
+    before = _issue(jira, made.output["key"])["fields"]["status"]["name"]
     refused = await _step(
         TransitionHandler, {"issue_key": made.output["key"], "transition": "No Such Status"}
     )
     assert not refused.success
-    assert _issue(jira, made.output["key"])["fields"]["status"]["name"] != "No Such Status"
+    assert _issue(jira, made.output["key"])["fields"]["status"]["name"] == before
