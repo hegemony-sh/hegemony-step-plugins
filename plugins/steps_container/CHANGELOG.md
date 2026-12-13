@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.66.2 (2026-12-13)
+
+### Bug fixes
+
+- revoke source links even when cleanup is cancelled (d113c2d6)
+
+
 ## 0.66.0 (2026-12-13)
 
 ### Features

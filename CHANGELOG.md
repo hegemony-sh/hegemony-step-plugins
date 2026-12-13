@@ -1,3 +1,41 @@
+## [0.66.2](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.66.1...v0.66.2) (2026-12-13)
+
+### Bug Fixes
+
+* **container:** revoke source links even when cleanup is cancelled ([d113c2d](https://github.com/hegemony-sh/hegemony-step-plugins/commit/d113c2d6c8297c8aa0653ac123bef50fe8179816))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.5.0 |  |
+| `hegemony-transport-support` | 0.66.0 |  |
+| `hegemony-steps-general` | 0.66.0 |  |
+| `hegemony-steps-probe` | 0.66.0 |  |
+| `hegemony-steps-netcli` | 0.66.0 |  |
+| `hegemony-steps-evidence` | 0.66.0 |  |
+| `hegemony-steps-container` | 0.66.2 | yes |
+| `hegemony-steps-flow` | 0.66.0 |  |
+| `hegemony-steps-shell` | 0.66.0 |  |
+| `hegemony-steps-monitor` | 0.66.0 |  |
+| `hegemony-steps-ansible` | 0.66.2 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-tf` | 0.66.2 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-http` | 0.66.0 |  |
+| `hegemony-steps-secret` | 0.66.0 |  |
+| `hegemony-steps-inventory` | 0.66.0 |  |
+| `hegemony-steps-netbox` | 0.66.0 |  |
+| `hegemony-steps-jira` | 0.66.0 |  |
+| `hegemony-steps-servicenow` | 0.66.0 |  |
+| `hegemony-steps-git` | 0.66.2 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-netconf` | 0.66.0 |  |
+| `hegemony-steps-napalm` | 0.66.1 |  |
+| `hegemony-probe-net` | 0.66.0 |  |
+| `hegemony-transport-netmiko` | 0.66.0 |  |
+| `hegemony-transport-scrapli` | 0.66.0 |  |
+| `hegemony-transport-asyncssh` | 0.66.0 |  |
+| `hegemony-transport-napalm` | 0.66.1 |  |
+
 ## [0.66.1](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.66.0...v0.66.1) (2026-12-13)
 
 ### Bug Fixes
