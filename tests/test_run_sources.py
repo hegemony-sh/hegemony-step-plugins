@@ -494,3 +494,11 @@ async def test_folders_above_a_mount_stay_writable(tmp_path: Path) -> None:
     assert (tmp_path / "s" / "opt").stat().st_mode & stat.S_IWUSR
     assert (tmp_path / "s" / "opt" / "pb").stat().st_mode & 0o222 == 0
     remove_staging(tmp_path / "s")
+
+
+def test_a_git_build_names_its_source_in_the_log_and_evidence() -> None:
+    from hegemony_steps_container.build import _context_description
+
+    sources = [{"kind": "git", "repository": "images", "ref": "v2", "path": "docker"}]
+    assert _context_description(sources, "tool") == "Git source images@v2:docker/tool"
+    assert _context_description(None, "tool") == "attachments/tool"

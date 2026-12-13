@@ -891,6 +891,16 @@ _OUTPUT_FIELDS = (
 )
 
 
+def _context_description(sources: list[dict[str, Any]] | None, context_dir: str) -> str:
+    """Where the build context came from, for the step's log and evidence."""
+    if sources:
+        (source,) = parse_sources(sources)
+        ref = f"@{source.ref}" if source.ref else ""
+        folder = "/".join(p for p in (source.path, context_dir) if p)
+        return f"Git source {source.repository}{ref}:{folder or '/'}"
+    return f"attachments/{context_dir}" if context_dir else "the attachments root"
+
+
 class BuildImageHandler(BaseHandler):
     """Build an image from flow attachments; push it to a registry, or keep it in the sandbox."""
 
@@ -1123,7 +1133,7 @@ class BuildImageHandler(BaseHandler):
                 push=destination.push,
                 build_contexts=build_contexts,
             )
-            source = f"attachments/{context_dir}" if context_dir else "the attachments root"
+            source = _context_description(config.sources, context_dir)
             network_note = (
                 "RUN instructions may reach the network"
                 if network == BUILD_NETWORK_DEFAULT
