@@ -295,6 +295,35 @@ class StateBackendAccess:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceLink:
+    """A download link a step's container fetches one pinned source file by.
+
+    ``path`` is the file's path relative to its source's folder. ``url`` is on
+    the address step containers reach the platform at; its token is the only
+    credential, registered for redaction by the host.
+    """
+
+    path: str
+    url: str = field(repr=False)
+    sha256: str = ""
+    size_bytes: int = 0
+    expires_at: str = ""
+    file_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class SourceLinks:
+    """The links for one file-repository source, from :meth:`HandlerServices.open_source_links`.
+
+    ``extra_hosts`` maps host names in the links to addresses the container
+    must be given (``--add-host``).
+    """
+
+    links: list[SourceLink]
+    extra_hosts: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
 class FileDownload:
     """A short-lived download link to one file-repository file.
 
@@ -883,13 +912,31 @@ class HandlerServices(Protocol):
         """Fetch the attachments resolved for a run (``filename``/``content`` dicts)."""
 
     async def fetch_run_sources(self, run_id: str) -> list[dict]:
-        """The Git sources the run pinned when it started.
+        """The sources the run pinned when it started.
 
-        One dict per archive: ``id``, ``repository``, ``ref`` and ``path`` as
-        the steps name them, ``resolved_ref``, ``commit_sha``, ``size_bytes``,
-        ``sha256`` and ``file_count``. Use :func:`hegemony_step_sdk.stage_sources`
+        One dict per source: ``id``, ``kind`` (``git`` or ``file``),
+        ``repository``, ``ref`` and ``path`` as the steps name them,
+        ``resolved_ref``, ``commit_sha``, ``size_bytes``, ``sha256`` and
+        ``file_count``; a file-repository source also lists its pinned
+        ``files`` and says whether it has an archive (``archived``). Use :func:`hegemony_step_sdk.stage_sources`
         rather than calling this directly.
         """
+
+    def open_source_links(
+        self, files: list[dict[str, Any]], *, ttl_seconds: int = 3600
+    ) -> AbstractAsyncContextManager[SourceLinks]:
+        """Download links for one file-repository source's pinned files, for the container.
+
+        ``files`` are the source's pinned files as :meth:`fetch_run_sources`
+        lists them (``id``, ``path``, ``sha256``). The host issues one link per
+        file on the address step containers reach the platform at, fails when
+        a file changed since the run started, opens that address in the
+        step's egress policy, and revokes the links when the context exits.
+        Use :func:`hegemony_step_sdk.open_source_links` rather than calling
+        this directly. A platform older than this method has no such
+        attribute: look it up with ``getattr``.
+        """
+        raise NotImplementedError
 
     async def download_run_source(self, run_id: str, source_id: str, dest: Path) -> str:
         """Download a pinned source's tar archive to ``dest``; return its SHA-256.
