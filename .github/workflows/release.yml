@@ -55,7 +55,7 @@ jobs:
     # release credential, so what runs must be the reviewed code. The comment names the branch the pin was taken from; bump
     # the SHA in a pull request to pick up a change merged there (the
     # workflow's own release-tools lockfile moves with it).
-    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml@a21b8329039bc828e7bf16d8737d42ffd7ad2f69 # main
+    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml@0a627e874ecffced80f9603e6231a599fa18a1fc # main
     # The union of what the called workflow's jobs need; it narrows per job
     # (contents: read for the release, which only checks out this repository:
     # the release commit, tag and Release are made with the App token;
@@ -147,3 +147,16 @@ jobs:
           attestations: true # PEP 740 attestations, shown on PyPI
           print-hash: true
           skip-existing: true
+
+  # skip-existing passes a run that uploaded nothing, so check what PyPI
+  # serves: every released file, with the Release's sha256. A file with no
+  # PEP 740 provenance (uploaded by hand) is a warning. The shared check needs
+  # no OIDC token, so it runs as a job of its own, pinned with plugin-release.yml.
+  pypi-verify:
+    name: PyPI
+    needs: [release, pypi]
+    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/pypi-verify.yml@0a627e874ecffced80f9603e6231a599fa18a1fc # main
+    permissions:
+      contents: read
+    with:
+      version: ${{ needs.release.outputs.version }}
