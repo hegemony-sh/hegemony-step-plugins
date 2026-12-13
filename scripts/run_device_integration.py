@@ -33,7 +33,9 @@ Suites:
     Ansible configures it by name. The tools run in the steps' default images
     (the published runner images), in ``--ansible-image``/``--tofu-image``, or
     with ``--build-runner-images`` in images built from ``images/`` with each
-    image's default variant.
+    image's default variant. The steps always pull their image, so built
+    images are pushed to a registry on loopback started for the run, and the
+    other two options take an image a registry serves.
 
 ``srlinux``
     netcli and NETCONF against Nokia SR Linux, deployed with containerlab
@@ -55,6 +57,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import secrets
@@ -82,6 +85,11 @@ NETCONF_IMAGE = (
 NETCONF_USER, NETCONF_PASSWORD = "root", "root"
 SRLINUX_IMAGE = "ghcr.io/nokia/srlinux:26.7.2"
 CLAB_IMAGE = "ghcr.io/srl-labs/clab:0.83.0"
+#: The registry that serves runner images built here: the steps always pull.
+REGISTRY_IMAGE = (
+    "ghcr.io/distribution/distribution:3.0.0@sha256:"
+    "4ba3adf47f5c866e9a29288c758c5328ef03396cb8f5f6454463655fa8bc83e2"
+)
 #: SR Linux's factory login, which containerlab keeps.
 SRLINUX_USER, SRLINUX_PASSWORD = "admin", "NokiaSrl1!"
 
@@ -306,6 +314,45 @@ def _start_netconf(stack: ExitStack, image: str, run_id: str) -> dict[str, str]:
     }
 
 
+def _start_registry(stack: ExitStack, run_id: str) -> str:
+    """Start a registry on loopback; returns its ``host:port``.
+
+    The runner steps always pull their image, so an image built here reaches
+    them only through a registry. Docker trusts a registry on 127.0.0.0/8 over
+    plain HTTP, so this one needs no certificate.
+    """
+    container = stack.enter_context(_container(f"hegemony-it-registry-{run_id}"))
+    print(f"Starting {REGISTRY_IMAGE} as {container}", flush=True)
+    _docker(
+        "run", "--detach", "--name", container, "--publish", "127.0.0.1::5000", REGISTRY_IMAGE
+    )  # fmt: skip
+    port = _host_port(container, "5000/tcp")
+    deadline = time.monotonic() + 30
+    while True:
+        # http.client, not urllib: no proxy from the environment on loopback.
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            connection.request("GET", "/v2/")
+            if connection.getresponse().status == 200:
+                return f"127.0.0.1:{port}"
+        except OSError:
+            pass
+        finally:
+            connection.close()
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"{container} did not answer on 127.0.0.1:{port}")
+        time.sleep(0.5)
+
+
+def _publish(stack: ExitStack, registry: str, tag: str) -> str:
+    """Push the local image ``tag`` to ``registry``; returns the reference to pull."""
+    reference = f"{registry}/{tag}"
+    _docker("tag", tag, reference)
+    stack.callback(_quiet, "image", "rm", reference)
+    _docker("push", reference)
+    return reference
+
+
 def _default_variant_args(image_dir: Path) -> dict[str, str]:
     variants = image_dir / "variants.json"
     if not variants.exists():
@@ -333,12 +380,15 @@ def _runners_lab(stack: ExitStack, args: argparse.Namespace, run_id: str) -> dic
         DOCKER_HOST=os.environ.get("DOCKER_HOST") or "unix:///var/run/docker.sock",
     )
     chosen = {"ANSIBLE_IMAGE": args.ansible_image, "TOFU_IMAGE": args.tofu_image}
+    registry = None
     for name, variable in RUNNER_IMAGES.items():
         if chosen[variable]:
             variables[variable] = chosen[variable]
         elif args.build_runner_images:
             directory = ROOT / "images" / name
-            variables[variable] = _build(name, directory, _default_variant_args(directory))
+            built = _build(name, directory, _default_variant_args(directory))
+            registry = registry or _start_registry(stack, run_id)
+            variables[variable] = _publish(stack, registry, built)
     return variables
 
 
@@ -412,8 +462,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="runners: build images/ansible-runner and images/opentofu-runner and test those",
     )
-    parser.add_argument("--ansible-image", help="runners: the ansible-runner image to test")
-    parser.add_argument("--tofu-image", help="runners: the opentofu-runner image to test")
+    parser.add_argument(
+        "--ansible-image", help="runners: the ansible-runner image to test (pullable)"
+    )
+    parser.add_argument(
+        "--tofu-image", help="runners: the opentofu-runner image to test (pullable)"
+    )
     parser.add_argument("--image", help=f"srlinux: the SR Linux image (default {SRLINUX_IMAGE})")
     parser.add_argument("--clab-image", default=CLAB_IMAGE, help="srlinux: the containerlab image")
     parser.add_argument(

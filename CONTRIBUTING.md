@@ -135,7 +135,9 @@ uv run python scripts/run_device_integration.py network -- -k netconf
   the steps' sandbox daemon. The tools run in the steps' default images;
   `--ansible-image` and `--tofu-image` test other ones, and
   `--build-runner-images` builds both from `images/` first (OpenTofu compiles
-  from source: slow).
+  from source: slow). The steps always pull their image, so the script pushes
+  the built images to a registry on loopback it starts for the run; an image
+  given with `--ansible-image` or `--tofu-image` must be pullable too.
 - `srlinux` runs containerlab from its release image and needs a privileged
   Docker host with the kernel modules containerlab checks for (a GitHub
   ubuntu runner has them; most containers and Docker Desktop do not).
