@@ -37,6 +37,7 @@ from hegemony_step_sdk import (
     SourceError,
     StagedSource,
     StepKind,
+    open_source_links,
     parse_sources,
     remove_staging,
     stage_sources,
@@ -519,13 +520,17 @@ class RunContainerConfig(BaseModel):
     )
     sources: list[dict[str, Any]] | None = Field(
         default=None,
-        title="Git sources",
+        title="Sources",
         description=(
-            "Folders of registered Git repositories, copied read-only into the container. "
-            "One entry per folder: kind (git), repository (its name on the platform), ref "
-            "(branch, tag or commit; blank for the repository's branch), path (folder; "
-            "blank for the whole tree) and mount (absolute path in the container; defaults "
-            "to /sources/<repository>). The run pins each branch to one commit when it "
+            "Folders of registered Git repositories and file repositories, copied "
+            "read-only into the container. One entry per folder: kind (git or file), "
+            "repository (its name on the platform), ref (Git only: branch, tag or commit; "
+            "blank for the repository's branch), path (folder, or one file of a file "
+            "repository; blank for the whole tree) and mount (absolute path in the "
+            "container; defaults to /sources/<repository>). A file source with delivery "
+            "link is not copied: the container gets a links.json at the mount with one "
+            "short-lived download link per file, for large files such as software images. "
+            "The run pins each branch to one commit and each file to its checksum when it "
             "starts, so every step sees the same files."
         ),
         json_schema_extra={"x_widget": "git-sources", "x_advanced": True, "x_col_span": 2},
@@ -2061,6 +2066,10 @@ class RunContainerHandler(BaseHandler):
         sources_staging_dir: str | None = None
         sources_tar: str | None = None
         staged_sources: list[StagedSource] = []
+        # Download links for sources taken by link: open while the container
+        # runs, revoked once it is gone (see `finally`).
+        source_links = contextlib.AsyncExitStack()
+        source_extra_hosts: dict[str, str] = {}
         root_dirs_staging_parent: str | None = None
         root_dirs_staging_dir: str | None = None
 
@@ -2207,12 +2216,17 @@ class RunContainerHandler(BaseHandler):
                     sources_staging_dir = tempfile.mkdtemp(prefix="hegemony-sources-")
                     tree = os.path.join(sources_staging_dir, "tree")
                     staged_sources = await stage_sources(services, ctx.run_id, git_sources, tree)
+                    linked = await source_links.enter_async_context(
+                        open_source_links(services, ctx.run_id, git_sources, tree)
+                    )
+                    staged_sources = [*staged_sources, *linked.sources]
+                    source_extra_hosts = dict(linked.extra_hosts)
                     sources_tar = os.path.join(sources_staging_dir, "sources.tar")
                     await asyncio.to_thread(
                         _write_sources_tar, sources_tar, tree, [s.mount for s in git_sources]
                     )
                     logger.info(
-                        "Git sources provisioned",
+                        "Sources provisioned",
                         extra={
                             "run_id": ctx.run_id,
                             "step_id": ctx.step_id,
@@ -2222,7 +2236,7 @@ class RunContainerHandler(BaseHandler):
                     )
             except Exception as e:
                 logger.warning(
-                    "Failed to provision Git sources",
+                    "Failed to provision sources",
                     extra={
                         "run_id": ctx.run_id,
                         "step_id": ctx.step_id,
@@ -2232,7 +2246,7 @@ class RunContainerHandler(BaseHandler):
                 )
                 return HandlerResult(
                     success=False,
-                    error=f"Failed to provision Git sources: {e}",
+                    error=f"Failed to provision sources: {e}",
                     summary="Source provisioning failed",
                 )
 
@@ -2636,7 +2650,7 @@ class RunContainerHandler(BaseHandler):
                 docker_network=runtime.docker_network,
                 docker_mac=runtime.docker_mac,
                 handler_id=job.handler_id,
-                extra_hosts=job.extra_hosts,
+                extra_hosts={**source_extra_hosts, **job.extra_hosts},
                 stop_grace_seconds=stop_grace,
             )
             # 8. Create the container
@@ -3287,6 +3301,12 @@ class RunContainerHandler(BaseHandler):
                 )
             except Exception as e:
                 logger.warning(f"Cleanup: container removal failed: {e}")
+
+            try:
+                await source_links.aclose()
+            except Exception as e:
+                # Each link expires on its own, and the run's end ends it anyway.
+                logger.warning(f"Cleanup: source link revocation failed: {e}")
 
             try:
                 if staging_dir and os.path.exists(staging_dir):

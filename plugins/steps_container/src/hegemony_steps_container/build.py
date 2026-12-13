@@ -577,12 +577,13 @@ class BuildImageConfig(BaseModel):
     )
     sources: list[dict[str, Any]] | None = Field(
         default=None,
-        title="Git source",
+        title="Source",
         description=(
-            "Build from a folder of a registered Git repository instead of the flow "
-            "attachments: one entry with kind (git), repository, ref (blank for the "
-            "repository's branch) and path. The run pins it to one commit when it starts. "
-            "The build context folder is then a folder inside it."
+            "Build from a folder of a registered Git repository or a file repository "
+            "instead of the flow attachments: one entry with kind (git or file), "
+            "repository, ref (Git only; blank for the repository's branch) and path. The "
+            "run pins it to one commit, or each file to its checksum, when it starts. The "
+            "build context folder is then a folder inside it."
         ),
         json_schema_extra={"x_widget": "git-sources", "x_advanced": True, "x_col_span": 2},
     )
@@ -940,8 +941,11 @@ class BuildImageHandler(BaseHandler):
             if error:
                 errors.append(error)
         try:
-            if len(parse_sources(config.get("sources"))) > 1:
+            build_sources = parse_sources(config.get("sources"))
+            if len(build_sources) > 1:
                 errors.append("'sources': a build takes its context from one source")
+            if any(source.linked for source in build_sources):
+                errors.append("'sources': a build context must be copied, not linked")
         except SourceError as exc:
             errors.append(f"'sources': {exc}")
         for field, allow_empty in (("context_dir", True), ("dockerfile", True)):
