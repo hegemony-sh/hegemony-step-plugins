@@ -107,6 +107,47 @@ request, and a pull request is not merged while CI is red:
   command on every pull request to `main` and on every push to
   it.
 
+### Device and runner integration tests
+
+The tests under `tests/integration/network`, `tests/integration/runners` and
+`tests/integration/containerlab` drive the steps against real servers in
+throwaway Docker containers. They carry the `integration` marker and skip
+themselves in a plain `uv run pytest`; `scripts/run_device_integration.py`
+starts a suite's containers on loopback (or a Docker network of the run's own),
+with passwords and keys made for the run, runs the suite with pytest and
+removes everything it started, pass or fail:
+
+```bash
+task test:integration:network   # netcli, netconf, shell, probe steps; the three transports
+task test:integration:runners   # container.run, ansible.playbook, tf.plan/tf.apply
+task test:integration:srlinux   # netcli and NETCONF on Nokia SR Linux (containerlab)
+# the same without Task, with pytest arguments after the second --
+uv run python scripts/run_device_integration.py network -- -k netconf
+```
+
+- `network` builds the lab image in `tests/integration/network/netlab`
+  (FRRouting's vtysh behind OpenSSH, a shell user, snmpd, nginx with a
+  certificate made for the run, a Dante SOCKS5 proxy, dnsmasq) and starts a
+  netopeer2 NETCONF server with the YANG module in
+  `tests/integration/network/netconf`. A few probe tests reach the lab
+  container by its own address, which needs a Linux Docker host.
+- `runners` uses the Docker daemon the script runs against (`DOCKER_HOST`) as
+  the steps' sandbox daemon. The tools run in the steps' default images;
+  `--ansible-image` and `--tofu-image` test other ones, and
+  `--build-runner-images` builds both from `images/` first (OpenTofu compiles
+  from source: slow).
+- `srlinux` runs containerlab from its release image and needs a privileged
+  Docker host with the kernel modules containerlab checks for (a GitHub
+  ubuntu runner has them; most containers and Docker Desktop do not).
+  `--image` picks the SR Linux release.
+
+`--netlab-image` and `--netconf-image` reuse images you already have. CI runs
+the same script in `.github/workflows/integration-network.yml` and
+`.github/workflows/integration-runners.yml`: on a pull request only the suites
+its changes can affect (`scripts/device_integration_scope.py`), all of them on
+every push to `main`, and nightly also with the newest server images, SR Linux
+and the runner images built from `images/`.
+
 ### Fuzzing
 
 The Atheris targets in `fuzz/*_fuzzer.py` exercise code that reads input a

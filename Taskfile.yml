@@ -57,6 +57,26 @@ tasks:
     cmds:
       - uv run pytest -v --tb=short
 
+  # ── Device and runner integration tests ─────────────────────────────────
+  # Real servers in throwaway Docker containers (scripts/run_device_integration.py,
+  # which the integration-network and integration-runners workflows also run).
+  # Extra arguments go to the script, e.g. `task test:integration:network -- -- -k netconf`.
+  test:integration:network:
+    desc: Run the netcli, netconf, shell, probe and transport integration tests (Docker)
+    cmds:
+      - uv run python scripts/run_device_integration.py network {{.CLI_ARGS}}
+
+  test:integration:runners:
+    desc: Run the container.run, ansible.playbook and tf.* integration tests (Docker)
+    cmds:
+      - uv run python scripts/run_device_integration.py runners {{.CLI_ARGS}}
+
+  test:integration:srlinux:
+    desc: Run netcli and NETCONF against Nokia SR Linux in containerlab (privileged Docker)
+    cmds:
+      - uv run python scripts/run_device_integration.py srlinux {{.CLI_ARGS}}
+  # ── end device and runner integration tests ─────────────────────────────
+
   reuse:lint:
     desc: Verify REUSE 3.3 SPDX compliance
     cmds:
