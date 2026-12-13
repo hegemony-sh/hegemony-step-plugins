@@ -22,7 +22,7 @@ to the flow's attachments, set Playbook to its path such as `site.yml` or
 folder under `/attachments`, so files next to it are found as usual.
 
 A playbook kept in a registered Git repository needs no attachments: add
-the repository under Git sources (see `container.run`), and give Playbook,
+the repository under Sources (see `container.run`), and give Playbook,
 Requirements file and Extra inventory as absolute paths inside its mount,
 such as `/sources/playbooks/site.yml`. The run pins the source to one
 commit when it starts.

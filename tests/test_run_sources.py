@@ -3,12 +3,13 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""Git run sources: the SDK helpers and the steps that read them."""
+"""Run sources (Git and file repositories): the SDK helpers and the steps that read them."""
 
 from __future__ import annotations
 
 import dataclasses
 import io
+import json
 import os
 import stat
 import tarfile
@@ -19,9 +20,11 @@ from typing import Any
 import pytest
 
 from hegemony_step_sdk import (
+    LINKS_FILE,
     GitSource,
     HandlerResult,
     SourceError,
+    open_source_links,
     parse_sources,
     remove_staging,
     resolve_under_sources,
@@ -67,7 +70,7 @@ class _SourceServices:
     """What a platform with Git run sources serves: records and their archives."""
 
     def __init__(self, archives: dict[tuple[str, str, str], dict[str, str]]) -> None:
-        self.records = [
+        self.records: list[dict[str, Any]] = [
             {
                 "id": f"src-{index}",
                 "kind": "git",
@@ -578,3 +581,231 @@ def test_sources_field_asks_for_the_git_sources_picker(config: str) -> None:
     model = getattr(importlib.import_module(module), name)
     prop = model.model_json_schema()["properties"]["sources"]
     assert prop["x_widget"] == "git-sources"
+
+
+# ── File-repository sources ──────────────────────────────────────────────────
+
+
+@dataclasses.dataclass
+class _Link:
+    path: str
+    url: str
+    sha256: str
+    size_bytes: int
+    expires_at: str
+
+
+@dataclasses.dataclass
+class _Links:
+    links: list[_Link]
+    extra_hosts: dict[str, str]
+
+
+class _FileSourceServices(_SourceServices):
+    """A platform that also pins file-repository sources and issues links for them."""
+
+    def __init__(self) -> None:
+        super().__init__({("pb", "", ""): {"site.yml": "x\n"}})
+        self.records += [
+            {
+                "id": "src-copy",
+                "kind": "file",
+                "repository": "fw",
+                "ref": "",
+                "path": "ios",
+                "resolved_ref": "",
+                "commit_sha": "",
+                "file_count": 1,
+                "size_bytes": 10,
+                "archived": True,
+                "files": [{"id": "f-1", "path": "a.bin", "size_bytes": 3, "sha256": "aa"}],
+            },
+            {
+                "id": "src-link",
+                "kind": "file",
+                "repository": "fw",
+                "ref": "",
+                "path": "big",
+                "resolved_ref": "",
+                "commit_sha": "",
+                "file_count": 1,
+                "size_bytes": 4_000_000_000,
+                "archived": False,
+                "files": [
+                    {"id": "f-2", "path": "c9k.bin", "size_bytes": 4_000_000_000, "sha256": "bb"}
+                ],
+            },
+        ]
+        self.archives["src-copy"] = _tar({"a.bin": "aaa"})
+        self.link_events: list[str] = []
+        self.on_revoke = lambda: None
+
+    def open_source_links(self, files: list[dict], *, ttl_seconds: int = 3600):
+        services = self
+
+        class _Context:
+            async def __aenter__(self):
+                services.link_events.append(f"open {[f['id'] for f in files]} {ttl_seconds}")
+                return _Links(
+                    links=[
+                        _Link(
+                            path=f["path"],
+                            url=f"http://10.0.0.5:8000/dl/tok-{f['id']}/{f['path']}",
+                            sha256=f["sha256"],
+                            size_bytes=f["size_bytes"],
+                            expires_at="2026-12-13T13:00:00+00:00",
+                        )
+                        for f in files
+                    ],
+                    extra_hosts={"api": "10.0.0.5"},
+                )
+
+            async def __aexit__(self, *exc):
+                services.on_revoke()
+                services.link_events.append("revoke")
+
+        return _Context()
+
+
+def test_a_file_source_has_no_ref_and_is_copied_unless_linked() -> None:
+    copied, linked = parse_sources(
+        [
+            {"kind": "file", "repository": "fw", "path": "ios"},
+            {"kind": "file", "repository": "fw", "path": "big", "delivery": "link", "mount": "/fw"},
+        ]
+    )
+
+    assert copied == GitSource("fw", "", "ios", "/sources/fw", kind="file", delivery="copy")
+    assert (linked.mount, linked.linked, copied.linked) == ("/fw", True, False)
+
+
+@pytest.mark.parametrize(
+    ("value", "fragment"),
+    [
+        ([{"kind": "file", "repository": "fw", "ref": "main"}], "has no ref"),
+        ([{"kind": "file", "repository": "fw", "delivery": "push"}], "copy' or 'link"),
+        ([{"kind": "git", "repository": "pb", "delivery": "link"}], "only a file source"),
+        ([{"kind": "file"}], "file source needs a repository"),
+    ],
+)
+def test_unusable_file_sources_are_refused(value: Any, fragment: str) -> None:
+    with pytest.raises(SourceError, match=fragment):
+        parse_sources(value)
+
+
+@pytest.mark.asyncio
+async def test_a_copied_file_source_is_staged_like_a_git_one(tmp_path: Path) -> None:
+    services = _FileSourceServices()
+    sources = parse_sources(
+        [
+            {"kind": "file", "repository": "fw", "path": "ios"},
+            # A Git repository of the same name is another source.
+            {"kind": "git", "repository": "pb"},
+            {"kind": "file", "repository": "fw", "path": "big", "delivery": "link", "mount": "/x"},
+        ]
+    )
+
+    staged = await stage_sources(services, RUN_ID, sources, tmp_path)
+
+    # The linked source is not downloaded: it has no archive.
+    assert services.downloads == ["src-copy", "src-0"]
+    assert (tmp_path / "sources/fw/a.bin").read_text() == "aaa"
+    assert staged[0].as_output() == {
+        "repository": "fw",
+        "ref": "",
+        "path": "ios",
+        "mount": "/sources/fw",
+        "commit_sha": "",
+        "file_count": 1,
+        "size_bytes": 10,
+        "kind": "file",
+        "delivery": "copy",
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_linked_source_lists_its_links_while_the_context_is_open(tmp_path: Path) -> None:
+    services = _FileSourceServices()
+    sources = parse_sources(
+        [{"kind": "file", "repository": "fw", "path": "big", "delivery": "link"}]
+    )
+
+    async with open_source_links(services, RUN_ID, sources, tmp_path, ttl_seconds=900) as linked:
+        listing = json.loads((tmp_path / "sources/fw" / LINKS_FILE).read_text())
+        assert listing == {
+            "files": [
+                {
+                    "path": "c9k.bin",
+                    "url": "http://10.0.0.5:8000/dl/tok-f-2/c9k.bin",
+                    "sha256": "bb",
+                    "size_bytes": 4_000_000_000,
+                    "expires_at": "2026-12-13T13:00:00+00:00",
+                }
+            ]
+        }
+        assert os.stat(tmp_path / "sources/fw" / LINKS_FILE).st_mode & 0o222 == 0
+        assert linked.extra_hosts == {"api": "10.0.0.5"}
+        assert linked.sources[0].delivery == "link"
+        assert services.link_events == ["open ['f-2'] 900"]
+
+    assert services.link_events[-1] == "revoke"
+    remove_staging(tmp_path)
+
+
+@pytest.mark.asyncio
+async def test_links_need_a_platform_that_can_issue_them(tmp_path: Path) -> None:
+    sources = parse_sources([{"kind": "file", "repository": "fw", "delivery": "link"}])
+
+    with pytest.raises(SourceError, match="upgrade the platform"):
+        async with open_source_links(_SourceServices({}), RUN_ID, sources, tmp_path):
+            pass
+
+
+class _RunFileServices(_FakeServices, _FileSourceServices):
+    def __init__(self) -> None:
+        _FakeServices.__init__(self)
+        _FileSourceServices.__init__(self)
+
+
+@pytest.mark.asyncio
+async def test_container_run_gets_its_links_and_they_end_after_the_container(monkeypatch) -> None:
+    state = _install_docker(monkeypatch)
+    services = _RunFileServices()
+    removals_before_revoke: list[int] = []
+    services.on_revoke = lambda: removals_before_revoke.append(
+        sum(1 for call in state["calls"] if "rm" in call and "-f" in call)
+    )
+    config = {
+        "image": "alpine:3.20",
+        "sources": [
+            {"kind": "file", "repository": "fw", "path": "ios"},
+            {"kind": "file", "repository": "fw", "path": "big", "delivery": "link", "mount": "/fw"},
+        ],
+    }
+
+    result = await RunContainerHandler().execute(_run_ctx(config, services))
+
+    assert result.success is True, result.error
+    (entries,) = state["stdin_tars"]
+    assert {name for _dest, name in entries} == {
+        "sources/fw",
+        "sources/fw/a.bin",
+        "fw",
+        "fw/links.json",
+    }
+    create = next(call for call in state["calls"] if "create" in call)
+    assert "--add-host" in create and "api:10.0.0.5" in create
+    # Revoked once the container is removed, not before.
+    assert services.link_events[-1] == "revoke"
+    assert removals_before_revoke and removals_before_revoke[0] >= 1
+    assert [s.get("delivery") for s in result.output["sources"]] == ["copy", "link"]
+
+
+def test_a_build_context_cannot_be_linked() -> None:
+    errors = BuildImageHandler().validate_config(
+        {
+            "image": "tools/x",
+            "sources": [{"kind": "file", "repository": "fw", "delivery": "link"}],
+        }
+    )
+    assert any("copied, not linked" in error for error in errors)

@@ -19,7 +19,7 @@ Docker-in-Docker sandbox, under the flow's egress policy.
 Add the `.tf` files (and their `.terraform.lock.hcl`) to the flow's
 attachments and set Configuration folder to their folder, or leave it empty
 for the attachments root. A configuration kept in a registered Git
-repository needs no attachments: add the repository under Git sources (see
+repository needs no attachments: add the repository under Sources (see
 `container.run`) and set Configuration folder, and any variable files, to
 absolute paths inside its mount, such as `/sources/infra/core`. The run pins
 the source to one commit when it starts. Variables are `NAME=value` lines that may use
