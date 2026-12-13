@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.62.2 (2026-12-13)
+
+### Bug fixes
+
+- raise klauspost/compress to 1.20.2 in the OpenTofu runner (b2e4e990)
+
+
 ## 0.61.0 (2026-12-11)
 
 ### Dependencies

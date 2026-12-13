@@ -49,6 +49,7 @@ members = [
     "plugins/steps_inventory",
     "plugins/steps_netbox",
     "plugins/steps_jira",
+    "plugins/steps_servicenow",
     "plugins/steps_git",
     "plugins/steps_netconf",
     "plugins/steps_napalm",
@@ -77,6 +78,7 @@ hegemony-steps-secret = { workspace = true }
 hegemony-steps-inventory = { workspace = true }
 hegemony-steps-netbox = { workspace = true }
 hegemony-steps-jira = { workspace = true }
+hegemony-steps-servicenow = { workspace = true }
 hegemony-steps-git = { workspace = true }
 hegemony-steps-netconf = { workspace = true }
 hegemony-steps-napalm = { workspace = true }
@@ -115,6 +117,7 @@ known-first-party = [
     "hegemony_steps_inventory",
     "hegemony_steps_netbox",
     "hegemony_steps_jira",
+    "hegemony_steps_servicenow",
     "hegemony_steps_git",
     "hegemony_steps_netconf",
     "hegemony_steps_napalm",
@@ -133,6 +136,13 @@ indent-style = "space"
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    # Each integration module skips itself until its runner script sets its
+    # HEGEMONY_IT_* variables, so a plain `pytest` needs no Docker or account.
+    # Runners: scripts/run_device_integration.py, run_integration_external.py and
+    # run_netbox_integration.py.
+    "integration: needs a live server or container; see CONTRIBUTING.md, Integration tests",
+]
 
 [tool.ty.environment]
 python-version = "3.11"

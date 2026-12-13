@@ -163,16 +163,25 @@ class BaseApprovalProvider(ABC):
     def validate_config(self, config: Mapping[str, Any]) -> list[str]:
         """Return the problems with ``config`` (empty when it is valid).
 
-        The default validates against :attr:`config_model`. Template text
-        (``{{ ... }}``) is not rendered at this point; a provider whose
-        fields hold templates must accept them here.
+        The host calls this when a flow is saved or committed. As for
+        :meth:`check`, ``config`` carries the host's view of the node under
+        the reserved key ``"_approval"`` (``kind``, and a decision node's
+        ``options``), so a provider can check its settings against the
+        node's options. Keys that start with ``_`` are the host's, not the
+        provider's settings.
+
+        The default validates the settings (``config`` without the host's
+        keys) against :attr:`config_model`. Template text (``{{ ... }}``) is
+        not rendered at this point; a provider whose fields hold templates
+        must accept them here.
         """
         if self.config_model is None:
             return []
         from pydantic import ValidationError
 
+        settings = {k: v for k, v in config.items() if not str(k).startswith("_")}
         try:
-            self.config_model.model_validate(dict(config))
+            self.config_model.model_validate(settings)
         except ValidationError as exc:
             return [
                 f"{'.'.join(str(p) for p in err['loc']) or 'config'}: {err['msg']}"

@@ -23,6 +23,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tarfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -138,7 +139,13 @@ def _install_docker(
             return SimpleNamespace(returncode=0, stdout=json.dumps(repo_digests or []), stderr="")
         if len(cmd) >= 4 and cmd[1] == "cp":
             src, dest = cmd[2], cmd[3]
-            if dest.endswith(":/"):
+            if src == "-":
+                # A tar stream on stdin: record its entries and their modes.
+                with tarfile.open(fileobj=kwargs["stdin"]) as tar:
+                    state.setdefault("stdin_tars", []).append(
+                        {(dest, m.name): m.mode for m in tar.getmembers()}
+                    )
+            elif dest.endswith(":/"):
                 root = src[: -len("/.")]
                 state["roots_staging"] = root
                 state["roots_staging_parent_mode"] = os.stat(os.path.dirname(root)).st_mode & 0o777

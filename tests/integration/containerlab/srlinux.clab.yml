@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+# SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# One Nokia SR Linux node for the srlinux integration suite.
+# scripts/run_device_integration.py deploys it with containerlab and sets the
+# variables: the lab's name (unique per run, so containers, the management
+# network and the lab folder are the run's own) and the SR Linux image.
+name: ${HEGEMONY_IT_LAB}
+
+mgmt:
+  network: ${HEGEMONY_IT_LAB}
+
+topology:
+  nodes:
+    srl1:
+      kind: nokia_srlinux
+      image: ${HEGEMONY_IT_SRLINUX_IMAGE}

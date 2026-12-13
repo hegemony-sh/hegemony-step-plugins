@@ -29,6 +29,7 @@ members = [
     "hegemony-steps-netconf",
     "hegemony-steps-probe",
     "hegemony-steps-secret",
+    "hegemony-steps-servicenow",
     "hegemony-steps-shell",
     "hegemony-steps-tf",
     "hegemony-transport-asyncssh",
@@ -840,7 +841,7 @@ requires-dist = [{ name = "hegemony-step-sdk", editable = "packages/step_sdk" }]
 
 [[package]]
 name = "hegemony-steps-jira"
-version = "0.60.0"
+version = "0.61.1"
 source = { editable = "plugins/steps_jira" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -954,6 +955,23 @@ dependencies = [
 requires-dist = [{ name = "hegemony-step-sdk", editable = "packages/step_sdk" }]
 
 [[package]]
+name = "hegemony-steps-servicenow"
+version = "0.62.1"
+source = { editable = "plugins/steps_servicenow" }
+dependencies = [
+    { name = "hegemony-step-sdk" },
+    { name = "hegemony-steps-http" },
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hegemony-step-sdk", editable = "packages/step_sdk" },
+    { name = "hegemony-steps-http", editable = "plugins/steps_http" },
+    { name = "httpx", specifier = ">=0.27.0" },
+]
+
+[[package]]
 name = "hegemony-steps-shell"
 version = "0.60.0"
 source = { editable = "plugins/steps_shell" }
@@ -970,7 +988,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-tf"
-version = "0.61.0"
+version = "0.62.2"
 source = { editable = "plugins/steps_tf" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -985,7 +1003,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-transport-asyncssh"
-version = "0.60.0"
+version = "0.61.1"
 source = { editable = "transports/transport_asyncssh" }
 dependencies = [
     { name = "asyncssh" },
@@ -1019,7 +1037,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-transport-netmiko"
-version = "0.60.0"
+version = "0.61.1"
 source = { editable = "transports/transport_netmiko" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -1038,7 +1056,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-transport-scrapli"
-version = "0.60.0"
+version = "0.61.1"
 source = { editable = "transports/transport_scrapli" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -1055,7 +1073,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-transport-support"
-version = "0.60.0"
+version = "0.61.1"
 source = { editable = "packages/transport_support" }
 dependencies = [
     { name = "hegemony-step-sdk" },

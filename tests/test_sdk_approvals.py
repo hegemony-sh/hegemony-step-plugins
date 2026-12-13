@@ -10,7 +10,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 import hegemony_step_sdk.approvals as approvals
 from hegemony_step_sdk import (
@@ -39,6 +39,21 @@ def test_validate_config_reports_model_errors_by_field() -> None:
     assert _Provider().validate_config({"issue_key": "HAPPR-1"}) == []
     errors = _Provider().validate_config({})
     assert errors and errors[0].startswith("issue_key:")
+
+
+def test_validate_config_ignores_the_hosts_keys() -> None:
+    """The host sends the node's kind and options under ``_approval``; a strict model must pass."""
+
+    class _Strict(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        issue_key: str
+
+    class _StrictProvider(_Provider):
+        config_model = _Strict
+
+    approval = {"id": "a1", "kind": "decision", "options": [{"id": "go", "label": "Go"}]}
+    assert _StrictProvider().validate_config({"issue_key": "HAPPR-1", "_approval": approval}) == []
+    assert _StrictProvider().validate_config({"issue_key": "HAPPR-1", "other": 1})
 
 
 @pytest.fixture

@@ -21,6 +21,12 @@ to the flow's attachments, set Playbook to its path such as `site.yml` or
 `ansible/site.yml`, and pick the target roles. The playbook runs from its own
 folder under `/attachments`, so files next to it are found as usual.
 
+A playbook kept in a registered Git repository needs no attachments: add
+the repository under Git sources (see `container.run`), and give Playbook,
+Requirements file and Extra inventory as absolute paths inside its mount,
+such as `/sources/playbooks/site.yml`. The run pins the source to one
+commit when it starts.
+
 The generated inventory holds every target device once, with
 `ansible_host`, `ansible_port`, `ansible_connection`, and for network
 platforms `ansible_network_os` (IOS and IOS-XE, NX-OS, IOS-XR and EOS use

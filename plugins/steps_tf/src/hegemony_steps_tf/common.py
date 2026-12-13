@@ -28,7 +28,12 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BeforeValidator, Field
 
-from hegemony_step_sdk import HandlerContext, StateBackendAccess
+from hegemony_step_sdk import (
+    GitSource,
+    HandlerContext,
+    StateBackendAccess,
+    resolve_under_sources,
+)
 from hegemony_steps_container.run import RunContainerHandler
 from hegemony_steps_container.runner import (
     KILL_AFTER_SECONDS,
@@ -79,7 +84,7 @@ LockTimeout = Annotated[
 #: write the run's shared workspace, and have a POSIX sh with ``timeout``.
 #: tf.plan records the image's digest and tf.apply runs that.
 DEFAULT_IMAGES: dict[str, str] = {
-    "opentofu": "ghcr.io/hegemony-sh/opentofu-runner:0.61",
+    "opentofu": "ghcr.io/hegemony-sh/opentofu-runner:0.62",
     "terraform": "hashicorp/terraform:1.16.4",
 }
 BINARIES: dict[str, str] = {"opentofu": "tofu", "terraform": "terraform"}
@@ -231,7 +236,18 @@ def shared_workspace_mounted(ctx: HandlerContext) -> bool:
     return bool(ctx.require_services().container_runtime().shared_workspaces_enabled)
 
 
-def relative_path_error(field_name: str, value: object, *, allow_empty: bool = False) -> str | None:
+def relative_path_error(
+    field_name: str,
+    value: object,
+    *,
+    allow_empty: bool = False,
+    sources: list[GitSource] | None = None,
+) -> str | None:
+    """Why ``value`` is not a usable path, or ``None``.
+
+    A relative path names a flow attachment; an absolute one must lie inside
+    the mount of one of the step's Git ``sources``.
+    """
     if not isinstance(value, str) or not value.strip():
         return (
             None
@@ -239,10 +255,15 @@ def relative_path_error(field_name: str, value: object, *, allow_empty: bool = F
             else f"'{field_name}' must be a relative path"
         )
     path = value.strip()
-    if path.startswith("/") or "\\" in path or "\0" in path:
+    if "\\" in path or "\0" in path:
         return f"'{field_name}' must be a relative path among the flow attachments"
     if ".." in path.split("/"):
         return f"'{field_name}' must not contain '..'"
+    if path.startswith("/") and resolve_under_sources(path, sources or []) is None:
+        return (
+            f"'{field_name}' must be a relative path among the flow attachments, "
+            "or an absolute path inside one of the step's Git sources"
+        )
     return None
 
 

@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from .probes import ProbeResult
@@ -996,6 +997,22 @@ class HandlerServices(Protocol):
 
     async def fetch_run_attachments(self, run_id: str) -> list[dict]:
         """Fetch the attachments resolved for a run (``filename``/``content`` dicts)."""
+
+    async def fetch_run_sources(self, run_id: str) -> list[dict]:
+        """The Git sources the run pinned when it started.
+
+        One dict per archive: ``id``, ``repository``, ``ref`` and ``path`` as
+        the steps name them, ``resolved_ref``, ``commit_sha``, ``size_bytes``,
+        ``sha256`` and ``file_count``. Use :func:`hegemony_step_sdk.stage_sources`
+        rather than calling this directly.
+        """
+
+    async def download_run_source(self, run_id: str, source_id: str, dest: Path) -> str:
+        """Download a pinned source's tar archive to ``dest``; return its SHA-256.
+
+        The host checks the archive against the checksum it recorded and raises
+        when they differ.
+        """
 
     async def fetch_run_step_outputs(self, run_id: str) -> dict[str, dict[str, Any]]:
         """Fetch completed step outputs for a run, keyed by step id."""

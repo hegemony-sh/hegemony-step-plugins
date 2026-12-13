@@ -78,6 +78,17 @@ from .services import (
     StateBackendAccess,
     Transport,
 )
+from .sources import (
+    GIT_SOURCE_KIND,
+    SOURCES_ROOT,
+    GitSource,
+    SourceError,
+    StagedSource,
+    parse_sources,
+    remove_staging,
+    resolve_under_sources,
+    stage_sources,
+)
 from .transports import (
     DEFAULT_DEVICE_MGMT_PORT,
     TRANSPORT_ENTRY_POINT_GROUP,
@@ -97,6 +108,15 @@ from .transports import (
 STEP_HANDLER_ENTRY_POINT_GROUP = "hegemony.step_handlers"
 
 __all__ = [
+    "GIT_SOURCE_KIND",
+    "SOURCES_ROOT",
+    "GitSource",
+    "SourceError",
+    "StagedSource",
+    "parse_sources",
+    "remove_staging",
+    "resolve_under_sources",
+    "stage_sources",
     "load_approval_providers",
     "reset_loaded_approval_providers",
     "APPROVAL_PROVIDER_ENTRY_POINT_GROUP",

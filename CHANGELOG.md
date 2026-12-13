@@ -1,3 +1,159 @@
+## [0.62.2](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.62.1...v0.62.2) (2026-12-13)
+
+### Bug Fixes
+
+* **images:** raise klauspost/compress to 1.20.2 in the OpenTofu runner ([b2e4e99](https://github.com/hegemony-sh/hegemony-step-plugins/commit/b2e4e990d36a84a373be00181ac2fb72d6e905c5))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.2.1 |  |
+| `hegemony-transport-support` | 0.61.1 |  |
+| `hegemony-steps-general` | 0.60.0 |  |
+| `hegemony-steps-probe` | 0.60.0 |  |
+| `hegemony-steps-netcli` | 0.60.0 |  |
+| `hegemony-steps-evidence` | 0.60.0 |  |
+| `hegemony-steps-container` | 0.61.0 |  |
+| `hegemony-steps-flow` | 0.60.0 |  |
+| `hegemony-steps-shell` | 0.60.0 |  |
+| `hegemony-steps-monitor` | 0.60.0 |  |
+| `hegemony-steps-ansible` | 0.61.0 |  |
+| `hegemony-steps-tf` | 0.62.2 | yes |
+| `hegemony-steps-http` | 0.60.0 |  |
+| `hegemony-steps-secret` | 0.60.0 |  |
+| `hegemony-steps-inventory` | 0.60.0 |  |
+| `hegemony-steps-netbox` | 0.60.0 |  |
+| `hegemony-steps-jira` | 0.61.1 |  |
+| `hegemony-steps-servicenow` | 0.62.1 |  |
+| `hegemony-steps-git` | 0.61.0 |  |
+| `hegemony-steps-netconf` | 0.60.0 |  |
+| `hegemony-probe-net` | 0.60.0 |  |
+| `hegemony-transport-netmiko` | 0.61.1 |  |
+| `hegemony-transport-scrapli` | 0.61.1 |  |
+| `hegemony-transport-asyncssh` | 0.61.1 |  |
+
+## [0.62.1](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.62.0...v0.62.1) (2026-12-13)
+
+### Bug Fixes
+
+* **steps-servicenow:** name a shared change number and prefer the sys_id ([4698ec2](https://github.com/hegemony-sh/hegemony-step-plugins/commit/4698ec20eb8bdcf0496332cfb7292de3edb61839))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.2.1 |  |
+| `hegemony-transport-support` | 0.61.1 |  |
+| `hegemony-steps-general` | 0.60.0 |  |
+| `hegemony-steps-probe` | 0.60.0 |  |
+| `hegemony-steps-netcli` | 0.60.0 |  |
+| `hegemony-steps-evidence` | 0.60.0 |  |
+| `hegemony-steps-container` | 0.61.0 |  |
+| `hegemony-steps-flow` | 0.60.0 |  |
+| `hegemony-steps-shell` | 0.60.0 |  |
+| `hegemony-steps-monitor` | 0.60.0 |  |
+| `hegemony-steps-ansible` | 0.61.0 |  |
+| `hegemony-steps-tf` | 0.61.0 |  |
+| `hegemony-steps-http` | 0.60.0 |  |
+| `hegemony-steps-secret` | 0.60.0 |  |
+| `hegemony-steps-inventory` | 0.60.0 |  |
+| `hegemony-steps-netbox` | 0.60.0 |  |
+| `hegemony-steps-jira` | 0.61.1 |  |
+| `hegemony-steps-servicenow` | 0.62.1 | yes |
+| `hegemony-steps-git` | 0.61.0 |  |
+| `hegemony-steps-netconf` | 0.60.0 |  |
+| `hegemony-probe-net` | 0.60.0 |  |
+| `hegemony-transport-netmiko` | 0.61.1 |  |
+| `hegemony-transport-scrapli` | 0.61.1 |  |
+| `hegemony-transport-asyncssh` | 0.61.1 |  |
+
+## [0.62.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.61.1...v0.62.0) (2026-12-12)
+
+### Features
+
+* **steps-servicenow:** add ServiceNow change steps and approval provider ([c666b11](https://github.com/hegemony-sh/hegemony-step-plugins/commit/c666b119979cd2046cc3cf8ac1a6a76b17a26387))
+
+### Bug Fixes
+
+* **steps-servicenow:** bound wait reads and match patterns in full ([cad01e0](https://github.com/hegemony-sh/hegemony-step-plugins/commit/cad01e0c33722d1b3b314c418ebc1dbfa383bd4d))
+* **steps-servicenow:** close gaps found in review ([ff4d7bb](https://github.com/hegemony-sh/hegemony-step-plugins/commit/ff4d7bb03be9ab2d247f032579341998b4b64f78))
+* **steps-servicenow:** let a fail list win over an until list in wait ([658ed89](https://github.com/hegemony-sh/hegemony-step-plugins/commit/658ed89905a5bd5ff8dd6b64884db81f576f2eba))
+* **steps-servicenow:** prefer state values and guard state-verdict actors ([66ff116](https://github.com/hegemony-sh/hegemony-step-plugins/commit/66ff1161cac27655ee19f2e009854b81aa808dbc))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.2.1 |  |
+| `hegemony-transport-support` | 0.61.1 |  |
+| `hegemony-steps-general` | 0.60.0 |  |
+| `hegemony-steps-probe` | 0.60.0 |  |
+| `hegemony-steps-netcli` | 0.60.0 |  |
+| `hegemony-steps-evidence` | 0.60.0 |  |
+| `hegemony-steps-container` | 0.61.0 |  |
+| `hegemony-steps-flow` | 0.60.0 |  |
+| `hegemony-steps-shell` | 0.60.0 |  |
+| `hegemony-steps-monitor` | 0.60.0 |  |
+| `hegemony-steps-ansible` | 0.61.0 |  |
+| `hegemony-steps-tf` | 0.61.0 |  |
+| `hegemony-steps-http` | 0.60.0 |  |
+| `hegemony-steps-secret` | 0.60.0 |  |
+| `hegemony-steps-inventory` | 0.60.0 |  |
+| `hegemony-steps-netbox` | 0.60.0 |  |
+| `hegemony-steps-jira` | 0.61.1 |  |
+| `hegemony-steps-servicenow` | 0.62.0 | yes |
+| `hegemony-steps-git` | 0.61.0 |  |
+| `hegemony-steps-netconf` | 0.60.0 |  |
+| `hegemony-probe-net` | 0.60.0 |  |
+| `hegemony-transport-netmiko` | 0.61.1 |  |
+| `hegemony-transport-scrapli` | 0.61.1 |  |
+| `hegemony-transport-asyncssh` | 0.61.1 |  |
+
+## [0.61.1](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.61.0...v0.61.1) (2026-12-11)
+
+### Bug Fixes
+
+* **jira:** let a templated decision option pass the check at commit ([c48d04d](https://github.com/hegemony-sh/hegemony-step-plugins/commit/c48d04d37463bc718927c37e4879462090ebeb9b))
+* **jira:** refuse a decision node whose statuses pick no option ([55cd83e](https://github.com/hegemony-sh/hegemony-step-plugins/commit/55cd83e9e8b1609543424636f6c23d460be6ddf4))
+* **sdk:** let validate_config see the node's kind and options ([bb89327](https://github.com/hegemony-sh/hegemony-step-plugins/commit/bb89327c586891da62201042518e5a0e363f8e10))
+* **transports:** accept any trusted jump-host key; close and report a refused SCP connection ([f402386](https://github.com/hegemony-sh/hegemony-step-plugins/commit/f402386c4415aff2db1e0400b7573a024c52d666))
+* **transports:** ask the host for a trusted key's type first ([69eebcb](https://github.com/hegemony-sh/hegemony-step-plugins/commit/69eebcb61288f8eb96faa95f6d2de6548989f805))
+* **transports:** hold netmiko's SCP connection to the login's host keys and jump host ([2ab4537](https://github.com/hegemony-sh/hegemony-step-plugins/commit/2ab45376a8f44d37f3afd984bcd0bb3605e5c3af))
+* **transports:** keep every trusted host key of one type, as the login does ([38fd7ee](https://github.com/hegemony-sh/hegemony-step-plugins/commit/38fd7ee93e11dc21355ee4149f89316d40717cbc))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.2.1 | yes |
+| `hegemony-transport-support` | 0.61.1 | yes |
+| `hegemony-steps-general` | 0.60.0 |  |
+| `hegemony-steps-probe` | 0.60.0 |  |
+| `hegemony-steps-netcli` | 0.60.0 |  |
+| `hegemony-steps-evidence` | 0.60.0 |  |
+| `hegemony-steps-container` | 0.61.0 |  |
+| `hegemony-steps-flow` | 0.60.0 |  |
+| `hegemony-steps-shell` | 0.60.0 |  |
+| `hegemony-steps-monitor` | 0.60.0 |  |
+| `hegemony-steps-ansible` | 0.61.0 |  |
+| `hegemony-steps-tf` | 0.61.0 |  |
+| `hegemony-steps-http` | 0.60.0 |  |
+| `hegemony-steps-secret` | 0.60.0 |  |
+| `hegemony-steps-inventory` | 0.60.0 |  |
+| `hegemony-steps-netbox` | 0.60.0 |  |
+| `hegemony-steps-jira` | 0.61.1 | yes |
+| `hegemony-steps-git` | 0.61.0 |  |
+| `hegemony-steps-netconf` | 0.60.0 |  |
+| `hegemony-probe-net` | 0.60.0 |  |
+| `hegemony-transport-netmiko` | 0.61.1 | yes |
+| `hegemony-transport-scrapli` | 0.61.1 | yes |
+| `hegemony-transport-asyncssh` | 0.61.1 | yes |
+
 ## [0.61.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.60.0...v0.61.0) (2026-12-11)
 
 ### Features

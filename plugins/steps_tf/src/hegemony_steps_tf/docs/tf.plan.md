@@ -18,7 +18,11 @@ Docker-in-Docker sandbox, under the flow's egress policy.
 
 Add the `.tf` files (and their `.terraform.lock.hcl`) to the flow's
 attachments and set Configuration folder to their folder, or leave it empty
-for the attachments root. Variables are `NAME=value` lines that may use
+for the attachments root. A configuration kept in a registered Git
+repository needs no attachments: add the repository under Git sources (see
+`container.run`) and set Configuration folder, and any variable files, to
+absolute paths inside its mount, such as `/sources/infra/core`. The run pins
+the source to one commit when it starts. Variables are `NAME=value` lines that may use
 templates such as `{{ inputs.service_name }}`; a value that is a JSON list or
 object, or `true` or `false`, is passed as that type, and anything else,
 numbers included, as a string (the tool converts it to a number variable). Secret variables are always passed as
@@ -65,7 +69,7 @@ the saved plan before writing them anywhere.
 
 ## The Image
 
-OpenTofu runs in `ghcr.io/hegemony-sh/opentofu-runner:0.61` by default:
+OpenTofu runs in `ghcr.io/hegemony-sh/opentofu-runner:0.62` by default:
 OpenTofu 1.12 on Alpine Linux, with git and an SSH client for
 module sources, built from `images/opentofu-runner` in the plugin repository.
 `tofu` is compiled there from the OpenTofu release's source, with Go libraries
@@ -87,7 +91,7 @@ minor release of the plugins, and its changelog names it.
 To choose the OpenTofu series yourself, set **OpenTofu version**: `default`
 (the series above), `1.12` or `1.13`. Each named series is the same image
 built from that OpenTofu release, published as
-`ghcr.io/hegemony-sh/opentofu-runner:0.61-tofu1.13` and so on. A step that
+`ghcr.io/hegemony-sh/opentofu-runner:0.62-tofu1.13` and so on. A step that
 names a series stays on it when a later release of the plugins moves the
 default, and still gets that series' patch releases; a series is withdrawn
 only with a minor release, and a step that names a withdrawn one fails its

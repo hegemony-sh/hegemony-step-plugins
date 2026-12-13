@@ -28,8 +28,10 @@ from hegemony_step_sdk import (
     HandlerResult,
     HandlerTargeting,
     OutputField,
+    SourceError,
     StateBackendAccess,
     StepKind,
+    parse_sources,
 )
 from hegemony_steps_container.runner import (
     KILL_AFTER_SECONDS,
@@ -134,7 +136,8 @@ class TfPlanConfig(TfContainerConfig):
         default="",
         title="Configuration folder",
         description=(
-            "Folder among the flow attachments holding the .tf files, e.g. terraform/network. "
+            "Folder among the flow attachments holding the .tf files, e.g. terraform/network, "
+            "or an absolute folder inside a Git source, e.g. /sources/infra/network. "
             "Leave empty for the attachments root. Commit its .terraform.lock.hcl."
         ),
         json_schema_extra={"x_placeholder": "terraform/network"},
@@ -218,7 +221,10 @@ class TfPlanConfig(TfContainerConfig):
     var_files: list[str] = Field(
         default_factory=list,
         title="Variable files",
-        description="Attachment paths of .tfvars or .tfvars.json files, one per line.",
+        description=(
+            "Attachment paths of .tfvars or .tfvars.json files, one per line, or absolute "
+            "paths inside a Git source."
+        ),
         json_schema_extra={"x_widget": "commands", "x_rows": 2, "x_advanced": True},
     )
     destroy: bool = Field(
@@ -278,13 +284,13 @@ class TfPlanConfig(TfContainerConfig):
         title="Image",
         description=(
             "Container image with the tool, run as root with a POSIX sh. Leave empty for "
-            "the engine's default: ghcr.io/hegemony-sh/opentofu-runner:0.61 (OpenTofu 1.12, "
+            "the engine's default: ghcr.io/hegemony-sh/opentofu-runner:0.62 (OpenTofu 1.12, "
             "or the series OpenTofu version names) for OpenTofu, hashicorp/terraform "
             "(Terraform 1.16) for Terraform. An image replaces OpenTofu version, so set "
             "only one. The step output names the version that ran (tool_version)."
         ),
         json_schema_extra={
-            "x_placeholder": "ghcr.io/hegemony-sh/opentofu-runner:0.61",
+            "x_placeholder": "ghcr.io/hegemony-sh/opentofu-runner:0.62",
             "x_advanced": True,
         },
     )
@@ -355,6 +361,9 @@ def build_plan_script(
         f"rm -rf {quoted_workdir}",
         f"mkdir -p {quoted_workdir}",
         f"cp -R {shlex.quote(source)}/. {quoted_workdir}/",
+        # Git sources arrive read-only and cp keeps the mode; init rewrites
+        # .terraform.lock.hcl, so the copy must be the step's own to change.
+        f"chmod -R u+w {quoted_workdir}",
     ]
     if config.state in ("managed", "ephemeral"):
         lines.append(f"cp {BACKEND_OVERRIDE_FILE} {quoted_workdir}/")
@@ -480,11 +489,18 @@ class TfPlanHandler(BaseHandler):
         errors = super().validate_config(config)
         if errors:
             return errors
-        error = relative_path_error("source_dir", config.get("source_dir"), allow_empty=True)
+        try:
+            sources = parse_sources(config.get("sources"))
+        except SourceError as e:
+            errors.append(f"'sources': {e}")
+            sources = []
+        error = relative_path_error(
+            "source_dir", config.get("source_dir"), allow_empty=True, sources=sources
+        )
         if error:
             errors.append(error)
         for index, path in enumerate(config.get("var_files") or []):
-            error = relative_path_error(f"var_files[{index}]", path)
+            error = relative_path_error(f"var_files[{index}]", path, sources=sources)
             if error:
                 errors.append(error)
         errors += variable_map_errors("vars", config.get("vars"))

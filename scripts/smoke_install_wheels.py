@@ -46,6 +46,7 @@ EXPECTED_MODULES = (
     "hegemony_steps_inventory",
     "hegemony_steps_netbox",
     "hegemony_steps_jira",
+    "hegemony_steps_servicenow",
     "hegemony_steps_git",
     "hegemony_steps_netconf",
     "hegemony_steps_napalm",
@@ -73,6 +74,7 @@ EXPECTED_ENTRY_POINTS = {
     "inventory",
     "netbox",
     "jira",
+    "servicenow",
     "git",
     "netconf",
     "napalm",
@@ -95,6 +97,7 @@ EXPECTED_TRANSPORT_ENTRY_POINTS = {
 # Entry-point names under hegemony.approval_providers (approval provider ids).
 EXPECTED_APPROVAL_PROVIDER_ENTRY_POINTS = {
     "jira",
+    "servicenow",
 }
 
 

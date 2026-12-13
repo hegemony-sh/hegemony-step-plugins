@@ -31,6 +31,7 @@ import hegemony_steps_netcli
 import hegemony_steps_netconf
 import hegemony_steps_probe
 import hegemony_steps_secret
+import hegemony_steps_servicenow
 import hegemony_steps_shell
 from hegemony_step_sdk import BaseHandler, HandlerContext, HandlerServices, ProbeResult, StepKind
 
@@ -94,6 +95,17 @@ WHEELS = [
             "jira.issue.transition",
             "jira.issue.get",
             "jira.issue.wait",
+        },
+    ),
+    (
+        hegemony_steps_servicenow,
+        "servicenow",
+        {
+            "servicenow.change.create",
+            "servicenow.change.comment",
+            "servicenow.change.update",
+            "servicenow.change.get",
+            "servicenow.change.wait",
         },
     ),
 ]

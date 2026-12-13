@@ -87,6 +87,7 @@ entry-point group and the platform discovers them at startup.
   | `plugins/steps_napalm` | [`hegemony-steps-napalm`](https://pypi.org/project/hegemony-steps-napalm/) | `napalm.` | get, config, rollback — NAPALM on Cisco IOS and IOS XE, Arista EOS and Cisco NX-OS: vendor-neutral getters, merge or replace with diff, dry run and confirmed commit, rollback (needs `hegemony-transport-napalm` on the platform) |
   | `plugins/steps_netbox` | [`hegemony-steps-netbox`](https://pypi.org/project/hegemony-steps-netbox/) | `netbox.` | request, ipam.allocate/release, render_config — NetBox objects, IP address management and config rendering (needs `hegemony-steps-http`) |
   | `plugins/steps_jira` | [`hegemony-steps-jira`](https://pypi.org/project/hegemony-steps-jira/) | `jira.` | issue.create, issue.comment, issue.transition, issue.get, issue.wait — Jira issues for change tickets, plus the `jira` approval provider that lets an issue's status decide an approval (needs `hegemony-steps-http`) |
+  | `plugins/steps_servicenow` | [`hegemony-steps-servicenow`](https://pypi.org/project/hegemony-steps-servicenow/) | `servicenow.` | change.create, change.comment, change.update, change.get, change.wait — ServiceNow change requests, plus the `servicenow` approval provider that lets a change request's approval or state decide an approval (needs `hegemony-steps-http`) |
 
 Device transports (`transports/`: netmiko, scrapli, asyncssh, and napalm,
 which builds on netmiko and adds NAPALM sessions) and the network
@@ -124,8 +125,9 @@ The wheels that reach outside the worker are limited in different ways:
   NAPALM's SSH drivers are used (IOS, EOS over SSH, NX-OS over SSH). A
   confirmed commit is confirmed only after a new session to the device
   succeeds.
-- `hegemony-steps-http`, `hegemony-steps-netbox` and `hegemony-steps-jira`
-  (which need `hegemony-steps-http`): the flow's egress policy. A flow without one can
+- `hegemony-steps-http`, `hegemony-steps-netbox`, `hegemony-steps-jira` and
+  `hegemony-steps-servicenow` (which need `hegemony-steps-http`): the flow's
+  egress policy. A flow without one can
   reach any address the worker can, except loopback, link-local (cloud
   metadata included), unspecified and multicast addresses.
 - `hegemony-steps-secret`: writes nothing until an organization admin turns on
@@ -256,6 +258,12 @@ the tag; the Release's notes list them all. To read one, for example
 curl -fsSL https://raw.githubusercontent.com/hegemony-sh/hegemony-step-plugins/v0.60.0/plugins/steps_netbox/pyproject.toml \
   | grep -m1 '^version'
 ```
+
+[hegemony.sh/docs/compatibility](https://hegemony.sh/docs/compatibility) shows,
+for the current stable Hegemony release, the release of this repository it
+pins and every package at its tested version, marked bundled in the
+platform images or optional. It is generated from that release's
+`hegemony-release.json`. The table below lists the first public pin.
 
 | Hegemony | hegemony-step-plugins |
 | --- | --- |
