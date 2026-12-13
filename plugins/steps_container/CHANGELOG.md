@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.64.0 (2026-12-13)
+
+### Features
+
+- ask the flow editor for a Git sources picker (43da35d1)
+
+
 ## 0.63.0 (2026-12-13)
 
 ### Features

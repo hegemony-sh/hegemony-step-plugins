@@ -38,7 +38,7 @@ from hegemony_steps_jira.comment import CommentHandler
 from hegemony_steps_jira.create import CreateIssueHandler, idempotency_label
 from hegemony_steps_jira.get import GetIssueHandler
 from hegemony_steps_jira.transition import TransitionHandler
-from hegemony_steps_jira.wait import WaitIssueHandler
+from hegemony_steps_jira.wait import MIN_POLL_INTERVAL_SECONDS, WaitIssueHandler
 from tests.integration.external.live import LiveServices, context, env, everything, needs, ref
 
 pytestmark = [
@@ -192,7 +192,11 @@ async def test_get_comment_transition_wait_and_approval(jira, created):
 
     waited = await _step(
         WaitIssueHandler,
-        {"issue_key": key, "until_statuses": [STATUS], "poll_interval_seconds": 5},
+        {
+            "issue_key": key,
+            "until_statuses": [STATUS],
+            "poll_interval_seconds": MIN_POLL_INTERVAL_SECONDS,
+        },
     )
     assert waited.success, waited.error
     assert waited.output["status"].lower() == STATUS.lower()

@@ -584,7 +584,7 @@ class BuildImageConfig(BaseModel):
             "repository's branch) and path. The run pins it to one commit when it starts. "
             "The build context folder is then a folder inside it."
         ),
-        json_schema_extra={"x_advanced": True, "x_col_span": 2},
+        json_schema_extra={"x_widget": "git-sources", "x_advanced": True, "x_col_span": 2},
     )
     dockerfile: str = Field(
         default="Dockerfile",

@@ -308,7 +308,7 @@ class ContainerExecutionConfig(BaseModel):
             "to /sources/<repository>). The run pins each branch to one commit when it "
             "starts, so every step sees the same files."
         ),
-        json_schema_extra={"x_advanced": True, "x_col_span": 2},
+        json_schema_extra={"x_widget": "git-sources", "x_advanced": True, "x_col_span": 2},
     )
     # Stored as step-level data (node.mounted_files → ctx.mounted_files), not in
     # params; declared so the schema-driven editor offers the attachment picker.

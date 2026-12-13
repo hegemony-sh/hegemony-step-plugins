@@ -557,3 +557,24 @@ async def test_a_source_cannot_cover_a_mounted_folder(monkeypatch, config, share
 
     assert isinstance(result, HandlerResult) and result.success is False
     assert "overlaps the step's own path" in (result.error or "")
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        "hegemony_steps_container.run:RunContainerConfig",
+        "hegemony_steps_container.build:BuildImageConfig",
+        "hegemony_steps_ansible.playbook:AnsiblePlaybookConfig",
+        "hegemony_steps_tf.plan:TfPlanConfig",
+        "hegemony_steps_tf.apply:TfApplyConfig",
+    ],
+)
+def test_sources_field_asks_for_the_git_sources_picker(config: str) -> None:
+    # The flow editor renders a list of objects as a text box unless the field
+    # names its widget; the platform's picker answers to "git-sources".
+    import importlib
+
+    module, name = config.split(":")
+    model = getattr(importlib.import_module(module), name)
+    prop = model.model_json_schema()["properties"]["sources"]
+    assert prop["x_widget"] == "git-sources"
