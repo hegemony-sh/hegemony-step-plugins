@@ -336,7 +336,7 @@ def _start_registry(stack: ExitStack, run_id: str) -> str:
             if connection.getresponse().status == 200:
                 return f"127.0.0.1:{port}"
         except OSError:
-            pass
+            pass  # not listening yet: try again until the deadline
         finally:
             connection.close()
         if time.monotonic() > deadline:
