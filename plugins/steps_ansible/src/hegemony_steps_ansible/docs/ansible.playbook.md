@@ -258,5 +258,6 @@ stops even when the worker that should stop the container is gone.
 Installing a requirements file needs network access to the Galaxy server
 under the flow's egress policy. Galaxy servers (`NAME=https URL` lines)
 replace the configured server list for that install, in order, through
-`ANSIBLE_GALAXY_SERVER_*` variables; Galaxy tokens (`NAME=reference`) reach
-`ansible-galaxy` only, from a file, and are redacted.
+`ANSIBLE_GALAXY_SERVER_*` variables. Galaxy tokens (`NAME=reference`) are
+kept out of the play's environment: `ansible-galaxy` reads them from a file,
+which stays readable in the container for the whole run. They are redacted.

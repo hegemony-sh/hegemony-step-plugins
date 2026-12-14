@@ -10,10 +10,13 @@ A configuration whose modules come from a private Git repository
 them. The step stages the secrets under ``/hegemony/tf/git``, never in the
 shared workspace, and the run script copies them to a private folder in
 ``/tmp`` before ``init``: OpenSSH refuses a key others can read, and staged
-files are 0644. Right after ``init`` it deletes both and unsets the
-variables, so providers run by ``validate`` and ``plan`` cannot read them. Git reads them from there through ``GIT_SSH_COMMAND`` and a
+files are 0644. Git reads them from there through ``GIT_SSH_COMMAND`` and a
 ``store`` credential helper set by ``GIT_CONFIG_*`` variables, so nothing
-lands in a module's ``.git/config`` or in the plan.
+lands in a module's ``.git/config`` or in the plan. Right after ``init`` the
+script deletes them and unsets the variables, so providers run by
+``validate`` and ``plan`` cannot read them. The staged copies are removed
+too when the image runs as root; on a non-root image they stay readable for
+the rest of the run.
 
 Only the plan fetches modules: the apply runs the saved plan in the plan's
 working directory, where they already are.
@@ -27,7 +30,6 @@ from typing import Any
 from urllib.parse import quote
 
 from hegemony_step_sdk import HandlerContext
-from hegemony_step_sdk.ssh import validate_ssh_public_key
 from hegemony_steps_container.runner import (
     StagedFile,
     is_bare_secret_ref,
@@ -38,7 +40,6 @@ from .common import TF_ROOT
 
 GIT_STAGE_DIR = f"{TF_ROOT}/git"
 STAGED_SSH_KEY = f"{GIT_STAGE_DIR}/ssh_key"
-STAGED_KNOWN_HOSTS = f"{GIT_STAGE_DIR}/known_hosts"
 STAGED_CREDENTIALS = f"{GIT_STAGE_DIR}/credentials"
 PRIVATE_GIT_DIR = "/tmp/hegemony-tf-git"
 SSH_KEY_FILE = f"{PRIVATE_GIT_DIR}/ssh_key"
@@ -73,17 +74,6 @@ def git_access_errors(config: dict[str, Any]) -> list[str]:
             "'git_ssh_key' must be a secret reference, such as "
             "vault://orgs/acme/secrets/git/deploy-key, not the key itself"
         )
-    if any(str(line).strip() for line in config.get("git_known_hosts") or []) and not (
-        isinstance(key, str) and key.strip()
-    ):
-        errors.append(
-            "'git_known_hosts' needs 'git_ssh_key': the lines pin SSH servers only, and "
-            "HTTPS modules are checked against the trusted CAs"
-        )
-    for index, line in enumerate(config.get("git_known_hosts") or []):
-        error = known_hosts_line_error(line)
-        if error:
-            errors.append(f"'git_known_hosts[{index}]': {error}")
     credentials = config.get("git_credentials") or {}
     if not isinstance(credentials, dict):
         return [*errors, "'git_credentials' must map HOST to a secret reference"]
@@ -101,24 +91,6 @@ def git_access_errors(config: dict[str, Any]) -> list[str]:
     return errors
 
 
-def known_hosts_line_error(line: object) -> str | None:
-    """Why ``line`` is not one known_hosts entry, or None."""
-    if not isinstance(line, str) or not line.strip():
-        return "must be a known_hosts line: host key-type key"
-    if any(ord(char) < 32 and char != "\t" for char in line):
-        return "must be one line"
-    fields = line.split()
-    if fields[0].startswith("@"):
-        fields = fields[1:]
-    if len(fields) < 3:
-        return "must be a known_hosts line: host key-type key"
-    try:
-        validate_ssh_public_key(f"{fields[1]} {fields[2]}")
-    except ValueError as exc:
-        return f"its key is not usable: {exc}"
-    return None
-
-
 def credentials_line(name: str, token: str) -> str:
     """One ``git credential-store`` line: ``https://user:token@host[:port]``."""
     match = _CREDENTIAL_KEY_RE.match(name)
@@ -132,7 +104,6 @@ def credentials_line(name: str, token: str) -> str:
 async def git_access_files(
     ctx: HandlerContext,
     ssh_key: str,
-    known_hosts: list[str],
     credentials: dict[str, str],
 ) -> list[StagedFile]:
     """The staged Git secrets, resolved; empty when the step sets none."""
@@ -143,9 +114,6 @@ async def git_access_files(
         if "PRIVATE KEY" not in key:
             raise ValueError("'git_ssh_key' did not resolve to an SSH private key")
         files.append(StagedFile(STAGED_SSH_KEY, key if key.endswith("\n") else key + "\n"))
-    lines = [line.strip() for line in known_hosts if line.strip()]
-    if lines:
-        files.append(StagedFile(STAGED_KNOWN_HOSTS, "\n".join(lines) + "\n"))
     if credentials:
         # Keyed by position: a host entry is no valid secret name.
         names = sorted(credentials)
@@ -162,23 +130,26 @@ async def git_access_files(
     return files
 
 
-def git_access_lines(*, ssh_key: bool, known_hosts: bool, credentials: bool) -> list[str]:
+def git_access_lines(*, ssh_key: bool, credentials: bool) -> list[str]:
     """Run script lines, before ``init``, that hand git its logins.
 
-    With known hosts given, SSH checks the server's key against them alone;
-    without, it trusts the key it first sees in this run (accept-new).
+    SSH trusts the key a server first shows in this run (accept-new), and
+    ignores the image's global known hosts. The credential helper list is
+    reset first, so a helper set in the image's git config gets no logins.
     """
     if not (ssh_key or credentials):
         return []
     lines = [f"mkdir -p {PRIVATE_GIT_DIR}", f"chmod 700 {PRIVATE_GIT_DIR}"]
     if ssh_key:
         ssh = ["ssh", "-i", SSH_KEY_FILE, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes"]
-        if known_hosts:
-            ssh += ["-o", "StrictHostKeyChecking=yes"]
-            lines += [f"cp {STAGED_KNOWN_HOSTS} {KNOWN_HOSTS_FILE}"]
-        else:
-            ssh += ["-o", "StrictHostKeyChecking=accept-new"]
-        ssh += ["-o", f"UserKnownHostsFile={KNOWN_HOSTS_FILE}"]
+        ssh += [
+            "-o",
+            "StrictHostKeyChecking=accept-new",
+            "-o",
+            f"UserKnownHostsFile={KNOWN_HOSTS_FILE}",
+            "-o",
+            "GlobalKnownHostsFile=/dev/null",
+        ]
         lines += [
             f"cp {STAGED_SSH_KEY} {SSH_KEY_FILE}",
             f"chmod 600 {SSH_KEY_FILE}",
@@ -188,9 +159,11 @@ def git_access_lines(*, ssh_key: bool, known_hosts: bool, credentials: bool) -> 
         lines += [
             f"cp {STAGED_CREDENTIALS} {CREDENTIALS_FILE}",
             f"chmod 600 {CREDENTIALS_FILE}",
-            "export GIT_CONFIG_COUNT=1",
+            "export GIT_CONFIG_COUNT=2",
             "export GIT_CONFIG_KEY_0=credential.helper",
-            f"export GIT_CONFIG_VALUE_0={shlex.quote(f'store --file={CREDENTIALS_FILE}')}",
+            "export GIT_CONFIG_VALUE_0=",
+            "export GIT_CONFIG_KEY_1=credential.helper",
+            f"export GIT_CONFIG_VALUE_1={shlex.quote(f'store --file={CREDENTIALS_FILE}')}",
         ]
     lines.append("export GIT_TERMINAL_PROMPT=0")
     return lines
@@ -199,6 +172,9 @@ def git_access_lines(*, ssh_key: bool, known_hosts: bool, credentials: bool) -> 
 def git_access_cleanup_lines() -> list[str]:
     """Run script lines, right after ``init``, that take the logins away again."""
     return [
-        f"rm -rf {PRIVATE_GIT_DIR} {GIT_STAGE_DIR}",
+        f"rm -rf {PRIVATE_GIT_DIR}",
+        # Staged files are root-owned: a non-root image cannot remove them.
+        f"rm -rf {GIT_STAGE_DIR} 2>/dev/null || true",
         "unset GIT_SSH_COMMAND GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0",
+        "unset GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1",
     ]

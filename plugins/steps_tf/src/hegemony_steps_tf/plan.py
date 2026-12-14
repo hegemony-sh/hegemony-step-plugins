@@ -276,23 +276,15 @@ class TfPlanConfig(TfContainerConfig):
             "Secret reference of an SSH private key (a deploy key) for modules from private "
             "Git repositories over SSH, such as git::ssh://git@git.example.com/net/mod.git. "
             "It is used only while init fetches modules, from a private file outside the "
-            "workspace, and is redacted from output."
+            "workspace, and is redacted from output. SSH trusts the key a server shows "
+            "first in each run. On an image that runs as a non-root user, the staged copy "
+            "stays readable until the run ends."
         ),
         json_schema_extra={
             "x_placeholder": "vault://orgs/acme/secrets/git/deploy-key",
             "x_advanced": True,
             "x_col_span": 2,
         },
-    )
-    git_known_hosts: list[str] = Field(
-        default_factory=list,
-        title="Git known hosts",
-        description=(
-            "known_hosts lines (host key-type key), one per line, for the Git servers the "
-            "SSH key logs in to; ssh-keyscan prints them. With lines here SSH accepts those "
-            "keys only. Empty, it trusts the key a server shows first in each run."
-        ),
-        json_schema_extra={"x_widget": "commands", "x_rows": 2, "x_advanced": True},
     )
     git_credentials: dict[str, str] = Field(
         default_factory=dict,
@@ -424,7 +416,6 @@ def build_plan_script(
         lines.append(f"cp {BACKEND_OVERRIDE_FILE} {quoted_workdir}/")
     git_login = git_access_lines(
         ssh_key=bool(config.git_ssh_key.strip()),
-        known_hosts=any(line.strip() for line in config.git_known_hosts),
         credentials=bool(config.git_credentials),
     )
     lines += git_login
@@ -712,9 +703,7 @@ class TfPlanHandler(BaseHandler):
                     json.dumps(secret_vars) + "\n",
                 )
             )
-        files += await git_access_files(
-            ctx, config.git_ssh_key, config.git_known_hosts, config.git_credentials
-        )
+        files += await git_access_files(ctx, config.git_ssh_key, config.git_credentials)
         files.append(
             StagedFile(
                 RUN_SCRIPT,

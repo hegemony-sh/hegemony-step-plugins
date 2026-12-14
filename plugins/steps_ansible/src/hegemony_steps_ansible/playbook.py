@@ -138,7 +138,7 @@ SECRETS_FILE = f"{ANSIBLE_ROOT}/secrets.json"
 VAULT_DIR = f"{ANSIBLE_ROOT}/vault"
 KEYS_STAGE_DIR = f"{ANSIBLE_ROOT}/keys"
 RUN_SCRIPT = f"{ANSIBLE_ROOT}/run.sh"
-#: Galaxy tokens, as export lines the run script reads for ansible-galaxy only.
+#: Galaxy tokens, as export lines the run script sources around ansible-galaxy only.
 GALAXY_ENV_FILE = f"{ANSIBLE_ROOT}/galaxy.env"
 # Written by run.sh as the container's own user: OpenSSH ignores a private key
 # that another user could read, and staged files are root-owned 0644.
@@ -390,7 +390,8 @@ class AnsiblePlaybookConfig(ContainerExecutionConfig):
         title="Galaxy tokens",
         description=(
             "NAME=secret reference, one per line: the API token for the Galaxy server of "
-            "that name. Given to ansible-galaxy only, from a file, and redacted from output."
+            "that name. Kept out of the play's environment: ansible-galaxy reads it from a "
+            "file, and it is redacted from output."
         ),
         json_schema_extra={
             "x_widget": "env-vars",

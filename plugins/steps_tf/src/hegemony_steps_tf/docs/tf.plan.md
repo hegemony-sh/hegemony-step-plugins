@@ -73,19 +73,19 @@ the saved plan before writing them anywhere.
 
 ## Private Modules And Internal CAs
 
-For modules in private Git repositories, set **Git SSH key** (a deploy key's
-secret reference) with **Git known hosts** (`ssh-keyscan` lines; empty
-trusts the first key a server shows) for `git::ssh://` sources, or **Git
-HTTPS credentials** (`HOST=token reference`, user `x-access-token` unless
-written as `user@host`) for `git::https://` ones. Git gets them from a
-private folder outside the workspace only while init runs; they never reach
-the plan or the modules' `.git` folders, and are redacted from output.
+For private Git modules, set **Git SSH key** (a deploy key's secret
+reference; SSH trusts the first key a server shows in each run) for
+`git::ssh://` sources, or **Git HTTPS credentials** (`HOST=token reference`,
+user `x-access-token` unless written as `user@host`) for `git::https://`
+ones. Git reads them from a private folder only while init runs; they never
+reach the plan or the modules' `.git` folders, and are redacted. A non-root
+image cannot delete the staged copies, which stay readable until the run ends.
 
 **Trust the organization's CAs** (on both steps) adds the CAs from Settings,
 Trusted CAs, to the worker's trust store in `/hegemony/ca/ca-bundle.pem` and
-points `SSL_CERT_FILE` at it, for registries, mirrors and provider APIs
-behind an internal CA. It replaces the image's own store, so it is off by
-default.
+points `SSL_CERT_FILE` and `GIT_SSL_CAINFO` at it, for registries, mirrors
+and provider APIs behind an internal CA. It replaces the image's own store,
+so it is off by default.
 
 Offline, mirror the providers into your own
 image (`tofu providers mirror providers`) and set Image to it:

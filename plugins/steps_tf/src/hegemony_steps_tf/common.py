@@ -221,7 +221,11 @@ async def trusted_ca_job(
         raise RuntimeError(f"Could not load the organization's trusted CAs: {exc}") from exc
     if org_pem is None:
         return [], config
-    return with_trusted_cas(config, org_pem)
+    files, config = with_trusted_cas(config, org_pem)
+    # Git ignores SSL_CERT_FILE when it fetches ``git::https://`` modules.
+    env = dict(config["env"])
+    env.setdefault("GIT_SSL_CAINFO", CONTAINER_CA_BUNDLE)
+    return files, {**config, "env": env}
 
 
 def default_image(engine: str, opentofu_version: str = "default") -> str:
