@@ -715,6 +715,24 @@ async def test_a_refresh_only_plan_names_the_drift(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("keep", "shared", "kept"),
+    [(True, True, True), (True, False, False), (False, True, False)],
+)
+async def test_plan_keeps_the_json_plan_only_when_asked_and_shared(monkeypatch, keep, shared, kept):
+    state = _install_docker(
+        monkeypatch,
+        out={"plan-exitcode": b"2", "plan.txt": b"Plan: 1 to add.\n", PLAN_JSON_FILE: _PLAN_JSON},
+    )
+    config = {"state": "ephemeral", "keep_json_plan": keep}
+    result = await TfPlanHandler().execute(_ctx(config, _Services(), shared=shared))
+    assert result.success is True, result.error
+    copy = f"cp {PLAN_JSON_FILE} plan.json"
+    assert (copy in state["roots"][RUN_SCRIPT]) is kept
+    assert result.output["json_plan"] == ("/shared/tf/plan/plan.json" if kept else "")
+
+
+@pytest.mark.asyncio
 async def test_a_broken_json_plan_still_reports_changes(monkeypatch):
     """Changes come from the detailed exit code: a JSON plan that cannot be read
     costs the counts, never the has_changes a later approval depends on."""

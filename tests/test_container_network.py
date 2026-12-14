@@ -204,3 +204,32 @@ def test_extra_hosts_refuse_malformed_entries() -> None:
                 step_run_id="step-1",
                 extra_hosts=hosts,
             )
+
+
+def _shared_args(config: dict, *, volume: str = "", path: str = "") -> list[str]:
+    return RunContainerHandler().build_docker_args(
+        config=config,
+        container_name="hegemony-test",
+        run_id="run-1",
+        step_run_id="step-1",
+        shared_workspace_volume=volume or None,
+        shared_workspace_path=path or None,
+    )
+
+
+def test_shared_workspace_read_only_volume_mount() -> None:
+    writable = _shared_args(_BASE_CONFIG, volume="hegemony-shared")
+    read_only = _shared_args({**_BASE_CONFIG, "shared_read_only": True}, volume="hegemony-shared")
+    mount = "type=volume,source=hegemony-shared,target=/shared,volume-subpath=run-1"
+    assert writable[writable.index("--mount") + 1] == mount
+    assert read_only[read_only.index("--mount") + 1] == mount + ",readonly"
+
+
+def test_shared_workspace_read_only_bind_mount() -> None:
+    writable = _shared_args(_BASE_CONFIG, path="/srv/shared/run-1")
+    read_only = _shared_args(
+        {**_BASE_CONFIG, "shared_read_only": True, "shared_path": "/plan"},
+        path="/srv/shared/run-1",
+    )
+    assert "/srv/shared/run-1:/shared" in writable
+    assert "/srv/shared/run-1:/plan:ro" in read_only

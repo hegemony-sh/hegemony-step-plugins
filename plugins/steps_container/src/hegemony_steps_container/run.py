@@ -598,6 +598,15 @@ class RunContainerConfig(BaseModel):
         ),
         json_schema_extra={"x_placeholder": "/shared", "x_advanced": True, "x_col_span": 2},
     )
+    shared_read_only: bool = Field(
+        default=False,
+        title="Shared workspace read-only",
+        description=(
+            "Mount the shared run workspace read-only, so this step can read what "
+            "earlier steps left there (a saved plan, say) but cannot change it."
+        ),
+        json_schema_extra={"x_advanced": True},
+    )
 
 
 _SET_E_RE = re.compile(r"^\s*set\s+-[^\n;]*e")
@@ -1784,6 +1793,7 @@ class RunContainerHandler(BaseHandler):
         pid_mode = _optional_str(config.get("pid_mode"))
         extra_mounts = config.get("extra_mounts") or []
         shared_mount_path = _normalize_container_root(config.get("shared_path"), "/shared")
+        shared_read_only = config.get("shared_read_only") is True
 
         args = [
             "create",
@@ -1894,11 +1904,13 @@ class RunContainerHandler(BaseHandler):
                 [
                     "--mount",
                     f"type=volume,source={shared_workspace_volume}"
-                    f",target={shared_mount_path},volume-subpath={run_id}",
+                    f",target={shared_mount_path},volume-subpath={run_id}"
+                    + (",readonly" if shared_read_only else ""),
                 ]
             )
         elif shared_workspace_path:
-            args.extend(["-v", f"{shared_workspace_path}:{shared_mount_path}"])
+            mount = f"{shared_workspace_path}:{shared_mount_path}"
+            args.extend(["-v", mount + (":ro" if shared_read_only else "")])
 
         entrypoint_configured = False
         entrypoint_args: list[str] = []

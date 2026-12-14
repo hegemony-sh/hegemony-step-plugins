@@ -26,8 +26,7 @@ override, the handler runs the script with `sh -c`; set Entrypoint override to
 fields accept templates such as `{{ steps.NODE_ID.output.stdout }}`, resolved
 before the container starts.
 
-An image in a registry that needs a login (a private ghcr.io package, a
-Docker Hub account, a company registry) pulls without any change to the step:
+An image in a registry that needs a login pulls without any change to the step:
 an organization admin stores the login once as a registry credential (host,
 username, password as a secret reference), and the platform hands it to the
 pull whenever an image's host matches. Without a matching credential the pull
@@ -36,8 +35,7 @@ was given (`image`) and the registry digest of the image it pulled
 (`image_digest`), as the step's own pull reported it. The container runs by
 that digest, so a tag that moves while the step runs, even through another
 step pulling it at the same moment, cannot change what runs, and the record
-names exactly the content that ran. The step's log says it too, right after the pull: "Running
-the image by digest: ghcr.io/…@sha256:…". The step always pulls its image, so an
+names exactly the content that ran. The step's log says so after the pull. The step always pulls its image, so an
 image kept only in the sandbox (built there, never pushed) cannot run here: no
 registry serves it. When a pull reports no digest and the daemon lists none for
 the repository, `image_digest` is empty, the container runs by the image ID
@@ -122,7 +120,9 @@ step summary; raise `HEGEMONY_RUN_ARTIFACT_MAX_FILE_SIZE_BYTES` on the worker
 and the API to take a larger file. Skipping never fails the step.
 When the step uses shared or explicit execution affinity, the run's shared
 workspace is also mounted (default `/shared`) so files persist across the
-steps of one run. The workspace is deleted when the run ends, so it is no
+steps of one run. With Shared workspace read-only, the step can read what
+earlier steps left there, such as a plan to check before `tf.apply`, but
+cannot change it. The workspace is deleted when the run ends, so it is no
 place for anything that must outlive the run, such as Terraform state.
 
 The `/hegemony` folder is reserved for the platform's step I/O files (since
