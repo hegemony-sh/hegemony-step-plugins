@@ -73,11 +73,10 @@ the saved plan before writing them anywhere.
 
 ## Private Modules And Internal CAs
 
-For private Git modules, set **Git SSH key** (a deploy key's secret
-reference; SSH trusts the first key a server shows in each run) for
-`git::ssh://` sources, or **Git HTTPS credentials** (`HOST=token reference`,
-user `x-access-token` unless written as `user@host`) for `git::https://`
-ones. Git reads them from a private folder only while init runs; they never
+For private Git modules over HTTPS (`git::https://`), set **Git HTTPS
+credentials** (`HOST=token reference`, user `x-access-token` unless written
+as `user@host`). Private `git::ssh://` modules are not supported yet. Git
+reads them from a private folder only while init runs; they never
 reach the plan or the modules' `.git` folders, and are redacted. A non-root
 image cannot delete the staged copies, which stay readable until the run ends.
 

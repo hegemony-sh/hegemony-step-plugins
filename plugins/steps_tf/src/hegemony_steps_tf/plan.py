@@ -269,23 +269,6 @@ class TfPlanConfig(TfContainerConfig):
         ),
         json_schema_extra={"x_widget": "commands", "x_rows": 2, "x_advanced": True},
     )
-    git_ssh_key: str = Field(
-        default="",
-        title="Git SSH key",
-        description=(
-            "Secret reference of an SSH private key (a deploy key) for modules from private "
-            "Git repositories over SSH, such as git::ssh://git@git.example.com/net/mod.git. "
-            "It is used only while init fetches modules, from a private file outside the "
-            "workspace, and is redacted from output. SSH trusts the key a server shows "
-            "first in each run. On an image that runs as a non-root user, the staged copy "
-            "stays readable until the run ends."
-        ),
-        json_schema_extra={
-            "x_placeholder": "vault://orgs/acme/secrets/git/deploy-key",
-            "x_advanced": True,
-            "x_col_span": 2,
-        },
-    )
     git_credentials: dict[str, str] = Field(
         default_factory=dict,
         title="Git HTTPS credentials",
@@ -414,10 +397,7 @@ def build_plan_script(
     ]
     if config.state in ("managed", "ephemeral"):
         lines.append(f"cp {BACKEND_OVERRIDE_FILE} {quoted_workdir}/")
-    git_login = git_access_lines(
-        ssh_key=bool(config.git_ssh_key.strip()),
-        credentials=bool(config.git_credentials),
-    )
+    git_login = git_access_lines(credentials=bool(config.git_credentials))
     lines += git_login
     lines += [
         f"cd {quoted_workdir}",
@@ -535,7 +515,7 @@ class TfPlanHandler(BaseHandler):
     node_scoped_state = True
     # Secret references reach the handler as written (see resolve_secret_values).
     raw_config_keys = frozenset(
-        {"secret_vars", "secret_env", "state_encryption_key", "git_ssh_key", "git_credentials"}
+        {"secret_vars", "secret_env", "state_encryption_key", "git_credentials"}
     )
     default_timeout_seconds = 1800
     config_model = TfPlanConfig
@@ -703,7 +683,7 @@ class TfPlanHandler(BaseHandler):
                     json.dumps(secret_vars) + "\n",
                 )
             )
-        files += await git_access_files(ctx, config.git_ssh_key, config.git_credentials)
+        files += await git_access_files(ctx, config.git_credentials)
         files.append(
             StagedFile(
                 RUN_SCRIPT,

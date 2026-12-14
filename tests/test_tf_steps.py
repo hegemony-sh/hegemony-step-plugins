@@ -833,7 +833,6 @@ async def test_plan_step_without_backend_block_fails(monkeypatch):
 @pytest.mark.parametrize(
     ("config", "message"),
     [
-        ({"git_ssh_key": "the-deploy-key-pasted-as-text"}, "secret reference"),
         ({"git_credentials": {"git.example.com": "ghp_plaintexttoken"}}, "secret reference"),
         ({"git_credentials": {"https://git.example.com": "vault://g/t"}}, "host name"),
         ({"git_credentials": {"git.example.com:99999": "vault://g/t"}}, "host name"),
@@ -847,7 +846,6 @@ def test_plan_validation_rejects_unsafe_git_access(config, message):
 def test_plan_validation_accepts_git_access():
     config = {
         "state_name": "core",
-        "git_ssh_key": "vault://orgs/acme/secrets/git/key",
         "git_credentials": {
             "git.example.com": "{{ secret('vault://orgs/acme/secrets/git/token') }}",
             "deploy@git.internal:8443": "vault://orgs/acme/secrets/git/other",
@@ -862,16 +860,10 @@ async def test_plan_hands_git_its_logins_outside_the_workspace(monkeypatch):
     state = _install_docker(monkeypatch, out={"plan-exitcode": b"0"})
     config = {
         "state": "ephemeral",
-        "git_ssh_key": "vault://orgs/acme/secrets/git/key",
         "git_credentials": {"deploy@git.internal:8443": "vault://orgs/acme/secrets/git/tok"},
     }
 
     async def resolve(ref: str | None, *, source: str) -> str | None:
-        if ref and "/git/key" in ref:
-            # Built in two parts so secret scanners do not take it for a real key.
-            return (
-                "-----BEGIN OPENSSH " + "PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----"
-            )
         return "tok/en+1"
 
     monkeypatch.setattr(services, "resolve_secret_ref", resolve)
@@ -879,23 +871,19 @@ async def test_plan_hands_git_its_logins_outside_the_workspace(monkeypatch):
 
     assert result.success is True, result.error
     roots = state["roots"]
-    assert roots["/hegemony/tf/git/ssh_key"].startswith("-----BEGIN OPENSSH PRIVATE KEY")
-    assert "/hegemony/tf/git/known_hosts" not in roots
     assert (
         roots["/hegemony/tf/git/credentials"] == "https://deploy:tok%2Fen%2B1@git.internal:8443\n"
     )
     # Nothing secret reaches the shared workspace, the container's metadata or the script.
     assert not any(path.startswith("/shared") for path in roots)
     create = next(call for call in state["calls"] if call[1] == "create")
-    assert not any("tok/en" in part or "PRIVATE KEY" in part for part in create)
+    assert not any("tok/en" in part for part in create)
     script = roots[RUN_SCRIPT]
     assert "tok/en" not in script
     # The logins are in place before init fetches the modules.
-    assert script.index("export GIT_SSH_COMMAND=") < script.index(" init ")
-    # The first key a server shows in this run, not the image's known hosts.
-    assert "StrictHostKeyChecking=accept-new" in script
-    assert "GlobalKnownHostsFile=/dev/null" in script
-    assert "chmod 600 /tmp/hegemony-tf-git/ssh_key" in script
+    assert script.index("export GIT_CONFIG_COUNT=2") < script.index(" init ")
+    assert "chmod 600 /tmp/hegemony-tf-git/credentials" in script
+    assert "GIT_SSH_COMMAND" not in script
     # The helper list is reset first, so a helper from the image's git config
     # is never handed the logins.
     assert "export GIT_CONFIG_KEY_0=credential.helper\nexport GIT_CONFIG_VALUE_0=\n" in script
@@ -905,7 +893,7 @@ async def test_plan_hands_git_its_logins_outside_the_workspace(monkeypatch):
     for cleanup in (
         "rm -rf /tmp/hegemony-tf-git\n",
         "rm -rf /hegemony/tf/git 2>/dev/null || true",
-        "unset GIT_SSH_COMMAND",
+        "unset GIT_CONFIG_COUNT",
         "unset GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1",
     ):
         assert script.index(" init ") < script.index(cleanup) < script.index(" validate ")
@@ -919,19 +907,8 @@ def test_plan_without_git_access_sets_none():
         has_vars=False,
         has_secret_vars=False,
     )
-    assert "GIT_SSH_COMMAND" not in script
     assert "credential.helper" not in script
-
-
-def test_git_ssh_trusts_the_first_key_of_the_run():
-    script = build_plan_script(
-        TfPlanConfig.model_validate({"state_name": "core", "git_ssh_key": "vault://g/k"}),
-        workdir="/shared/tf/plan",
-        has_vars=False,
-        has_secret_vars=False,
-    )
-    assert "StrictHostKeyChecking=accept-new" in script
-    _assert_parses(script)
+    assert "hegemony-tf-git" not in script
 
 
 _ORG_PEM = "-----BEGIN CERTIFICATE-----\nT1JHIENB\n-----END CERTIFICATE-----\n"
@@ -2189,7 +2166,6 @@ def test_handler_metadata():
         "secret_vars",
         "secret_env",
         "state_encryption_key",
-        "git_ssh_key",
         "git_credentials",
     }
     assert TfApplyHandler.raw_config_keys == {"secret_env", "state_encryption_key"}
