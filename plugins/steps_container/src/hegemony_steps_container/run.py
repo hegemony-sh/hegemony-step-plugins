@@ -2697,7 +2697,8 @@ class RunContainerHandler(BaseHandler):
             os.chmod(root_dirs_staging_dir, 0o755)
             read_only_root = (
                 _normalize_container_root(config.get("shared_path"), "/shared")
-                if _bool_setting(config.get("shared_read_only"), False)
+                if (shared_workspace_path or shared_workspace_volume)
+                and _bool_setting(config.get("shared_read_only"), False)
                 else None
             )
             for container_root in {
