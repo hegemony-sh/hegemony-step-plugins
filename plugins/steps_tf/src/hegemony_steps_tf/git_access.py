@@ -10,7 +10,8 @@ A configuration whose modules come from a private Git repository
 them. The step stages the secrets under ``/hegemony/tf/git``, never in the
 shared workspace, and the run script copies them to a private folder in
 ``/tmp`` before ``init``: OpenSSH refuses a key others can read, and staged
-files are 0644. Git reads them from there through ``GIT_SSH_COMMAND`` and a
+files are 0644. Right after ``init`` it deletes both and unsets the
+variables, so providers run by ``validate`` and ``plan`` cannot read them. Git reads them from there through ``GIT_SSH_COMMAND`` and a
 ``store`` credential helper set by ``GIT_CONFIG_*`` variables, so nothing
 lands in a module's ``.git/config`` or in the plan.
 
@@ -71,6 +72,13 @@ def git_access_errors(config: dict[str, Any]) -> list[str]:
         errors.append(
             "'git_ssh_key' must be a secret reference, such as "
             "vault://orgs/acme/secrets/git/deploy-key, not the key itself"
+        )
+    if any(str(line).strip() for line in config.get("git_known_hosts") or []) and not (
+        isinstance(key, str) and key.strip()
+    ):
+        errors.append(
+            "'git_known_hosts' needs 'git_ssh_key': the lines pin SSH servers only, and "
+            "HTTPS modules are checked against the trusted CAs"
         )
     for index, line in enumerate(config.get("git_known_hosts") or []):
         error = known_hosts_line_error(line)
@@ -186,3 +194,11 @@ def git_access_lines(*, ssh_key: bool, known_hosts: bool, credentials: bool) -> 
         ]
     lines.append("export GIT_TERMINAL_PROMPT=0")
     return lines
+
+
+def git_access_cleanup_lines() -> list[str]:
+    """Run script lines, right after ``init``, that take the logins away again."""
+    return [
+        f"rm -rf {PRIVATE_GIT_DIR} {GIT_STAGE_DIR}",
+        "unset GIT_SSH_COMMAND GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0",
+    ]

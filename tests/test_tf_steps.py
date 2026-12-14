@@ -840,7 +840,11 @@ _HOST_KEY = (
         ({"git_credentials": {"https://git.example.com": "vault://g/t"}}, "host name"),
         ({"git_credentials": {"git.example.com:99999": "vault://g/t"}}, "host name"),
         ({"git_known_hosts": ["git.example.com"]}, "known_hosts line"),
-        ({"git_known_hosts": ["git.example.com ssh-ed25519 !!!"]}, "not usable"),
+        ({"git_known_hosts": [_HOST_KEY]}, "needs 'git_ssh_key'"),
+        (
+            {"git_ssh_key": "vault://g/k", "git_known_hosts": ["git.example.com ssh-ed25519 !!!"]},
+            "not usable",
+        ),
     ],
 )
 def test_plan_validation_rejects_unsafe_git_access(config, message):
@@ -901,6 +905,10 @@ async def test_plan_hands_git_its_logins_outside_the_workspace(monkeypatch):
     assert "StrictHostKeyChecking=yes" in script
     assert "chmod 600 /tmp/hegemony-tf-git/ssh_key" in script
     assert "credential.helper" in script
+    # Gone again before validate and plan run providers.
+    cleanup = "rm -rf /tmp/hegemony-tf-git /hegemony/tf/git"
+    assert script.index(" init ") < script.index(cleanup) < script.index(" validate ")
+    assert script.index("unset GIT_SSH_COMMAND") < script.index(" validate ")
     _assert_parses(script)
 
 

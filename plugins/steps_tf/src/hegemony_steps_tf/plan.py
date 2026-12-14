@@ -95,6 +95,7 @@ from .common import (
 )
 from .git_access import (
     DEFAULT_TOKEN_USER,
+    git_access_cleanup_lines,
     git_access_errors,
     git_access_files,
     git_access_lines,
@@ -421,15 +422,20 @@ def build_plan_script(
     ]
     if config.state in ("managed", "ephemeral"):
         lines.append(f"cp {BACKEND_OVERRIDE_FILE} {quoted_workdir}/")
-    lines += git_access_lines(
+    git_login = git_access_lines(
         ssh_key=bool(config.git_ssh_key.strip()),
         known_hosts=any(line.strip() for line in config.git_known_hosts),
         credentials=bool(config.git_credentials),
     )
+    lines += git_login
     lines += [
         f"cd {quoted_workdir}",
         run + " ".join(shlex.quote(part) for part in init),
     ]
+    if git_login:
+        # Only init fetches modules: validate and plan run providers and
+        # external data sources, which must not find the logins.
+        lines += git_access_cleanup_lines()
     if config.state == "backend":
         # Without a backend block the tool silently keeps state in the working
         # directory, which is deleted when the run ends: refuse instead.
