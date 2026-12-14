@@ -1,3 +1,46 @@
+## [0.68.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.67.0...v0.68.0) (2026-12-14)
+
+### Features
+
+* **tf,container:** keep the JSON plan for checks before apply ([2608f4e](https://github.com/hegemony-sh/hegemony-step-plugins/commit/2608f4e634cb5ee9bd4c8c42d8becea4f9435100))
+
+### Bug Fixes
+
+* **container:** read a rendered read-only setting as a boolean ([b98e57c](https://github.com/hegemony-sh/hegemony-step-plugins/commit/b98e57cb4b575de226217d03420fc78e0cac68c6))
+* **container:** skip staging only when the read-only mount exists ([cfb9717](https://github.com/hegemony-sh/hegemony-step-plugins/commit/cfb9717f4bb1a98d07e9056201218c04d204a085))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.5.0 |  |
+| `hegemony-transport-support` | 0.66.0 |  |
+| `hegemony-steps-general` | 0.66.0 |  |
+| `hegemony-steps-probe` | 0.66.0 |  |
+| `hegemony-steps-netcli` | 0.66.0 |  |
+| `hegemony-steps-evidence` | 0.66.0 |  |
+| `hegemony-steps-container` | 0.68.0 | yes |
+| `hegemony-steps-flow` | 0.66.0 |  |
+| `hegemony-steps-shell` | 0.66.0 |  |
+| `hegemony-steps-monitor` | 0.66.0 |  |
+| `hegemony-steps-ansible` | 0.68.0 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-tf` | 0.68.0 | yes |
+| `hegemony-steps-http` | 0.66.0 |  |
+| `hegemony-steps-secret` | 0.66.0 |  |
+| `hegemony-steps-inventory` | 0.66.0 |  |
+| `hegemony-steps-netbox` | 0.66.0 |  |
+| `hegemony-steps-jira` | 0.66.0 |  |
+| `hegemony-steps-servicenow` | 0.66.0 |  |
+| `hegemony-steps-git` | 0.68.0 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-netconf` | 0.66.0 |  |
+| `hegemony-steps-napalm` | 0.66.1 |  |
+| `hegemony-probe-net` | 0.66.0 |  |
+| `hegemony-transport-netmiko` | 0.66.0 |  |
+| `hegemony-transport-scrapli` | 0.66.0 |  |
+| `hegemony-transport-asyncssh` | 0.66.0 |  |
+| `hegemony-transport-napalm` | 0.66.1 |  |
+
 ## [0.67.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.66.2...v0.67.0) (2026-12-14)
 
 ### Features

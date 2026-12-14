@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.68.0 (2026-12-14)
+
+### Features
+
+- keep the JSON plan for checks before apply (2608f4e6)
+
+### Bug fixes
+
+- skip staging only when the read-only mount exists (cfb9717f)
+- read a rendered read-only setting as a boolean (b98e57cb)
+
+
 ## 0.67.0 (2026-12-14)
 
 ### Features

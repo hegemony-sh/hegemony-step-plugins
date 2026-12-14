@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.68.0 (2026-12-14)
+
+### Features
+
+- keep the JSON plan for checks before apply (2608f4e6)
+
+### Dependencies
+
+- hegemony-steps-container 0.68.0
+
+
 ## 0.67.0 (2026-12-14)
 
 ### Features
