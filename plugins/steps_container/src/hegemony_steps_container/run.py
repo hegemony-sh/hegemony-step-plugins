@@ -1499,6 +1499,8 @@ class RunContainerHandler(BaseHandler):
 
         if _bool_setting(config.get("cache_image"), True) is None:
             errors.append("'cache_image' must be true or false")
+        if _bool_setting(config.get("shared_read_only"), False) is None:
+            errors.append("'shared_read_only' must be true or false")
 
         entrypoint = config.get("entrypoint")
         if entrypoint is not None:
@@ -1793,7 +1795,8 @@ class RunContainerHandler(BaseHandler):
         pid_mode = _optional_str(config.get("pid_mode"))
         extra_mounts = config.get("extra_mounts") or []
         shared_mount_path = _normalize_container_root(config.get("shared_path"), "/shared")
-        shared_read_only = config.get("shared_read_only") is True
+        # A rendered template arrives as text: "true" must mount read-only too.
+        shared_read_only = bool(_bool_setting(config.get("shared_read_only"), False))
 
         args = [
             "create",
@@ -2692,6 +2695,11 @@ class RunContainerHandler(BaseHandler):
             root_dirs_staging_dir = os.path.join(root_dirs_staging_parent, "root")
             os.mkdir(root_dirs_staging_dir)
             os.chmod(root_dirs_staging_dir, 0o755)
+            read_only_root = (
+                _normalize_container_root(config.get("shared_path"), "/shared")
+                if _bool_setting(config.get("shared_read_only"), False)
+                else None
+            )
             for container_root in {
                 attachments_path,
                 artifacts_path,
@@ -2699,6 +2707,13 @@ class RunContainerHandler(BaseHandler):
                 step_outputs_path,
                 working_dir,
             }:
+                # The copy cannot write under a read-only shared workspace; a
+                # folder there is one an earlier step made (docker's -w makes
+                # it otherwise).
+                if read_only_root and _is_within_directory(
+                    read_only_root, posixpath.normpath(container_root.strip())
+                ):
+                    continue
                 _stage_container_root_dir(root_dirs_staging_dir, container_root)
             # The step writes the files to harvest, as whatever user its image
             # runs as.

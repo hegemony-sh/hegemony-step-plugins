@@ -233,3 +233,15 @@ def test_shared_workspace_read_only_bind_mount() -> None:
     )
     assert "/srv/shared/run-1:/shared" in writable
     assert "/srv/shared/run-1:/plan:ro" in read_only
+
+
+def test_a_rendered_read_only_setting_is_read_as_a_boolean() -> None:
+    """A template renders to text: "true" mounts read-only, "false" does not."""
+    for value, suffix in (("true", ",readonly"), ("True", ",readonly"), ("false", "")):
+        args = _shared_args({**_BASE_CONFIG, "shared_read_only": value}, volume="v")
+        assert args[args.index("--mount") + 1].endswith("volume-subpath=run-1" + suffix)
+
+
+def test_a_read_only_setting_that_is_not_a_boolean_is_refused() -> None:
+    errors = RunContainerHandler().validate_config({**_BASE_CONFIG, "shared_read_only": "maybe"})
+    assert "'shared_read_only' must be true or false" in errors

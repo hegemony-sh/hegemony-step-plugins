@@ -233,6 +233,24 @@ async def test_a_blank_working_dir_is_the_default_one(monkeypatch, working_dir):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("read_only", "staged"), [(True, False), ("false", True)])
+async def test_a_read_only_shared_working_dir_is_not_staged(monkeypatch, read_only, staged):
+    """docker cp cannot write under a read-only shared workspace: a working
+    directory there (the plan's folder, say) is left to the mount."""
+    state = _install_docker(monkeypatch)
+    config = {
+        "image": "alpine:3.20",
+        "working_dir": "/shared/tf/plan",
+        "shared_read_only": read_only,
+    }
+    result = await RunContainerHandler().execute(_ctx(config))
+
+    assert result.success is True, result.error
+    assert ("/shared/tf/plan" in state["dirs"]) is staged
+    assert "/workspace" not in state["dirs"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("config", "harvest_dir", "parent"),
     [
