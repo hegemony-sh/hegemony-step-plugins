@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.67.0 (2026-12-14)
+
+### Features
+
+- templated state names, private Git modules and org CAs (be1439c9)
+
+### Bug fixes
+
+- hold Git SSH keys until host keys come from the organization (77fee7aa)
+- address review of the Git logins, CAs and Galaxy tokens (b4456d82)
+- drop the Git logins once init has fetched the modules (2dc6c1b5)
+
+### Dependencies
+
+- hegemony-steps-container 0.67.0
+
+
 ## 0.66.2 (2026-12-13)
 
 ### Dependencies

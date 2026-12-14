@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.67.0 (2026-12-14)
+
+### Features
+
+- galaxy servers, sudo with the login password, syntax check (0e467e98)
+
+### Bug fixes
+
+- address review of the Git logins, CAs and Galaxy tokens (b4456d82)
+
+### Dependencies
+
+- hegemony-steps-container 0.67.0
+
+
 ## 0.66.2 (2026-12-13)
 
 ### Dependencies

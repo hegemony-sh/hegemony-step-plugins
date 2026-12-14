@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.67.0 (2026-12-14)
+
+### Dependencies
+
+- hegemony-steps-container 0.67.0
+
+
 ## 0.66.2 (2026-12-13)
 
 ### Dependencies

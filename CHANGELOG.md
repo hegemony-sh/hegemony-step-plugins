@@ -1,3 +1,48 @@
+## [0.67.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.66.2...v0.67.0) (2026-12-14)
+
+### Features
+
+* **ansible:** galaxy servers, sudo with the login password, syntax check ([0e467e9](https://github.com/hegemony-sh/hegemony-step-plugins/commit/0e467e987a7df96cf1c18b6ccbe716ef9fab30f9))
+* **tf:** templated state names, private Git modules and org CAs ([be1439c](https://github.com/hegemony-sh/hegemony-step-plugins/commit/be1439c974ed158e1cf120ba1937cd65367ec134))
+
+### Bug Fixes
+
+* **tf,ansible:** address review of the Git logins, CAs and Galaxy tokens ([b4456d8](https://github.com/hegemony-sh/hegemony-step-plugins/commit/b4456d82cb802d4ba9104056b1e57b0b8b1dc2ac))
+* **tf:** drop the Git logins once init has fetched the modules ([2dc6c1b](https://github.com/hegemony-sh/hegemony-step-plugins/commit/2dc6c1b5ad0a0d741b12aa2809bd70de85014d05))
+* **tf:** hold Git SSH keys until host keys come from the organization ([77fee7a](https://github.com/hegemony-sh/hegemony-step-plugins/commit/77fee7aa50828d61e3079953a36043c4400ca42e))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.5.0 |  |
+| `hegemony-transport-support` | 0.66.0 |  |
+| `hegemony-steps-general` | 0.66.0 |  |
+| `hegemony-steps-probe` | 0.66.0 |  |
+| `hegemony-steps-netcli` | 0.66.0 |  |
+| `hegemony-steps-evidence` | 0.66.0 |  |
+| `hegemony-steps-container` | 0.67.0 | yes |
+| `hegemony-steps-flow` | 0.66.0 |  |
+| `hegemony-steps-shell` | 0.66.0 |  |
+| `hegemony-steps-monitor` | 0.66.0 |  |
+| `hegemony-steps-ansible` | 0.67.0 | yes |
+| `hegemony-steps-tf` | 0.67.0 | yes |
+| `hegemony-steps-http` | 0.66.0 |  |
+| `hegemony-steps-secret` | 0.66.0 |  |
+| `hegemony-steps-inventory` | 0.66.0 |  |
+| `hegemony-steps-netbox` | 0.66.0 |  |
+| `hegemony-steps-jira` | 0.66.0 |  |
+| `hegemony-steps-servicenow` | 0.66.0 |  |
+| `hegemony-steps-git` | 0.67.0 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-netconf` | 0.66.0 |  |
+| `hegemony-steps-napalm` | 0.66.1 |  |
+| `hegemony-probe-net` | 0.66.0 |  |
+| `hegemony-transport-netmiko` | 0.66.0 |  |
+| `hegemony-transport-scrapli` | 0.66.0 |  |
+| `hegemony-transport-asyncssh` | 0.66.0 |  |
+| `hegemony-transport-napalm` | 0.66.1 |  |
+
 ## [0.66.2](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.66.1...v0.66.2) (2026-12-13)
 
 ### Bug Fixes

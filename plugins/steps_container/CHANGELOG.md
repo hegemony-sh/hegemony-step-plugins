@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.67.0 (2026-12-14)
+
+### Features
+
+- templated state names, private Git modules and org CAs (be1439c9)
+
+
 ## 0.66.2 (2026-12-13)
 
 ### Bug fixes
