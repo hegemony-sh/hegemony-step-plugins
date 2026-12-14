@@ -117,6 +117,9 @@ PLAN_TEXT_FILE = f"{OUTPUT_DIR}/plan.txt"
 #: it can never crowd out the exit code or the readable plan.
 PLAN_JSON_DIR = "/hegemony/plan-json"
 PLAN_JSON_FILE = f"{PLAN_JSON_DIR}/plan.json"
+#: The JSON plan's copy in the shared working directory, for checks that run
+#: between plan and apply (Keep the JSON plan).
+KEPT_JSON_PLAN = "plan.json"
 #: ``output -json`` of the state the plan was made against, collected before
 #: the JSON plan and after the plan itself.
 PLAN_OUTPUTS_DIR = "/hegemony/plan-outputs"
@@ -188,6 +191,18 @@ class TfPlanConfig(TfContainerConfig):
             "hold at once."
         ),
         json_schema_extra={"x_show_when": {"field": "state", "value": "managed"}},
+    )
+    keep_json_plan: bool = Field(
+        default=False,
+        title="Keep the JSON plan",
+        description=(
+            f"Also leave the plan as JSON ({KEPT_JSON_PLAN}) in the working directory, for "
+            "a container.run step that checks it before tf.apply (a policy or scanner "
+            "step). It holds every value in the plan, secrets included, in clear text: "
+            "only this run's steps can read it, and it is deleted when the run ends. "
+            "Needs a shared workspace, like tf.apply."
+        ),
+        json_schema_extra={"x_advanced": True},
     )
     backend_config: dict[str, str] = Field(
         default_factory=dict,
@@ -344,6 +359,7 @@ def build_plan_script(
     workdir: str,
     has_vars: bool,
     has_secret_vars: bool,
+    keep_json_plan: bool = False,
     deadline: int | None = None,
     kill_after: int = KILL_AFTER_SECONDS,
 ) -> str:
@@ -429,6 +445,7 @@ def build_plan_script(
         f"{run}{tf} show -no-color {PLAN_SNAPSHOT_FILE} > {PLAN_TEXT_FILE}",
         f"mkdir -p {PLAN_JSON_DIR} {PLAN_OUTPUTS_DIR}",
         f"{run}{tf} show -json {PLAN_SNAPSHOT_FILE} > {PLAN_JSON_FILE}",
+        *([f"cp {PLAN_JSON_FILE} {KEPT_JSON_PLAN}"] if keep_json_plan else []),
         # For a tf.apply with nothing to apply; the plan is made without them.
         f"if ! {run}{tf} output -json > {PLAN_OUTPUTS_FILE}; then rm -f {PLAN_OUTPUTS_FILE}; fi",
     ]
@@ -491,6 +508,12 @@ _OUTPUT_FIELDS = (
     OutputField("state_name", "Managed state name (empty for other modes)", "string"),
     OutputField("state_held", "Whether the run still holds the managed state", "bool"),
     OutputField("working_dir", "Working directory of the plan", "string"),
+    OutputField(
+        "json_plan",
+        "Path of the kept JSON plan (empty unless Keep the JSON plan is on and the "
+        "workspace is shared)",
+        "string",
+    ),
     OutputField("apply_ready", "Whether tf.apply can apply the saved plan", "bool"),
     OutputField("outputs", "Non-sensitive output values before the plan's changes", "object"),
     OutputField("sensitive_outputs", "Names of sensitive outputs", "list"),
@@ -692,6 +715,8 @@ class TfPlanHandler(BaseHandler):
                     workdir=workdir,
                     has_vars=bool(config.vars),
                     has_secret_vars=bool(secret_vars),
+                    # Only a shared working directory outlives this container.
+                    keep_json_plan=config.keep_json_plan and workdir != LOCAL_WORKDIR,
                     deadline=deadline,
                     kill_after=kill_after,
                 ),
@@ -892,6 +917,11 @@ class TfPlanHandler(BaseHandler):
             # only); a plan with no changes ends the hold (see execute).
             "state_held": config.state == "managed" and config.hold_until_apply,
             "working_dir": workdir,
+            "json_plan": (
+                f"{workdir}/{KEPT_JSON_PLAN}"
+                if config.keep_json_plan and apply_ready and raw_json
+                else ""
+            ),
             "apply_ready": apply_ready,
             "outputs": outputs,
             "sensitive_outputs": sensitive_outputs,

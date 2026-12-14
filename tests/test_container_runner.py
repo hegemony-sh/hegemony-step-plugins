@@ -232,6 +232,47 @@ async def test_a_blank_working_dir_is_the_default_one(monkeypatch, working_dir):
     assert "/workspace" in state["dirs"]
 
 
+class _SharedServices(_FakeServices):
+    def __init__(self, root: str) -> None:
+        super().__init__()
+        self.root = root
+
+    def container_runtime(self) -> ContainerRuntime:
+        return ContainerRuntime(
+            docker_bin="docker",
+            shared_workspaces_enabled=True,
+            shared_workspace_root=self.root,
+            shared_workspace_volume="hegemony-shared",
+            docker_host="tcp://dind:2375",
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("read_only", "shared", "staged"),
+    [(True, True, False), ("false", True, True), (True, False, True)],
+)
+async def test_a_read_only_shared_working_dir_is_not_staged(
+    monkeypatch, tmp_path, read_only, shared, staged
+):
+    """docker cp cannot write under a read-only shared workspace: a working
+    directory there (the plan's folder, say) is left to the mount. Without a
+    shared mount the folder is staged as usual."""
+    state = _install_docker(monkeypatch)
+    config = {
+        "image": "alpine:3.20",
+        "working_dir": "/shared/tf/plan",
+        "shared_read_only": read_only,
+    }
+    ctx = _ctx(config, _SharedServices(str(tmp_path)))
+    ctx.shared_workspace = shared
+    result = await RunContainerHandler().execute(ctx)
+
+    assert result.success is True, result.error
+    assert ("/shared/tf/plan" in state["dirs"]) is staged
+    assert "/workspace" not in state["dirs"]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("config", "harvest_dir", "parent"),
