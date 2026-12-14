@@ -44,6 +44,10 @@ plan of the run took stays for that plan's apply. When the platform cannot
 end the hold, or cannot tell which step took it, the hold may last until
 the run ends, and the summary says so.
 
+A provider API behind the organization's own CA needs Trust the
+organization's CAs on this step too, as on the plan step; the apply fetches
+no modules, so it has no Git login settings.
+
 ## Output
 
 The apply's output streams into the step's live log and is kept as the

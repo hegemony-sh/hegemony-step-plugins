@@ -27,6 +27,11 @@ Requirements file and Extra inventory as absolute paths inside its mount,
 such as `/sources/playbooks/site.yml`. The run pins the source to one
 commit when it starts.
 
+Syntax check only runs `--syntax-check`: the playbook, roles and included
+files are parsed without connecting to any host, a cheap gate before a real
+run. Extra variables files (YAML or JSON, attachment paths or paths in a
+Git source) are passed as `-e @file`; Extra variables win over them.
+
 The generated inventory holds every target device once, with
 `ansible_host`, `ansible_port`, `ansible_connection`, and for network
 platforms `ansible_network_os` (IOS and IOS-XE, NX-OS, IOS-XR and EOS use
@@ -106,7 +111,9 @@ passed only when the step sets Forks.
 
 Each device's login comes from its access configuration: the username,
 the password or private key, the enable password (used as `become` with the
-`enable` method on network devices), and a key-based jump host. They are
+`enable` method on network devices), and a key-based jump host. With Use
+the login password for sudo, other hosts get their login password as
+`ansible_become_password`; the playbook still decides where to become. They are
 written to `host_vars` files beside the generated inventory, never into the
 inventory itself, and private keys are copied to a private folder the
 container's user owns. Turn off "Use device credentials" when the playbook
@@ -151,6 +158,8 @@ The output keys:
   ran, such as `2.19.13`, as `ansible-playbook --version` reported it before
   the play (empty when it reported none). The step's metrics carry it too.
 - `steps.NODE_ID.output.check_mode`: whether the playbook ran in check mode.
+- `steps.NODE_ID.output.syntax_check`: whether the step only checked the
+  syntax; `changed` is then false.
 - `steps.NODE_ID.output.changed`: whether any host changed (null when unknown).
 - `steps.NODE_ID.output.hosts`: the per-host task counts from the play recap.
 - `steps.NODE_ID.output.changed_hosts`, `steps.NODE_ID.output.failed_hosts`
@@ -247,4 +256,8 @@ At the timeout the play is also stopped from inside the container (SIGTERM,
 then SIGKILL five minutes later, with the image's `timeout` command), so it
 stops even when the worker that should stop the container is gone.
 Installing a requirements file needs network access to the Galaxy server
-under the flow's egress policy.
+under the flow's egress policy. Galaxy servers (`NAME=https URL` lines)
+replace the configured server list for that install, in order, through
+`ANSIBLE_GALAXY_SERVER_*` variables. Galaxy tokens (`NAME=reference`) are
+kept out of the play's environment: `ansible-galaxy` reads them from a file,
+which stays readable in the container for the whole run. They are redacted.

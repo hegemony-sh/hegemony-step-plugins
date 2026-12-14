@@ -1204,7 +1204,7 @@ _CA_BUNDLE_VARIABLES = ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE")
 _EXTRA_CA_VARIABLE = "NODE_EXTRA_CA_CERTS"
 
 
-def _with_trusted_cas(
+def with_trusted_cas(
     config: dict[str, Any], org_pem: str
 ) -> tuple[list[StagedFile], dict[str, Any]]:
     """The read-only CA files to stage, and ``config`` with the variables pointing at them.
@@ -1980,7 +1980,7 @@ class RunContainerHandler(BaseHandler):
                     summary="Trusted CAs unavailable",
                 )
             if org_pem is not None:
-                trust_files, job_config = _with_trusted_cas(ctx.config, org_pem)
+                trust_files, job_config = with_trusted_cas(ctx.config, org_pem)
                 files.extend(trust_files)
         job = ContainerJob(
             config=job_config,
