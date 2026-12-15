@@ -129,7 +129,7 @@ def command_template_problem(command: str) -> str | None:
 
 
 PWSH_VALUES = (
-    "pwsh command lines cannot take {{ }} values: | quote only keeps a value one "
+    "pwsh and powershell command lines cannot take {{ }} values: | quote only keeps a value one "
     "word for POSIX shells, and PowerShell reads quotes differently. Pass the value "
     "in Environment Variables and read it as $env:NAME"
 )

@@ -99,6 +99,12 @@ class ShellTransport(Protocol):
     distinct from :class:`Transport`'s interactive network-CLI channel. SSH
     today; WinRM slots in behind the same surface (transport comes from
     ``device.access_config``, never from handler ids or config).
+
+    A host may also set a ``remote_os`` string attribute: ``"windows"`` when
+    commands run in cmd.exe on a Windows host (WinRM), so a handler composes
+    its command lines for cmd.exe. It is optional, so it is not part of this
+    protocol; handlers read it with ``getattr``, and a transport without it
+    runs a POSIX login shell.
     """
 
     async def run(self, command: str, *, timeout: float | None = None) -> ShellResult:

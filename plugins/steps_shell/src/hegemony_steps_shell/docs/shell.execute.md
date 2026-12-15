@@ -61,11 +61,27 @@ quoting, and PowerShell also reads typographic quotes (‘ ’) as quotes, so a
 value could end the string. Pass values to `pwsh` in Environment Variables. For
 the same reason a line that takes `{{ }}` values needs the Interpreter written
 out as the login shell, `sh` or `bash`, not as a template, which could render
-to `pwsh`. Names are
+to `pwsh`. `powershell` follows the same rules as `pwsh`. Names are
 written into the command line as they are, so they must be letters, digits
 and `_`, not starting with a digit; the values are the quoted part. Their values
 appear on the remote command line (for example in the host's process list),
 so they are not a place for secrets.
+
+On a Windows host reached over WinRM (Windows Remote Management), commands
+run in `cmd.exe`, and the platform tells the step so. The default
+interpreter runs the line as-is in `cmd.exe`, so write `cmd.exe` lines, and
+it takes no Environment Variables: `cmd.exe` expands `%...%` and reads
+`&`, `|`, `^`, `<` and `>` in a value, so it cannot be passed as data. `sh`
+and `bash` are refused there. `powershell` runs Windows PowerShell, and
+`pwsh` PowerShell 7 if the host has it: the line, with its Environment
+Variables set as `$env:KEY = '...'`, is passed as `-EncodedCommand`
+(base64 of its UTF-16 text), so nothing in it reaches `cmd.exe` as syntax.
+An encoded command must fit a Windows command line (8000 characters, about
+3000 characters of script); copy a longer script to the host and run it
+instead. Use `powershell` to pass values to a Windows host. A `{{ }}` value in
+a default line is quoted for POSIX shells, which `cmd.exe` does not
+understand, so do not put `{{ }}` values in a default line meant for a
+Windows host.
 
 "Stop on first failure" (on by default) skips a device's remaining commands
 after the first non-zero exit code; turn it off to run every command and

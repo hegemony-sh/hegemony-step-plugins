@@ -55,6 +55,8 @@ class FakeShell:
         self.script = script
         self.owner = owner
         self.closed = False
+        #: "windows" for a WinRM host, as the platform's transport says.
+        self.remote_os: str | None = None
 
     async def run(self, command, *, timeout=None):
         assert not self.closed
@@ -71,7 +73,13 @@ class FakeShell:
 
 
 class ShellServices:
-    def __init__(self, script: list[Any], logins: list[Exception | None] | None = None) -> None:
+    def __init__(
+        self,
+        script: list[Any],
+        logins: list[Exception | None] | None = None,
+        remote_os: str | None = None,
+    ) -> None:
+        self.remote_os = remote_os
         self.script = script
         self.logins = list(logins or [])
         self.opened: list[dict[str, Any]] = []
@@ -84,6 +92,8 @@ class ShellServices:
         if outcome is not None:
             raise outcome
         shell = FakeShell(self.script, self)
+        if self.remote_os:
+            shell.remote_os = self.remote_os
         self.shells.append(shell)
         return shell
 
@@ -287,3 +297,29 @@ async def test_shell_lost_connection_text_stays_in_the_live_log(clock):
     assert "the connection was lost (ConnectionResetError)" in error
     assert SECRET not in (result.error or "") and SECRET not in result.summary
     assert SECRET in _log(events)
+
+
+async def test_shell_on_windows_encodes_a_powershell_command(clock):
+    services = ShellServices([(0, "Running\n", "")], remote_os="windows")
+    config = _shell_config(
+        command="(Get-Service W32Time).Status", shell="pwsh", pattern="^Running$"
+    )
+
+    result = await ShellWaitForHandler().execute(_ctx(config, services, []))
+
+    assert result.success is True
+    command, _ = services.runs[0]
+    assert command.startswith("pwsh -NoProfile -NonInteractive -EncodedCommand ")
+
+
+async def test_shell_on_windows_gives_up_on_an_interpreter_it_lacks(clock):
+    services = ShellServices([(0, "active\n", "")], remote_os="windows")
+
+    result = await ShellWaitForHandler().execute(_ctx(_shell_config(shell="bash"), services, []))
+
+    assert result.success is False
+    assert "Windows, which has no bash" in (result.error or "")
+    # Refused once, not polled until the deadline, and nothing ran.
+    assert len(services.opened) == 1
+    assert services.runs == []
+    assert services.shells[0].closed is True
