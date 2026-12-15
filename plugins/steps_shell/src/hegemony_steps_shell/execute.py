@@ -12,6 +12,7 @@ implements it) is resolved from ``device.access_config`` via
 ``services.open_shell``; the interpreter is config, never part of the id.
 """
 
+import base64
 import logging
 import re
 import shlex
@@ -42,6 +43,35 @@ logger = logging.getLogger(__name__)
 
 #: Interpreters that accept the sh-style ``env``/``-c`` wrapping.
 _SH_FAMILY = frozenset({"sh", "bash"})
+
+#: The interpreter choices of ``shell.execute`` and ``shell.wait_for``.
+Interpreter = Literal["default", "sh", "bash", "pwsh", "powershell"]
+
+#: How each interpreter choice reads in the step editor.
+INTERPRETER_LABELS = {
+    "default": "Login shell (as-is; cmd.exe on Windows)",
+    "sh": "sh -c",
+    "bash": "bash -c",
+    "pwsh": "pwsh -NoProfile -Command",
+    "powershell": "Windows PowerShell (powershell -EncodedCommand)",
+}
+
+#: Interpreters that run PowerShell: values reach them only as ``$env:NAME``.
+_POWERSHELLS = frozenset({"pwsh", "powershell"})
+
+#: The longest command line Windows takes (cmd.exe and CreateProcess), less a
+#: margin for the interpreter's own name and switches.
+WINDOWS_MAX_COMMAND_CHARS = 8000
+
+#: What the optional ``remote_os`` attribute of a shell transport says for a
+#: Windows host (WinRM). A transport without it runs a POSIX login shell.
+WINDOWS = "windows"
+
+
+def runs_on_windows(transport: Any) -> bool:
+    """Whether ``transport`` reaches a Windows host, so command lines are for cmd.exe."""
+    return getattr(transport, "remote_os", None) == WINDOWS
+
 
 #: An environment variable name: it is written into the command line as is
 #: (``export NAME=...``, ``env NAME=...``), so anything else could be syntax.
@@ -100,7 +130,7 @@ def command_template_errors(commands: Any, shell: Any = "default") -> list[str]:
         if not isinstance(command, str):
             continue
         if shell not in _POSIX_SHELLS and inserts_values(command):
-            problem = PWSH_VALUES if shell == "pwsh" else DYNAMIC_SHELL
+            problem = PWSH_VALUES if shell in _POWERSHELLS else DYNAMIC_SHELL
             errors.append(f"commands line {number}: {problem}")
             continue
         problem = command_template_problem(command)
@@ -109,11 +139,30 @@ def command_template_errors(commands: Any, shell: Any = "default") -> list[str]:
     return errors
 
 
+def _encoded_powershell(program: str, script: str) -> str:
+    """``script`` as ``<program> -EncodedCommand``: base64 of its UTF-16LE text.
+
+    The command line then holds only letters, digits, ``+``, ``/`` and ``=``,
+    so no shell between the transport and PowerShell (cmd.exe on Windows)
+    can read any of the script as its own syntax.
+    """
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    line = f"{program} -NoProfile -NonInteractive -EncodedCommand {encoded}"
+    if len(line) > WINDOWS_MAX_COMMAND_CHARS:
+        raise ValueError(
+            f"the PowerShell command is too long for a Windows command line once encoded "
+            f"({len(line)} characters, at most {WINDOWS_MAX_COMMAND_CHARS}): split it, or "
+            "copy a script to the host and run that"
+        )
+    return line
+
+
 def build_command(
     command: str,
     *,
     shell: str = "default",
     env: dict[str, str] | None = None,
+    windows: bool = False,
 ) -> str:
     """Compose the remote command line for the chosen interpreter.
 
@@ -124,15 +173,38 @@ def build_command(
     - ``pwsh``: the command is quoted into ``pwsh -NoProfile -Command '...'``;
       env vars are set inside that command (``$env:KEY = '...'; command``),
       quoted as PowerShell literals, so ``$env:KEY`` works anywhere in it.
+    - ``powershell``: Windows PowerShell, with the command and its env vars
+      (set as for ``pwsh``) passed as ``-EncodedCommand``.
+
+    ``windows`` is for a host whose commands run in cmd.exe (WinRM): there
+    ``pwsh`` is encoded as ``powershell`` is, ``default`` runs the line as-is
+    and takes no env vars, and ``sh``/``bash`` are refused.
 
     Raises ``ValueError`` for unsupported combinations.
     """
     env = env or {}
-    if shell == "pwsh":
+    if shell in _POWERSHELLS:
         assignments = "".join(
             f"$env:{key} = {pwsh_literal(value)}; " for key, value in sorted(env.items())
         )
+        if shell == "powershell" or windows:
+            return _encoded_powershell(shell, assignments + command)
         return f"pwsh -NoProfile -Command {shlex.quote(assignments + command)}"
+
+    if windows:
+        if shell in _SH_FAMILY:
+            raise ValueError(
+                f"the host runs Windows, which has no {shell}: set the Interpreter to "
+                "default (cmd.exe) or powershell"
+            )
+        if shell == "default" and env:
+            # cmd.exe expands %...% and reads & | ^ < > in a SET line, so a
+            # value could not be passed to it as data.
+            raise ValueError(
+                "the host runs Windows, where the default shell (cmd.exe) cannot take "
+                "Environment Variables safely: set the Interpreter to powershell and "
+                "read them as $env:NAME"
+            )
 
     pairs = " ".join(f"{key}={shlex.quote(value)}" for key, value in sorted(env.items()))
 
@@ -190,7 +262,7 @@ class ShellExecuteConfig(SshSecurityConfig):
             "Each line runs as its own exec-channel command with its own exit code. "
             "A {{ }} value must end with | quote and stand outside quotes, e.g. "
             "systemctl restart {{ inputs.service | quote }}, or come in through "
-            "Environment Variables. With pwsh, values only come in through "
+            "Environment Variables. With pwsh or powershell, values only come in through "
             "Environment Variables."
         ),
         json_schema_extra={
@@ -200,25 +272,21 @@ class ShellExecuteConfig(SshSecurityConfig):
             "x_col_span": 2,
         },
     )
-    shell: Literal["default", "sh", "bash", "pwsh"] = Field(
+    shell: Interpreter = Field(
         default="default",
         title="Interpreter",
-        description="How commands are wrapped on the remote host",
-        json_schema_extra={
-            "x_option_labels": {
-                "default": "Login shell (as-is)",
-                "sh": "sh -c",
-                "bash": "bash -c",
-                "pwsh": "pwsh -NoProfile -Command",
-            }
-        },
+        description=(
+            "How commands are wrapped on the remote host. On Windows (WinRM) use "
+            "default for cmd.exe lines or powershell; sh and bash are refused there"
+        ),
+        json_schema_extra={"x_option_labels": INTERPRETER_LABELS},
     )
     env: dict[str, str] = Field(
         default_factory=dict,
         title="Environment Variables",
         description=(
             "KEY=VALUE per line, quoted and set for every command, which reads them "
-            'as "$KEY" ($env:KEY with pwsh). The safe way to pass run inputs or step '
+            'as "$KEY" ($env:KEY with pwsh or powershell). The safe way to pass run inputs or step '
             "results. Names are letters, digits and _ (not starting with a digit). "
             "Values appear on the remote command line, so use secrets elsewhere."
         ),
@@ -297,7 +365,7 @@ class ShellExecuteHandler(BaseHandler):
     handler_id = "shell.execute"
     supported_kinds = [StepKind.ACTION, StepKind.EXECUTE]
     display_name = "Execute Shell"
-    description = "Run shell commands on Linux/Unix hosts (exit codes, stdout/stderr)."
+    description = "Run shell commands on Linux, Unix and Windows hosts (exit codes, stdout/stderr)."
     category = "Actions"
     targeting = HandlerTargeting(roles=True, ips=False)
     config_model = ShellExecuteConfig
@@ -373,7 +441,15 @@ class ShellExecuteHandler(BaseHandler):
                 return outcome
 
             try:
-                for original, remote_command in zip(commands, composed, strict=True):
+                lines = composed
+                if runs_on_windows(transport):
+                    # cmd.exe runs the lines: compose them for it (and refuse
+                    # what it cannot run) before the first one goes out.
+                    lines = [
+                        build_command(cmd, shell=config.shell, env=config.env, windows=True)
+                        for cmd in commands
+                    ]
+                for original, remote_command in zip(commands, lines, strict=True):
                     timeout = command_timeout(deadline, config.command_timeout_seconds)
                     if timeout is None:
                         outcome.success = False

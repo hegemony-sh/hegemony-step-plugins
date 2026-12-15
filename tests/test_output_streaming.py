@@ -297,3 +297,54 @@ async def test_shell_execute_skips_emission_when_transport_streams():
     assert _output_events(events) == []
     # The transcript still lands in evidence artifacts.
     assert any(e.get("kind") == "cli_output" for e in result.evidence)
+
+
+def _windows_services(runs: list[str]):
+    class _WindowsShell:
+        remote_os = "windows"
+
+        async def run(self, command, *, timeout=None):
+            runs.append(command)
+            return SimpleNamespace(command=command, exit_code=0, stdout="ok", stderr="")
+
+        async def close(self):
+            return None
+
+    class _Services:
+        async def open_shell(self, device, **kwargs):
+            return _WindowsShell()
+
+    return cast(HandlerServices, _Services())
+
+
+async def test_shell_execute_on_windows_encodes_powershell_lines():
+    from hegemony_steps_shell.execute import ShellExecuteHandler
+
+    runs: list[str] = []
+    ctx = _ctx(
+        [],
+        config={"commands": ["Get-Service W32Time"], "shell": "pwsh", "env": {"A": "1"}},
+        target_roles=["primary"],
+        target_devices_by_role={"primary": [DEVICE]},
+        services=_windows_services(runs),
+    )
+    result = await ShellExecuteHandler().execute(ctx)
+    assert result.success is True
+    assert runs[0].startswith("pwsh -NoProfile -NonInteractive -EncodedCommand ")
+
+
+async def test_shell_execute_on_windows_refuses_env_for_cmd_before_running():
+    from hegemony_steps_shell.execute import ShellExecuteHandler
+
+    runs: list[str] = []
+    ctx = _ctx(
+        [],
+        config={"commands": ["echo %A%"], "env": {"A": "x & del *"}},
+        target_roles=["primary"],
+        target_devices_by_role={"primary": [DEVICE]},
+        services=_windows_services(runs),
+    )
+    result = await ShellExecuteHandler().execute(ctx)
+    assert result.success is False
+    assert "cannot take Environment Variables safely" in (result.error or "")
+    assert runs == []

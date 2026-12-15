@@ -5,8 +5,10 @@
 
 """Unit tests for shell command composition and probe helpers."""
 
+import base64
 import shlex
 import shutil
+import string
 import subprocess
 
 import jinja2
@@ -318,6 +320,63 @@ def test_a_templated_interpreter_is_fine_for_lines_without_values():
     config = {"commands": ["Get-Service nginx"], "shell": "{{ inputs.interpreter }}"}
 
     assert ShellExecuteHandler().template_errors(config) == []
+
+
+def _decoded(line: str, program: str) -> str:
+    """The script inside a ``<program> ... -EncodedCommand <base64>`` line."""
+    prefix = f"{program} -NoProfile -NonInteractive -EncodedCommand "
+    assert line.startswith(prefix)
+    return base64.b64decode(line[len(prefix) :]).decode("utf-16-le")
+
+
+def test_build_command_powershell_encodes_the_command_and_its_env():
+    composed = build_command("Write-Output $env:A", shell="powershell", env={"A": "x’; y & z"})
+    # Nothing cmd.exe (or a POSIX shell) would read as syntax is on the line.
+    assert set(composed.split()[-1]) <= set(string.ascii_letters + string.digits + "+/=")
+    assert _decoded(composed, "powershell") == "$env:A = 'x’’; y & z'; Write-Output $env:A"
+
+
+def test_build_command_pwsh_on_windows_is_encoded_too():
+    composed = build_command("Get-Service x", shell="pwsh", env={"A": "1"}, windows=True)
+    assert _decoded(composed, "pwsh") == "$env:A = '1'; Get-Service x"
+
+
+def test_build_command_on_windows_runs_a_default_line_as_is():
+    assert build_command("dir C:\\ & ver", windows=True) == "dir C:\\ & ver"
+
+
+@pytest.mark.parametrize(
+    ("shell", "env", "message"),
+    [
+        ("sh", {}, "Windows, which has no sh"),
+        ("bash", {}, "Windows, which has no bash"),
+        ("default", {"A": "1"}, "cannot take Environment Variables safely"),
+    ],
+)
+def test_build_command_on_windows_refuses_what_cmd_cannot_run(shell, env, message):
+    with pytest.raises(ValueError, match=message):
+        build_command("echo x", shell=shell, env=env, windows=True)
+
+
+def test_build_command_refuses_a_powershell_line_too_long_for_windows():
+    with pytest.raises(ValueError, match="too long for a Windows command line"):
+        build_command("Write-Output " + "x" * 4000, shell="powershell")
+
+
+def test_powershell_lines_take_no_template_values():
+    config = {"commands": ["Write-Output {{ inputs.v | quote }}"], "shell": "powershell"}
+    assert ShellExecuteHandler().template_errors(config) == [f"commands line 1: {PWSH_VALUES}"]
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None or shutil.which("sh") is None, reason="needs pwsh")
+@pytest.mark.parametrize("value", PWSH_HOSTILE)
+def test_encoded_env_values_stay_data_in_real_powershell(value):
+    """The encoded line, run by a shell, gives the value back exactly."""
+    composed = build_command(
+        "[Console]::Out.Write($env:V)", shell="pwsh", env={"V": value}, windows=True
+    )
+    done = subprocess.run(["sh", "-c", composed], capture_output=True, text=True, check=True)
+    assert done.stdout == value
 
 
 def test_build_command_rejects_unknown_shell():
