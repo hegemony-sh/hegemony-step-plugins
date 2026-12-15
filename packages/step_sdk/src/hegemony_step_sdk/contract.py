@@ -240,6 +240,14 @@ class HandlerContext:
     # instance and never reaches the platform. Empty when the step has none.
     tags: dict[str, str] = field(default_factory=dict)
 
+    # The settings the handler lists in ``config_source_keys``, as the author
+    # wrote them, before the platform rendered their ``{{ }}`` templates
+    # (``config`` holds the rendered values). Lets a handler see which values
+    # came from a template: a shell step refuses a cmd.exe line that had one.
+    # A key is missing when the host predates this field, so a handler that
+    # needs it must refuse rather than assume the setting had no template.
+    config_source: dict[str, Any] = field(default_factory=dict)
+
     async def emit_progress(
         self,
         message: str,
@@ -385,6 +393,10 @@ class BaseHandler(ABC):
     # the run form resolved. Hosts older than this attribute render text; a
     # handler parses such text itself (``parse_file_ref`` does).
     native_config_keys: frozenset[str] = frozenset()
+    # Config keys the platform renders as usual and also hands over as written,
+    # in ``ctx.config_source``, so the handler can tell which values came from
+    # a ``{{ }}`` template. Hosts older than this attribute leave it empty.
+    config_source_keys: frozenset[str] = frozenset()
 
     # --- Registry/editor metadata (served via the step-handler-types endpoint) ---
 

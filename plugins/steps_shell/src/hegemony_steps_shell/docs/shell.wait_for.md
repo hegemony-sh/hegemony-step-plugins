@@ -17,7 +17,8 @@ the network but a service is not up yet. It is the server counterpart of
 
 Command is one command, such as `systemctl is-active nginx`, and Interpreter
 wraps it as in `shell.execute`. A `{{ }}` value must end with `| quote` and
-stand outside quotes, as in `shell.execute`. Pattern is a regular
+stand outside quotes, as in `shell.execute`. On a Windows host a default
+Command takes no `{{ }}` value, as in `shell.execute`. Pattern is a regular
 expression (Python syntax) searched for in the command's standard output,
 and Wait Until says whether the step waits for the output to match it or to
 stop matching it. Match Scope "Whole output" searches the whole output at
@@ -75,8 +76,9 @@ The step fails without connecting when no targets are selected, when
 Command or Pattern is empty, when Pattern is not a valid regular expression,
 and when a `{{ }}` value in Command is not quoted as described above. A host
 fails when its output does not meet the condition within Max Wait (sec),
-and at once when the login is refused for good or the host has no
-management address. A poll that ends after Max Wait (sec) does not count,
+and at once when the login is refused for good, when the host has no
+management address, or when it runs Windows and the Command cannot run
+there (`sh` or `bash`, or a `{{ }}` value in a default Command). A poll that ends after Max Wait (sec) does not count,
 even when its output meets the condition. The error names the host, the number of attempts and
 what the last poll saw. One failing host fails the step; the others'
 results are kept.

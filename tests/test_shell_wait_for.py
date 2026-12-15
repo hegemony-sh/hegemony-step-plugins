@@ -323,3 +323,40 @@ async def test_shell_on_windows_gives_up_on_an_interpreter_it_lacks(clock):
     assert len(services.opened) == 1
     assert services.runs == []
     assert services.shells[0].closed is True
+
+
+async def test_shell_on_windows_gives_up_on_a_cmd_line_that_had_a_value(clock):
+    services = ShellServices([(0, "active\n", "")], remote_os="windows")
+    ctx = _ctx(_shell_config(command="sc query 'x & del *'"), services, [])
+    ctx.config_source = {"command": "sc query {{ inputs.service | quote }}"}
+
+    result = await ShellWaitForHandler().execute(ctx)
+
+    assert result.success is False
+    assert "the command has a {{ }} value, and the host runs Windows" in (result.error or "")
+    assert len(services.opened) == 1
+    assert services.runs == []
+    assert services.shells[0].closed is True
+
+
+async def test_shell_on_windows_polls_a_cmd_line_written_without_values(clock):
+    services = ShellServices([(0, "RUNNING\n", "")], remote_os="windows")
+    ctx = _ctx(_shell_config(command="sc query W32Time", pattern="RUNNING"), services, [])
+    ctx.config_source = {"command": "sc query W32Time"}
+
+    result = await ShellWaitForHandler().execute(ctx)
+
+    assert result.success is True
+    assert services.runs[0][0] == "sc query W32Time"
+
+
+async def test_shell_on_windows_gives_up_when_the_host_cannot_show_the_command(clock):
+    services = ShellServices([(0, "RUNNING\n", "")], remote_os="windows")
+
+    result = await ShellWaitForHandler().execute(
+        _ctx(_shell_config(command="sc query W32Time"), services, [])
+    )
+
+    assert result.success is False
+    assert "upgrade the platform" in (result.error or "")
+    assert services.runs == []

@@ -78,10 +78,12 @@ Variables set as `$env:KEY = '...'`, is passed as `-EncodedCommand`
 (base64 of its UTF-16 text), so nothing in it reaches `cmd.exe` as syntax.
 An encoded command must fit a Windows command line (8000 characters, about
 3000 characters of script); copy a longer script to the host and run it
-instead. Use `powershell` to pass values to a Windows host. A `{{ }}` value in
-a default line is quoted for POSIX shells, which `cmd.exe` does not
-understand, so do not put `{{ }}` values in a default line meant for a
-Windows host.
+instead. Use `powershell` to pass values to a Windows host. A default line
+with a `{{ }}` value is refused there before any line runs: `| quote` is
+POSIX quoting, which `cmd.exe` does not read, so a value like `x & del *`
+would run a second command. The step checks the lines as you wrote them,
+which the platform hands it from Hegemony 1.1.0 on; an older platform has
+every default line on a Windows host refused.
 
 "Stop on first failure" (on by default) skips a device's remaining commands
 after the first non-zero exit code; turn it off to run every command and

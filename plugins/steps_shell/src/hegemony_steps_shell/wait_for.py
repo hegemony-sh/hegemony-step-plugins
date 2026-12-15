@@ -37,6 +37,7 @@ from .execute import (
     Interpreter,
     _open_shell,
     build_command,
+    check_cmd_lines,
     command_template_errors,
     runs_on_windows,
 )
@@ -118,6 +119,9 @@ class _ShellSession:
         )
         if runs_on_windows(self._transport):
             try:
+                if self._config.shell == "default":
+                    source = self._ctx.config_source.get("command")
+                    check_cmd_lines([source] if isinstance(source, str) else source, 1)
                 self._remote_command = build_command(
                     self._config.command, shell=self._config.shell, windows=True
                 )
@@ -204,6 +208,8 @@ class ShellWaitForHandler(BaseHandler):
         "stable_polls": 1,
     }
     run_timeout_field = "max_wait_seconds"
+    # The command as written, so a cmd.exe line with a {{ }} value is refused.
+    config_source_keys = frozenset({"command"})
     run_timeout_margin_seconds = waiting.RUN_TIMEOUT_MARGIN_SECONDS
 
     def template_errors(self, config: dict[str, Any]) -> list[str]:
