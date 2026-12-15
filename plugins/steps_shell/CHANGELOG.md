@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.69.0 (2026-12-15)
+
+### Features
+
+- run shell steps on Windows hosts reached over WinRM (c2f3e950)
+
+
 ## 0.66.0 (2026-12-13)
 
 ### Features

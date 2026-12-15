@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.1 (2026-12-15, Release v0.69.0)
+
+### Features
+
+- run shell steps on Windows hosts reached over WinRM (c2f3e950)
+
+
 ## 1.5.0 (2026-12-13, Release v0.66.0)
 
 ### Features

@@ -1,3 +1,41 @@
+## [0.69.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.68.0...v0.69.0) (2026-12-15)
+
+### Features
+
+* **shell:** run shell steps on Windows hosts reached over WinRM ([c2f3e95](https://github.com/hegemony-sh/hegemony-step-plugins/commit/c2f3e95051fc78559dc12b73567aae3178a6963d))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.5.1 | yes |
+| `hegemony-transport-support` | 0.69.0 | yes |
+| `hegemony-steps-general` | 0.66.0 |  |
+| `hegemony-steps-probe` | 0.66.0 |  |
+| `hegemony-steps-netcli` | 0.66.0 |  |
+| `hegemony-steps-evidence` | 0.66.0 |  |
+| `hegemony-steps-container` | 0.68.0 |  |
+| `hegemony-steps-flow` | 0.66.0 |  |
+| `hegemony-steps-shell` | 0.69.0 | yes |
+| `hegemony-steps-monitor` | 0.66.0 |  |
+| `hegemony-steps-ansible` | 0.68.0 |  |
+| `hegemony-steps-tf` | 0.68.0 |  |
+| `hegemony-steps-http` | 0.66.0 |  |
+| `hegemony-steps-secret` | 0.66.0 |  |
+| `hegemony-steps-inventory` | 0.66.0 |  |
+| `hegemony-steps-netbox` | 0.66.0 |  |
+| `hegemony-steps-jira` | 0.66.0 |  |
+| `hegemony-steps-servicenow` | 0.66.0 |  |
+| `hegemony-steps-git` | 0.68.0 |  |
+| `hegemony-steps-netconf` | 0.66.0 |  |
+| `hegemony-steps-napalm` | 0.66.1 |  |
+| `hegemony-probe-net` | 0.66.0 |  |
+| `hegemony-transport-netmiko` | 0.69.0 | yes |
+| `hegemony-transport-scrapli` | 0.69.0 | yes |
+| `hegemony-transport-asyncssh` | 0.69.0 | yes |
+| `hegemony-transport-napalm` | 0.69.0 | yes |
+
 ## [0.68.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.67.0...v0.68.0) (2026-12-14)
 
 ### Features

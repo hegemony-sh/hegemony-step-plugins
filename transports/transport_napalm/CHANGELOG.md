@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.69.0 (2026-12-15)
+
+### Features
+
+- run shell steps on Windows hosts reached over WinRM (c2f3e950)
+
+### Dependencies
+
+- hegemony-step-sdk 1.5.1
+- hegemony-transport-netmiko 0.69.0
+
+
 ## 0.66.1 (2026-12-13)
 
 ### Bug fixes
