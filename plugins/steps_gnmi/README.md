@@ -35,6 +35,11 @@ descriptor pool (`hegemony_steps_gnmi.messages`): no generated `_pb2` code
 and no exact protobuf version. `scripts/gen_gnmi_descriptors.py` rebuilds
 the descriptors after the `.proto` files are replaced.
 
+Besides the unit tests against an in-process gNMI server, the srlinux
+integration suite (`task test:integration:srlinux`) runs both steps against
+Nokia SR Linux in containerlab: Get, Set with read-back, dry run, a refused
+transaction, delete, TLS verification, a refused login and plaintext.
+
 Namespace prefix (= entry-point name): `gnmi.` — see the repo-level
 `CONVENTIONS.md` for the naming rules. Each handler has its page under
 `src/hegemony_steps_gnmi/docs/`.

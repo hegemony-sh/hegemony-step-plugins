@@ -40,11 +40,12 @@ Suites:
     other two options take an image a registry serves.
 
 ``srlinux``
-    netcli and NETCONF against Nokia SR Linux, deployed with containerlab
+    netcli, NETCONF and gNMI against Nokia SR Linux, deployed with containerlab
     (``--clab-image``, the official containerlab release image) from
     ``tests/integration/containerlab/srlinux.clab.yml``. Needs a privileged
     Docker host with the kernel modules containerlab checks for (GitHub's
-    ubuntu runners have them); minutes to boot.
+    ubuntu runners have them); minutes to boot. The gNMI tests trust the CA
+    containerlab made for the lab, which signed the node's certificate.
 
 The lab's passwords and SNMP keys are random for each run and the containers
 listen on loopback only (the runner suite's on a Docker network of its own),
@@ -94,6 +95,9 @@ REGISTRY_IMAGE = (
 )
 #: SR Linux's factory login, which containerlab keeps.
 SRLINUX_USER, SRLINUX_PASSWORD = "admin", "NokiaSrl1!"
+#: The gNMI servers containerlab configures on SR Linux: TLS with a certificate
+#: its lab CA signed, and (on recent containerlab releases) one without TLS.
+SRLINUX_GNMI_PORT, SRLINUX_GNMI_INSECURE_PORT = 57400, 57401
 
 #: The netlab ports, published on loopback.
 NETLAB_PORTS = {"SSH": "22/tcp", "SNMP": "161/udp", "SOCKS": "1080/tcp", "HTTP": "8080/tcp"}
@@ -178,6 +182,21 @@ def _wait_ssh_banner(host: str, port: int, timeout_s: float, container: str) -> 
         time.sleep(1)
     _quiet_logs(container)
     raise RuntimeError(f"{container} served no SSH on {host}:{port} in {timeout_s:.0f}s: {last}")
+
+
+def _wait_port(host: str, port: int, timeout_s: float, container: str) -> None:
+    """Wait until ``host:port`` accepts a TCP connection."""
+    deadline = time.monotonic() + timeout_s
+    last = "no answer"
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection((host, port), timeout=3):
+                return
+        except OSError as exc:
+            last = str(exc)
+        time.sleep(1)
+    _quiet_logs(container)
+    raise RuntimeError(f"{container} accepted nothing on {host}:{port} in {timeout_s:.0f}s: {last}")
 
 
 def _wait_exec(container: str, command: str, timeout_s: float) -> None:
@@ -453,6 +472,17 @@ def _srlinux_lab(stack: ExitStack, args: argparse.Namespace, run_id: str) -> dic
     # SSH answers before the management server has loaded the configuration.
     _wait_exec(node, "sr_cli -d 'info from running /system information'", args.startup_timeout)
     _wait_ssh_banner(address, 830, args.startup_timeout, node)
+    _wait_port(address, SRLINUX_GNMI_PORT, args.startup_timeout, node)
+    # The lab CA that signed the node's certificate (clab-<lab>/.tls/ca/ca.pem).
+    # containerlab wrote it as root, so it is read through containerlab's image.
+    ca_pem = _docker(
+        "run", "--rm", "--volume", f"{workdir}:{workdir}", "--entrypoint", "sh",
+        args.clab_image, "-c", 'find "$1" -path "*/.tls/*" -name ca.pem -exec cat {} +',
+        "sh", str(workdir / f"clab-{lab}"),
+        capture=True,
+    )  # fmt: skip
+    if "BEGIN CERTIFICATE" not in ca_pem:
+        raise RuntimeError(f"containerlab wrote no lab CA (ca.pem) under {workdir}")
     image = env["HEGEMONY_IT_SRLINUX_IMAGE"]
     return {
         "SRLINUX_CONTAINER": node,
@@ -461,6 +491,9 @@ def _srlinux_lab(stack: ExitStack, args: argparse.Namespace, run_id: str) -> dic
         "SRLINUX_HOST": address,
         "SRLINUX_USERNAME": SRLINUX_USER,
         "SRLINUX_PASSWORD": SRLINUX_PASSWORD,
+        "SRLINUX_GNMI_PORT": str(SRLINUX_GNMI_PORT),
+        "SRLINUX_GNMI_INSECURE_PORT": str(SRLINUX_GNMI_INSECURE_PORT),
+        "SRLINUX_GNMI_CA": ca_pem,
     }
 
 
