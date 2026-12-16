@@ -61,7 +61,7 @@ platforms, transports, and libraries multiply.
    API, whose objects and concepts shape the config schema: `netbox`
    (`netbox.request`, the `netbox.ipam.allocate` / `.release` family,
    `netbox.render_config`), `jira` (the `jira.issue.*` family), `servicenow`
-   (the `servicenow.change.*` family). They reach
+   (the `servicenow.change.*` family), `glpi` (the `glpi.change.*` family). They reach
    the system through a capability handler's client (`http.request`'s
    `HttpRequestHandler.send`) rather than their own, so that handler's
    safeguards apply, and depend on its wheel at the same version.
@@ -285,7 +285,9 @@ that wheel and reuses its client, so it gets the same safeguards: the `jira`
 provider lives in `hegemony-steps-jira` (`hegemony_steps_jira.approval`) and
 reads issues through the Jira steps' client, and the `servicenow` provider
 lives in `hegemony-steps-servicenow` (`hegemony_steps_servicenow.approval`)
-and reads change requests through the ServiceNow steps' client. Its page is
+and reads change requests through the ServiceNow steps' client, and the `glpi`
+provider lives in `hegemony-steps-glpi` (`hegemony_steps_glpi.approval`) and
+reads changes through the GLPI steps' client. Its page is
 the wheel README:
 the docs bundle holds one page per step handler only.
 

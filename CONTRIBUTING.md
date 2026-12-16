@@ -167,6 +167,7 @@ removes everything it started; CI runs the same script as the task:
 | `git.commit` | Gitea over HTTPS; git runs in the step's runner image through the real container runner on the local Docker daemon | `task test:integration:git` |
 | `secret.write` | OpenBao or Vault dev server, standing in for the platform's secret store as `apps/api/services/step_secrets.py` uses it | `task test:integration:openbao`, `task test:integration:vault` |
 | `netbox.*` | NetBox from a source checkout, with PostgreSQL and Redis in Docker | `task test:integration:netbox NETBOX=... NETBOX_PYTHON=...` |
+| `glpi.change.*` | GLPI and MariaDB in Docker | `task test:integration:glpi` |
 | `jira.*` | a Jira Cloud test site | `task test:integration:jira-cloud` |
 | `servicenow.change.*` | a ServiceNow test instance | `task test:integration:servicenow-cloud` |
 
@@ -357,8 +358,8 @@ The workflow first lists the packages to release (`scripts/release_scope.py`):
   moves with it: an exact pin always (the transports and
   `hegemony-transport-support` on the SDK, the transports on
   `hegemony-transport-support`, `hegemony-steps-ansible`, `-tf` and `-git` on
-  `hegemony-steps-container`, `hegemony-steps-netbox`, `hegemony-steps-jira`
-  and `hegemony-steps-servicenow` on `hegemony-steps-http`), a step's or probe's SDK range only when the range
+  `hegemony-steps-container`, `hegemony-steps-netbox`, `hegemony-steps-jira`,
+  `hegemony-steps-servicenow` and `hegemony-steps-glpi` on `hegemony-steps-http`), a step's or probe's SDK range only when the range
   changed, after an SDK minor or major. This repeats until nothing is added;
 - a package the last tag did not have.
 

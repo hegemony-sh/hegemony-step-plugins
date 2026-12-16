@@ -8,7 +8,8 @@ name: Integration (external systems)
 # The steps that call an outside system, against a real one that runs in Docker:
 # http.request against go-httpbin (HTTP and HTTPS), git.commit against Gitea (git
 # runs in the step's runner image through the real container runner), secret.write
-# against OpenBao and Vault dev servers, and the NetBox steps against NetBox from a
+# against OpenBao and Vault dev servers, the GLPI steps and approval provider
+# against GLPI from its official images with MariaDB beside it, and the NetBox steps against NetBox from a
 # source checkout with PostgreSQL and Redis as service containers, as in
 # hegemony-inventory-plugins' integration-netbox.yml. None needs a secret, so a
 # fork's pull request runs them like any other. scripts/run_integration_external.py
@@ -62,6 +63,7 @@ jobs:
       git: ${{ steps.scope.outputs.git }}
       secret: ${{ steps.scope.outputs.secret }}
       netbox: ${{ steps.scope.outputs.netbox }}
+      glpi: ${{ steps.scope.outputs.glpi }}
       netbox-versions: ${{ steps.netbox.outputs.matrix }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
@@ -110,10 +112,12 @@ jobs:
       needs.changes.outputs.http == 'true'
       || needs.changes.outputs.git == 'true'
       || needs.changes.outputs.secret == 'true'
+      || needs.changes.outputs.glpi == 'true'
     # GitHub-hosted on purpose, not vars.CI_RUNNER: the jobs need Docker, and a
     # fork's pull request must not run on the self-hosted host (see ci.yml).
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # GLPI installs itself into its empty database first, which takes a few minutes.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -128,6 +132,12 @@ jobs:
           - { job: secret, service: vault, image: "hashicorp/vault:1.21" }
           - { job: secret, service: openbao, image: "openbao/openbao:latest", latest: true }
           - { job: secret, service: vault, image: "hashicorp/vault:latest", latest: true }
+          # The newest patch of each GLPI release line, the list
+          # hegemony-inventory-plugins' integration-glpi.yml tests.
+          - { job: glpi, service: glpi, image: "ghcr.io/glpi-project/glpi:10.0.28" }
+          - { job: glpi, service: glpi, image: "ghcr.io/glpi-project/glpi:11.0.14" }
+          - { job: glpi, service: glpi, image: "ghcr.io/glpi-project/glpi:12.0.3" }
+          - { job: glpi, service: glpi, image: "ghcr.io/glpi-project/glpi:latest", latest: true }
     steps:
       - name: Check this entry is needed
         id: needed

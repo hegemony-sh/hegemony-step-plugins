@@ -24,7 +24,9 @@ ALL = dict.fromkeys(JOBS, True)
 @pytest.mark.parametrize(
     ("path", "jobs"),
     [
-        ("plugins/steps_http/src/hegemony_steps_http/request.py", {"http", "netbox"}),
+        ("plugins/steps_http/src/hegemony_steps_http/request.py", {"http", "netbox", "glpi"}),
+        ("plugins/steps_glpi/src/hegemony_steps_glpi/approval.py", {"glpi"}),
+        ("tests/integration/external/test_ext_glpi_integration.py", {"glpi"}),
         ("plugins/steps_git/src/hegemony_steps_git/commit.py", {"git"}),
         ("plugins/steps_container/src/hegemony_steps_container/run.py", {"git"}),
         ("plugins/steps_secret/README.md", {"secret"}),
@@ -32,7 +34,7 @@ ALL = dict.fromkeys(JOBS, True)
         ("tests/integration/external/netbox_seed.py", {"netbox"}),
         ("tests/integration/external/test_ext_git_integration.py", {"git"}),
         ("scripts/run_netbox_integration.py", {"netbox"}),
-        ("scripts/run_integration_external.py", {"http", "git", "secret"}),
+        ("scripts/run_integration_external.py", {"http", "git", "secret", "glpi"}),
     ],
 )
 def test_a_change_runs_the_jobs_that_depend_on_it(path: str, jobs: set[str]):
@@ -85,6 +87,7 @@ def test_main_prints_github_output_lines(monkeypatch, capsys):
         "git=false",
         "secret=true",
         "netbox=false",
+        "glpi=false",
     ]
 
 

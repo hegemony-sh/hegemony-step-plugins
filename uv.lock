@@ -19,6 +19,7 @@ members = [
     "hegemony-steps-flow",
     "hegemony-steps-general",
     "hegemony-steps-git",
+    "hegemony-steps-glpi",
     "hegemony-steps-http",
     "hegemony-steps-inventory",
     "hegemony-steps-jira",
@@ -811,6 +812,23 @@ dependencies = [
 requires-dist = [
     { name = "hegemony-step-sdk", editable = "packages/step_sdk" },
     { name = "hegemony-steps-container", editable = "plugins/steps_container" },
+]
+
+[[package]]
+name = "hegemony-steps-glpi"
+version = "0.69.1"
+source = { editable = "plugins/steps_glpi" }
+dependencies = [
+    { name = "hegemony-step-sdk" },
+    { name = "hegemony-steps-http" },
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hegemony-step-sdk", editable = "packages/step_sdk" },
+    { name = "hegemony-steps-http", editable = "plugins/steps_http" },
+    { name = "httpx", specifier = ">=0.27.0" },
 ]
 
 [[package]]
