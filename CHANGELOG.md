@@ -1,3 +1,46 @@
+## [0.71.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.70.0...v0.71.0) (2026-12-16)
+
+### Features
+
+* **shell:** download files to Windows hosts in shell.file_download ([37cb7e4](https://github.com/hegemony-sh/hegemony-step-plugins/commit/37cb7e40b4c7bbb2b6469cf74ea1399236b262c5))
+
+### Bug Fixes
+
+* **shell:** refuse Windows device names in shell.file_download ([0b61114](https://github.com/hegemony-sh/hegemony-step-plugins/commit/0b6111467cf5469667d1882126fcf52fbb06a303))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.6.0 |  |
+| `hegemony-transport-support` | 0.69.1 |  |
+| `hegemony-steps-general` | 0.69.1 |  |
+| `hegemony-steps-probe` | 0.69.1 |  |
+| `hegemony-steps-netcli` | 0.69.1 |  |
+| `hegemony-steps-evidence` | 0.69.1 |  |
+| `hegemony-steps-container` | 0.69.1 |  |
+| `hegemony-steps-flow` | 0.69.1 |  |
+| `hegemony-steps-shell` | 0.71.0 | yes |
+| `hegemony-steps-monitor` | 0.69.1 |  |
+| `hegemony-steps-ansible` | 0.69.1 |  |
+| `hegemony-steps-tf` | 0.69.1 |  |
+| `hegemony-steps-http` | 0.69.1 |  |
+| `hegemony-steps-secret` | 0.69.1 |  |
+| `hegemony-steps-inventory` | 0.69.1 |  |
+| `hegemony-steps-netbox` | 0.69.1 |  |
+| `hegemony-steps-jira` | 0.69.1 |  |
+| `hegemony-steps-servicenow` | 0.69.1 |  |
+| `hegemony-steps-glpi` | 0.70.0 |  |
+| `hegemony-steps-git` | 0.69.1 |  |
+| `hegemony-steps-netconf` | 0.69.1 |  |
+| `hegemony-steps-napalm` | 0.69.1 |  |
+| `hegemony-probe-net` | 0.69.1 |  |
+| `hegemony-transport-netmiko` | 0.69.1 |  |
+| `hegemony-transport-scrapli` | 0.69.1 |  |
+| `hegemony-transport-asyncssh` | 0.69.1 |  |
+| `hegemony-transport-napalm` | 0.69.1 |  |
+
 ## [0.70.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.69.1...v0.70.0) (2026-12-16)
 
 ### Features

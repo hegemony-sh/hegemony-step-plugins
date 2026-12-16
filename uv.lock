@@ -991,7 +991,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-shell"
-version = "0.70.0"
+version = "0.71.0"
 source = { editable = "plugins/steps_shell" }
 dependencies = [
     { name = "hegemony-step-sdk" },

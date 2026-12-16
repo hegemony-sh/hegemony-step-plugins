@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.71.0 (2026-12-16)
+
+### Features
+
+- download files to Windows hosts in shell.file_download (37cb7e40)
+
+### Bug fixes
+
+- refuse Windows device names in shell.file_download (0b611146)
+
+
 ## 0.70.0 (2026-12-16)
 
 ### Bug fixes
