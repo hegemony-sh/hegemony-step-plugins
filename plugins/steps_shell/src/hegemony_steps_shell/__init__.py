@@ -5,9 +5,9 @@
 
 """Remote shell execution step handlers for Hegemony.
 
-The remote-shell paradigm: run commands on Linux/Unix hosts over an
-exec-channel transport (SSH today; WinRM slots in behind the same
-``ShellTransport`` surface). In the platform's images, so ``shell.*``
+The remote-shell paradigm: run commands on Linux, Unix and Windows hosts
+over an exec-channel transport (SSH, or WinRM for a Windows host, behind the
+same ``ShellTransport`` surface). In the platform's images, so ``shell.*``
 is in every editor; a deployment that must not run commands on hosts
 builds its api and worker images without the wheel.
 

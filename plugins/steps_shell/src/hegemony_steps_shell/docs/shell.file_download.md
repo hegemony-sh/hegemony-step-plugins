@@ -7,9 +7,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Download File to Host
 
-`shell.file_download` has each target Linux/Unix host download one file from
-a file repository by itself, with `curl`, over HTTP or HTTPS: a release
-archive, a package, a configuration bundle. The file does not pass through
+`shell.file_download` has each target Linux/Unix or Windows host download one
+file from a file repository by itself, over HTTP or HTTPS: a release archive,
+a package, a configuration bundle. A Linux/Unix host uses `curl`; a Windows
+host (a device reached over WinRM) uses Windows PowerShell. The file does not pass through
 the worker. For a network device, use `netcli.file_download` (Download File
 to Device) instead.
 
@@ -33,7 +34,9 @@ Hegemony version that supports it; an older one fails the step and says to
 upgrade or use a file id.
 
 **Destination Directory** is the directory the file goes into, as an absolute
-path (`/var/tmp` by default). It must exist, and the account the step logs in
+path (`/var/tmp` by default). On a Windows host it is a Windows path, with a
+drive (`C:\Windows\Temp`) or a share (`\\fileserver\drop`); the default
+`/var/tmp` is refused there, so set one. It must exist, and the account the step logs in
 with must be able to write to it; the step does not create it and does not use
 `sudo`. **Destination Filename** names the file there; left empty, the file
 keeps the name it has in the repository. It is a file name only, with no
@@ -41,8 +44,9 @@ slash. Neither field may contain a line break or another control character.
 Targets are chosen with the role-based target picker.
 
 For each host, the step connects over the device's remote-shell transport
-(SSH, resolved from the device's access configuration, as `shell.execute`
-does), asks the platform for a download link, and runs on the host:
+(SSH, or WinRM for a device with WinRM access, resolved from the device's
+access configuration as `shell.execute` does), asks the platform for a
+download link, and runs on a Linux/Unix host:
 
 1. `test -d <destination>`: a directory of that name is refused, before
    anything is downloaded.
@@ -59,6 +63,27 @@ transfer has a `.part` file of its own, so two runs staging the same file on
 one host do not disturb each other; the one that finishes last provides the
 file. An existing file of that name is replaced. The host needs `curl`, and
 `sha256sum` for the check; turn **Verify checksum** off on a host without it.
+
+### On a Windows host
+
+The same five steps run as Windows PowerShell commands, each passed as
+`powershell -EncodedCommand`, so cmd.exe never reads a path or the link as
+its own syntax:
+
+1. `Test-Path -PathType Container` refuses a directory of that name.
+2. .NET's `HttpWebRequest` streams the link into a new
+   `<destination>.<random>.part` file. It does not follow a redirect, and an
+   HTTP error fails the download, as `curl -f` does.
+3. `Get-FileHash -Algorithm SHA256`, when **Verify checksum** is on. It needs
+   PowerShell 4 or later (Windows Server 2012 R2 and newer have it).
+4. `[IO.File]::Replace` or `[IO.File]::Move` puts the file in place. Neither
+   moves it into a directory of that name.
+5. `Test-Path -PathType Leaf`: the file must be there as a regular file.
+
+A file name Windows does not allow (with `< > : " / \ | ? *`, ending in a
+dot or a space, or a device name such as `NUL` or `con.txt`) is refused; set **Destination Filename** for such a stored
+file. The host checks the platform's certificate against its own Windows
+certificate store, and uses the system's proxy settings.
 
 Two limits follow from doing this with plain commands on the host:
 
@@ -77,8 +102,9 @@ Two limits follow from doing this with plain commands on the host:
 The link looks like `<platform address>/dl/<token>/<filename>`. The token in
 it opens that one file and nothing else. Each host gets a link of its own,
 issued right before its download and ended right after it; an unused link
-expires after ten minutes. While `curl` runs, the link is visible in the
-host's process list to other accounts on that host. The platform records each
+expires after ten minutes. While the download runs, the link is visible in the
+host's process list to other accounts on that host (on Windows inside the
+encoded command, which is base64 text anyone there can decode). The platform records each
 issued link in the audit log, with the run, the step and the file.
 
 Hosts must be able to reach the platform at the address an administrator set
@@ -149,15 +175,18 @@ instead; the download link never appears in either. Metrics record
 The step fails immediately when no target devices are configured, when no
 file or more than one is selected, when both File and File by id (legacy) are
 set, when File is not a file reference, when Destination Directory is not an
-absolute path, when Destination Directory or Destination Filename contains a
+absolute path (POSIX or Windows), when Destination Directory or Destination Filename contains a
 line break or another control character, when Destination Filename has a
 directory part, and on a platform that cannot issue download links. Per host,
 it fails when the device has no management host, when the connection fails,
+when Destination Directory is a POSIX path and the host runs Windows, or the
+other way round, when a file name is one Windows does not allow on a Windows
+host,
 when the file is not one the run's organization may read or its path is
 ambiguous, when the platform cannot open files by repository and path, when the stored
 file's name contains a control character or a directory part and no
 Destination Filename is set, when the platform has no
-`HEGEMONY_API_EXTERNAL_URL`, when `curl` fails (it is not installed, the host
+`HEGEMONY_API_EXTERNAL_URL`, when the download fails (`curl` is not installed, the host
 cannot reach the platform, the directory does not exist or is not writable,
 the disk is full, the transfer timed out), when the destination is a
 directory, when the checksum cannot be
