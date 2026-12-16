@@ -8,7 +8,8 @@
 Vendor-neutral gNMI (gRPC Network Management Interface, openconfig gNMI
 0.10): read configuration and state (``gnmi.get``), and change configuration
 as one transaction with a dry run and the values before and after
-(``gnmi.set``). The wheel dials the device itself over gRPC with TLS
+(``gnmi.set``), optionally as a confirmed commit settled by ``gnmi.commit`` or
+``gnmi.cancel_commit``. The wheel dials the device itself over gRPC with TLS
 (``client``), under the flow's egress policy (``services.enforce_egress``)
 and the organization's trusted CAs; the protocol's messages come from the
 upstream ``proto/`` files (``messages``).
@@ -21,12 +22,15 @@ from __future__ import annotations
 
 from hegemony_step_sdk import BaseHandler, StepHandlerRegistry
 
+from .commit import GnmiCancelCommitHandler, GnmiCommitHandler
 from .get import GnmiGetHandler
 from .set_config import GnmiSetHandler
 
 ALL_HANDLERS: tuple[type[BaseHandler], ...] = (
     GnmiGetHandler,
     GnmiSetHandler,
+    GnmiCommitHandler,
+    GnmiCancelCommitHandler,
 )
 
 

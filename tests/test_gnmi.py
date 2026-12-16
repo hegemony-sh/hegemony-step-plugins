@@ -24,6 +24,7 @@ import pytest
 from hegemony_step_sdk import DeviceCredentials, HandlerContext, HandlerServices
 from hegemony_step_sdk.docs import load_docs_bundle
 from hegemony_steps_gnmi import ALL_HANDLERS, _descriptors, client, messages
+from hegemony_steps_gnmi.commit import GnmiCancelCommitHandler, GnmiCommitHandler, commit_id_for
 from hegemony_steps_gnmi.get import GnmiGetConfig, GnmiGetHandler
 from hegemony_steps_gnmi.paths import (
     PathError,
@@ -499,6 +500,38 @@ async def test_an_unreachable_port_is_reported(pki, allow_loopback):
     assert "UNAVAILABLE" in error or "did not answer" in error
 
 
+async def test_a_device_with_its_own_port_is_dialled_there(device, pki):
+    # The step's Port is closed; one device names the open one in its inventory.
+    closed = await FakeGnmiServer(FakeGnmiDevice(), pki=pki).start()
+    step_port = closed.port
+    await closed.stop()
+    services = FakeServices(org_ca_pem=pki.ca_pem)
+    log = _Log()
+    own = _device("r1", access_config={"gnmi": {"port": device.port}})
+    other = _device("r2")
+    config = {"port": step_port, "paths": ["/system/config/hostname"], "connect_timeout_seconds": 3}
+    result = await GnmiGetHandler().execute(_ctx(config, services, [own, other], log=log))
+    devices = result.output["devices"]
+    assert devices["r1"]["ok"], devices["r1"]["error"]
+    assert devices["r1"]["values"] == {"/system/config/hostname": "r1"}
+    assert not devices["r2"]["ok"]
+    assert ("127.0.0.1", device.port, "gnmi") in services.egress
+    assert f"connecting to gNMI on port {device.port} (TLS, the device's own)" in log.lines[0]
+
+
+@pytest.mark.parametrize("port", [0, 70000, "57400", True])
+async def test_a_device_port_that_is_no_port_fails_that_device(device, pki, port):
+    services = FakeServices(org_ca_pem=pki.ca_pem)
+    bad = _device("r1", access_config={"gnmi": {"port": port}})
+    result = await GnmiGetHandler().execute(
+        _ctx(_config(device, paths=["/system"]), services, [bad, _device("r2")])
+    )
+    devices = result.output["devices"]
+    assert "access_config.gnmi.port must be a port number" in str(devices["r1"]["error"])
+    assert devices["r2"]["ok"], devices["r2"]["error"]
+    assert device.device.requests[0][0] == "Capabilities"
+
+
 async def test_plaintext_needs_the_explicit_opt_in(allow_loopback):
     server = await FakeGnmiServer(FakeGnmiDevice(tree=_tree())).start()
     try:
@@ -641,9 +674,181 @@ async def test_a_rendered_value_with_quotes_stays_one_value(device, pki):
 # --- Registration and docs ------------------------------------------------------------
 
 
-def test_the_wheel_registers_and_documents_both_handlers():
+# --- Confirmed commits -----------------------------------------------------------------
+
+
+def _description_change(server: FakeGnmiServer, **extra: Any) -> dict[str, Any]:
+    return _config(server, updates=[f'/interfaces/{ETH1}/config/description = "uplink"'], **extra)
+
+
+def _description(server: FakeGnmiServer) -> str:
+    return server.device.tree["interfaces"][ETH1]["config"]["description"]
+
+
+def _commits(server: FakeGnmiServer) -> list[tuple[str, str, int]]:
+    """Each Set's Commit extension: (action, id, rollback seconds)."""
+    found = []
+    for name, request, _ in server.device.requests:
+        for extension in request.extension if name == "Set" else ():
+            commit = extension.commit
+            found.append(
+                (commit.WhichOneof("action"), commit.id, commit.commit.rollback_duration.seconds)
+            )
+    return found
+
+
+async def test_confirm_in_this_step_confirms_from_a_second_connection(device, pki):
+    services = FakeServices(org_ca_pem=pki.ca_pem)
+    config = _description_change(device, commit_mode="check", confirm_timeout_seconds=120)
+    result = await GnmiSetHandler().execute(_ctx(config, services))
+    assert result.success, result.error
+    entry = result.output["devices"]["r1"]
+    assert (entry["applied"], entry["confirmed"]) == (True, True)
+    assert entry["commit_id"].startswith("hegemony-")
+    assert entry["after"] == {f"/interfaces/{ETH1}/config/description": "uplink"}
+    assert _description(device) == "uplink" and device.device.pending is None
+    commit_id = entry["commit_id"]
+    assert _commits(device) == [("commit", commit_id, 120), ("confirm", commit_id, 0)]
+    # The confirmation came over a connection of its own, set up from scratch.
+    assert device.device.count("Capabilities") == 2
+
+
+async def test_a_device_unmanageable_after_the_change_gets_it_cancelled(device, pki):
+    device.device.fail_capabilities_after = 1
+    services = FakeServices(org_ca_pem=pki.ca_pem)
+    config = _description_change(device, commit_mode="check")
+    result = await GnmiSetHandler().execute(_ctx(config, services))
+    assert not result.success
+    entry = result.output["devices"]["r1"]
+    assert "the commit was cancelled" in entry["error"]
+    assert (entry["applied"], entry["cancelled"]) == (False, True)
+    assert _description(device) == "old" and device.device.pending is None
+    assert [action for action, _, _ in _commits(device)] == ["commit", "cancel"]
+
+
+async def test_a_device_without_the_commit_extension_is_named(device, pki):
+    device.device.supports_commit = False
+    services = FakeServices(org_ca_pem=pki.ca_pem)
+    result = await GnmiSetHandler().execute(
+        _ctx(_description_change(device, commit_mode="check"), services)
+    )
+    assert not result.success
+    error = result.output["devices"]["r1"]["error"]
+    assert "may not support gNMI's commit confirmed extension" in error
+    assert "commit directly" in error
+    assert _description(device) == "old"
+
+
+async def test_a_commit_pending_already_is_named_with_its_id(device, pki):
+    device.device.pending = ("hegemony-earlier", 600, _tree())
+    services = FakeServices(org_ca_pem=pki.ca_pem)
+    result = await GnmiSetHandler().execute(
+        _ctx(_description_change(device, commit_mode="later"), services)
+    )
+    entry = result.output["devices"]["r1"]
+    assert "may already hold a pending confirmed commit" in entry["error"]
+    assert entry["commit_id"] in entry["error"]
+    assert "pending" not in entry
+
+
+async def test_confirm_in_a_later_step_leaves_it_for_gnmi_commit(device, pki):
+    services = FakeServices(org_ca_pem=pki.ca_pem)
+    config = _description_change(device, commit_mode="later", confirm_timeout_seconds=300)
+    change = await GnmiSetHandler().execute(_ctx(config, services))
+    assert change.success, change.error
+    entry = change.output["devices"]["r1"]
+    assert entry["pending"] is True and "confirmed" not in entry
+    assert device.device.pending is not None
+    assert device.device.pending[:2] == (entry["commit_id"], 300)
+    services.step_outputs = {"change": {"output": change.output}}
+    settle = _config(device, change_step="change")
+    result = await GnmiCommitHandler().execute(_ctx(settle, services))
+    assert result.success, result.error
+    assert result.output["devices"]["r1"]["confirmed"] is True
+    assert result.output["devices"]["r1"]["commit_id"] == entry["commit_id"]
+    assert result.summary == "gnmi commit: 1/1 devices"
+    assert _description(device) == "uplink" and device.device.pending is None
+
+
+async def test_gnmi_cancel_commit_restores_the_configuration(device, pki):
+    services = FakeServices(org_ca_pem=pki.ca_pem)
+    change = await GnmiSetHandler().execute(
+        _ctx(_description_change(device, commit_mode="later"), services)
+    )
+    assert _description(device) == "uplink"
+    services.step_outputs = {"change": change.output}
+    result = await GnmiCancelCommitHandler().execute(
+        _ctx(_config(device, change_step="change"), services)
+    )
+    assert result.success, result.error
+    assert result.output["devices"]["r1"]["cancelled"] is True
+    assert _description(device) == "old" and device.device.pending is None
+
+
+async def test_a_commit_that_rolled_back_already_is_explained(device, pki):
+    services = FakeServices(org_ca_pem=pki.ca_pem)
+    change = await GnmiSetHandler().execute(
+        _ctx(_description_change(device, commit_mode="later"), services)
+    )
+    device.device.expire()
+    services.step_outputs = {"change": change.output}
+    result = await GnmiCommitHandler().execute(
+        _ctx(_config(device, change_step="change"), services)
+    )
+    assert not result.success
+    assert "rolled back when its rollback duration ran out" in str(result.error)
+
+
+async def test_settling_a_direct_change_has_nothing_to_do(device, pki):
+    services = FakeServices(org_ca_pem=pki.ca_pem)
+    change = await GnmiSetHandler().execute(_ctx(_description_change(device), services))
+    assert change.success and _commits(device) == []
+    services.step_outputs = {"change": change.output}
+    result = await GnmiCommitHandler().execute(
+        _ctx(_config(device, change_step="change"), services)
+    )
+    assert result.success, result.error
+    assert result.output["devices"]["r1"] == {
+        "skipped": True,
+        "device_id": "id-r1",
+        "ok": True,
+        "error": None,
+    }
+
+
+async def test_a_commit_id_is_never_sent_to_another_device(device, pki):
+    services = FakeServices(org_ca_pem=pki.ca_pem)
+    change = await GnmiSetHandler().execute(
+        _ctx(_description_change(device, commit_mode="later"), services)
+    )
+    services.step_outputs = {"change": change.output}
+    other = _device("r1", host="127.0.0.1", id="id-other")
+    result = await GnmiCommitHandler().execute(
+        _ctx(_config(device, change_step="change"), services, [other])
+    )
+    assert not result.success
+    assert "recorded for another device" in str(result.error)
+    assert device.device.pending is not None
+
+
+async def test_settling_needs_the_change_step(device, pki):
+    services = FakeServices(org_ca_pem=pki.ca_pem)
+    missing = await GnmiCommitHandler().execute(_ctx(_config(device), services))
+    assert not missing.success and "'change_step' is required" in str(missing.error)
+    absent = await GnmiCommitHandler().execute(_ctx(_config(device, change_step="x"), services))
+    assert not absent.success and "has no output in this run" in str(absent.error)
+
+
+def test_the_commit_id_is_the_same_on_every_attempt():
+    services = FakeServices()
+    first, second = (_ctx({}, services) for _ in range(2))
+    assert commit_id_for(first, _device("r1")) == commit_id_for(second, _device("r1"))
+    assert commit_id_for(first, _device("r1")) != commit_id_for(first, _device("r2"))
+
+
+def test_the_wheel_registers_and_documents_its_handlers():
     ids = {cls.handler_id for cls in ALL_HANDLERS}
-    assert ids == {"gnmi.get", "gnmi.set"}
+    assert ids == {"gnmi.get", "gnmi.set", "gnmi.commit", "gnmi.cancel_commit"}
     bundle = load_docs_bundle("hegemony_steps_gnmi")
     assert set(bundle) == ids
     for cls in ALL_HANDLERS:

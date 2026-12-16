@@ -10,7 +10,10 @@ entry is stored under its element text (``interface[name=Ethernet1]``), so
 paths map onto the tree one element at a time. Get returns the subtree at
 each path (``NOT_FOUND`` when absent); Set applies deletes, replaces and
 updates to a copy and keeps it only when all of them succeed, as the gNMI
-specification requires. Every request and its call metadata are recorded.
+specification requires. A Set carrying the commit confirmed extension leaves
+the change pending until a confirm (kept) or a cancel or ``expire()``
+(restored), and refuses other Sets meanwhile, as the gnmi-commit-confirmed
+reference says. Every request and its call metadata are recorded.
 
 ``Pki`` makes a CA, a server certificate (for ``device.test`` and
 127.0.0.1) and a client certificate with ``cryptography``.
@@ -157,6 +160,19 @@ class FakeGnmiDevice:
     #: Gets after this many answer with this status (read-back failures).
     fail_get_after: tuple[int, grpc.StatusCode, str] | None = None
     requests: list[tuple[str, Any, dict[str, str]]] = field(default_factory=list)
+    #: Whether Set takes the commit confirmed extension (else UNIMPLEMENTED).
+    supports_commit: bool = True
+    #: Capabilities after this many answer UNAVAILABLE (a device that a change
+    #: made unmanageable).
+    fail_capabilities_after: int | None = None
+    #: The pending confirmed commit: its id, rollback duration and the tree to restore.
+    pending: tuple[str, int, dict[str, Any]] | None = None
+
+    def expire(self) -> None:
+        """The rollback duration ran out: restore the configuration before the commit."""
+        if self.pending is not None:
+            self.tree = self.pending[2]
+            self.pending = None
 
     def count(self, method: str) -> int:
         return sum(1 for name, _, _ in self.requests if name == method)
@@ -195,6 +211,9 @@ class FakeGnmiDevice:
     async def capabilities(self, request: Any, metadata: dict[str, str]) -> Any:
         self.requests.append(("Capabilities", request, metadata))
         self._check_login(metadata)
+        limit = self.fail_capabilities_after
+        if limit is not None and self.count("Capabilities") > limit:
+            raise _Abort(grpc.StatusCode.UNAVAILABLE, "connection refused")
         reply = messages.CapabilityResponse(gNMI_version=self.version)
         model = reply.supported_models.add()
         model.name, model.organization, model.version = "openconfig-interfaces", "OpenConfig", "3.0"
@@ -240,6 +259,22 @@ class FakeGnmiDevice:
         if self.fail_set is not None:
             code, details = self.fail_set
             raise _Abort(code, details)
+        commits = [ext.commit for ext in request.extension if ext.WhichOneof("ext") == "commit"]
+        if commits and not self.supports_commit:
+            raise _Abort(grpc.StatusCode.UNIMPLEMENTED, "extension not supported")
+        commit = commits[0] if commits else None
+        action = commit.WhichOneof("action") if commit is not None else None
+        if action in ("confirm", "cancel"):
+            assert commit is not None
+            if self.pending is None or self.pending[0] != commit.id:
+                raise _Abort(grpc.StatusCode.FAILED_PRECONDITION, "no such commit pending")
+            if action == "cancel":
+                self.tree = self.pending[2]
+            self.pending = None
+            return messages.SetResponse(timestamp=1_700_000_000_000_000_002)
+        if self.pending is not None:
+            raise _Abort(grpc.StatusCode.FAILED_PRECONDITION, "a confirmed commit is pending")
+        previous = self.tree
         tree = copy.deepcopy(self.tree)
         reply = messages.SetResponse(timestamp=1_700_000_000_000_000_001)
         operation = "gnmi.UpdateResult.Operation"
@@ -260,6 +295,9 @@ class FakeGnmiDevice:
                 parent[key] = value
             reply.response.add(path=update.path, op=messages.enum_value(operation, "UPDATE"))
         self.tree = tree  # all of it, or (on an error above) none of it
+        if action == "commit":
+            assert commit is not None
+            self.pending = (commit.id, commit.commit.rollback_duration.seconds, previous)
         return reply
 
 
@@ -344,6 +382,8 @@ class FakeServices:
         self.denied = denied or set()
         self.egress: list[tuple[str, int | None, str | None]] = []
         self.resolved: list[str] = []
+        #: What ``fetch_run_step_outputs`` answers: step id -> that step's output.
+        self.step_outputs: dict[str, Any] = {}
 
     async def enforce_egress(
         self, host: str, port: int | None = None, *, proto: str | None = None, kind: str = ""
@@ -365,3 +405,6 @@ class FakeServices:
 
     async def trusted_ca_certificates(self) -> str:
         return self.org_ca_pem.decode() if self.org_ca_pem else ""
+
+    async def fetch_run_step_outputs(self, run_id: str) -> dict[str, Any]:
+        return self.step_outputs

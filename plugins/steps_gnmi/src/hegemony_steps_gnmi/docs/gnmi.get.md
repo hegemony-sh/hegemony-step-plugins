@@ -19,6 +19,18 @@ device's management address on Port (9339, the IANA port, by default;
 Arista EOS uses 6030, Nokia SR Linux and Cisco IOS XR 57400, Junos 32767).
 The device must have gNMI enabled.
 
+A device whose port differs carries it in its inventory record, as
+`port` in the `gnmi` section of its access configuration:
+
+```yaml
+access_config:
+  gnmi:
+    port: 6030
+```
+
+That port wins over the step's, so one step can work on devices of several
+vendors. The log names the port dialled for each device.
+
 Paths lists what to read, one gNMI path per line:
 
 ```text

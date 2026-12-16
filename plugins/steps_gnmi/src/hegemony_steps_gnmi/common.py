@@ -85,8 +85,9 @@ class GnmiConnectionConfig(BaseModel):
         le=65535,
         title="Port",
         description=(
-            "The device's gNMI port. Defaults to 9339 (the IANA port); vendors differ: "
-            "6030 on Arista EOS, 57400 on Nokia SR Linux and Cisco IOS XR, 32767 on Junos."
+            "The gNMI port of a device whose inventory record sets none "
+            "(access_config.gnmi.port, which wins). Defaults to 9339 (the IANA port); vendors "
+            "differ: 6030 on Arista EOS, 57400 on Nokia SR Linux and Cisco IOS XR, 32767 on Junos."
         ),
     )
     credentials: Literal["device", "step", "none"] = Field(
@@ -368,6 +369,25 @@ def _jump_host(device: dict[str, Any]) -> Any:
     return access.get("jump_host") if isinstance(access, dict) else None
 
 
+def device_port(device: dict[str, Any], config: GnmiConnectionConfig) -> int:
+    """The port to dial: the device's ``access_config.gnmi.port``, else the step's Port.
+
+    Vendors listen on different ports, so one step over mixed devices needs
+    each device's own. Raises :class:`GnmiError` for a value that is no port.
+    """
+    access = device.get("access_config")
+    section = access.get("gnmi") if isinstance(access, dict) else None
+    if not isinstance(section, dict) or section.get("port") is None:
+        return config.port
+    port = section["port"]
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise GnmiError(
+            "the device's access_config.gnmi.port must be a port number (1-65535); fix it in "
+            "the inventory, or remove it to use the step's Port"
+        )
+    return port
+
+
 async def device_login(
     services: HandlerServices, device: dict[str, Any], config: GnmiConnectionConfig, access: Any
 ) -> Login:
@@ -403,6 +423,7 @@ async def gnmi_session(
             "the device is reached through a jump host, which gNMI steps cannot use; reach "
             "it directly or use the netconf or netcli steps"
         )
+    port = device_port(device, config)
     login = await device_login(services, device, config, access)
 
     async def log(line: str) -> None:
@@ -412,11 +433,12 @@ async def gnmi_session(
 
     started = time.monotonic()
     scheme = "TLS" if access.tls.use_tls else "plaintext"
-    await log(f"connecting to gNMI on port {config.port} ({scheme})")
+    source = "" if port == config.port else ", the device's own"
+    await log(f"connecting to gNMI on port {port} ({scheme}{source})")
     try:
         session = await open_session(
             host,
-            config.port,
+            port,
             tls=access.tls,
             login=login,
             connect_timeout=float(config.connect_timeout_seconds),
@@ -428,7 +450,7 @@ async def gnmi_session(
         if exc.code == grpc.StatusCode.DEADLINE_EXCEEDED:
             await log(f"no answer within {config.connect_timeout_seconds} s")
             raise GnmiError(
-                f"the device did not answer on port {config.port} within "
+                f"the device did not answer on port {port} within "
                 f"{config.connect_timeout_seconds} s; check the port, or raise Connect Timeout"
             ) from None
         await log(f"connecting failed: {exc}")

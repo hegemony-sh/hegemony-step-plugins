@@ -78,7 +78,11 @@ WHEELS = [
             "netconf.rpc",
         },
     ),
-    (hegemony_steps_gnmi, "gnmi", {"gnmi.get", "gnmi.set"}),
+    (
+        hegemony_steps_gnmi,
+        "gnmi",
+        {"gnmi.get", "gnmi.set", "gnmi.commit", "gnmi.cancel_commit"},
+    ),
     (
         hegemony_steps_netbox,
         "netbox",

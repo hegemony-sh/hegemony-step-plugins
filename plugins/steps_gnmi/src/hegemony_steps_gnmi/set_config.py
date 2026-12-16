@@ -8,12 +8,17 @@
 A gNMI Set applies its deletes, then its replaces, then its updates, and the
 device applies all of them or none (gNMI specification 3.4.3). The step reads
 the touched paths before and after, so the change is visible and comparable
-(``evidence.compare``); a dry run reads them and sends nothing.
+(``evidence.compare``); a dry run reads them and sends nothing. With a Commit
+mode other than direct, the Set is a confirmed commit (``commit``): confirmed
+by this step once a second gNMI connection shows the device is still
+manageable, or left pending for ``gnmi.commit``.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -32,6 +37,15 @@ from hegemony_step_sdk import (
 
 from . import messages
 from .client import GnmiError, GnmiSession
+from .commit import (
+    CONFIRM_MARGIN_SECONDS,
+    UNCERTAIN_CODES,
+    CommitMode,
+    commit_extension,
+    commit_id_for,
+    commit_refused_text,
+    send_commit_action,
+)
 from .common import (
     SECRET_FIELDS,
     DeviceOutcome,
@@ -157,6 +171,37 @@ class GnmiSetConfig(GnmiConnectionConfig):
             "run cannot tell whether the device would accept it."
         ),
     )
+    commit_mode: CommitMode = Field(
+        default="direct",
+        title="Commit",
+        description=(
+            "Commit directly: the device applies the change at once. Confirm in this step: a "
+            "confirmed commit (gNMI's commit confirmed extension), confirmed once a second "
+            "gNMI connection shows the device is still manageable, else cancelled. Confirm in "
+            "a later step: a confirmed commit left pending for a gnmi.commit step (or "
+            "gnmi.cancel_commit), which the device rolls back after Confirm Timeout. The two "
+            "confirmed modes need a device that supports the extension. Defaults to commit "
+            "directly."
+        ),
+        json_schema_extra={
+            "x_option_labels": {
+                "direct": "Commit directly",
+                "check": "Confirm in this step",
+                "later": "Confirm in a later step",
+            }
+        },
+    )
+    confirm_timeout_seconds: int = Field(
+        default=600,
+        ge=30,
+        le=86400,
+        title="Confirm Timeout (sec)",
+        description=(
+            "How long the device waits for the confirmation before it restores the previous "
+            "configuration (30-86400). Defaults to 600."
+        ),
+        json_schema_extra={"x_hide_when": {"field": "commit_mode", "value": "direct"}},
+    )
     read_back: bool = Field(
         default=True,
         title="Read before and after",
@@ -257,6 +302,43 @@ def changed_paths(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     return sorted(path for path in {*before, *after} if before.get(path) != after.get(path))
 
 
+async def _confirm_from_a_new_connection(
+    loop: asyncio.AbstractEventLoop,
+    started: float,
+    timeout: int,
+    confirm: Callable[[], Awaitable[None]],
+) -> None:
+    """Run ``confirm`` within what is left of the rollback duration, less a margin."""
+    margin = min(CONFIRM_MARGIN_SECONDS, timeout / 4)
+    budget = timeout - margin - (loop.time() - started)
+    if budget <= 0:
+        raise TimeoutError("the confirmed commit itself used up the confirm timeout")
+    try:
+        await asyncio.wait_for(confirm(), timeout=budget)
+    except TimeoutError:
+        raise TimeoutError(
+            f"the check did not finish within the confirm timeout of {timeout} s"
+        ) from None
+
+
+async def _cancel(
+    session: GnmiSession, commit_id: str, timeout: int, cause: Exception
+) -> tuple[bool, str]:
+    """Cancel the pending commit after a failed check: (cancelled, the step's wording)."""
+    try:
+        await send_commit_action(session, commit_id, "cancel")
+    except Exception as exc:  # noqa: BLE001 - reported below
+        return False, (
+            f"after the confirmed commit the check failed ({cause}), and cancelling the commit "
+            f"failed too ({exc}). Unless the confirmation reached the device, it restores the "
+            f"previous configuration within {timeout} s; check its configuration"
+        )
+    return True, (
+        f"after the confirmed commit the check failed ({cause}); the commit was cancelled and "
+        "the device restored the previous configuration"
+    )
+
+
 def _operation_name(number: int) -> str:
     return messages.enum_name("gnmi.UpdateResult.Operation", number).lower()
 
@@ -275,13 +357,15 @@ class GnmiSetHandler(BaseHandler):
     targeting = HandlerTargeting(ips=False)
     raw_config_keys = frozenset(SECRET_FIELDS)
     config_model = GnmiSetConfig
-    default_config = {"encoding": "auto", "read_back": True}
+    default_config = {"encoding": "auto", "read_back": True, "commit_mode": "direct"}
     output_fields = (
         OutputField(
             "devices",
             "Each device's result by name: ok, error, applied, operations, before and after "
-            "(each path's configuration), changed (the paths whose value changed) and missing "
-            "(paths that did not exist before)",
+            "(each path's configuration), changed (the paths whose value changed), missing "
+            "(paths that did not exist before), and for a confirmed commit commit_id, "
+            "confirmed, pending (left for gnmi.commit) and commit_uncertain (the answer was "
+            "lost, so the commit may be pending)",
             "object",
         ),
         OutputField("dry_run", "Whether the step only read and sent nothing", "bool"),
@@ -356,17 +440,39 @@ class GnmiSetHandler(BaseHandler):
                     )
                 if config.dry_run:
                     return
-                response = await session.set(
-                    deletes=[path.to_proto() for path in plan.deletes],
-                    replaces=[
-                        (item.path.to_proto(), encode_value(item.value, encoding))
-                        for item in plan.replaces
-                    ],
-                    updates=[
-                        (item.path.to_proto(), encode_value(item.value, encoding))
-                        for item in plan.updates
-                    ],
+                confirmed = config.commit_mode != "direct"
+                commit_id = commit_id_for(ctx, device) if confirmed else ""
+                timeout = config.confirm_timeout_seconds
+                extensions = (
+                    [commit_extension(commit_id, "commit", rollback_seconds=timeout)]
+                    if confirmed
+                    else []
                 )
+                if confirmed:
+                    outcome.output["commit_id"] = commit_id
+                loop = asyncio.get_running_loop()
+                # Counted from before the request, so the step's clock runs
+                # ahead of the device's rollback timer.
+                started = loop.time()
+                try:
+                    response = await session.set(
+                        deletes=[path.to_proto() for path in plan.deletes],
+                        replaces=[
+                            (item.path.to_proto(), encode_value(item.value, encoding))
+                            for item in plan.replaces
+                        ],
+                        updates=[
+                            (item.path.to_proto(), encode_value(item.value, encoding))
+                            for item in plan.updates
+                        ],
+                        extensions=extensions,
+                    )
+                except GnmiError as exc:
+                    if not confirmed:
+                        raise
+                    if exc.code in UNCERTAIN_CODES:
+                        outcome.output["commit_uncertain"] = True
+                    raise GnmiError(commit_refused_text(exc, commit_id, timeout)) from None
                 outcome.output["applied"] = True
                 outcome.output["timestamp"] = response.timestamp or None
                 outcome.output["results"] = [_operation_name(item.op) for item in response.response]
@@ -378,14 +484,38 @@ class GnmiSetHandler(BaseHandler):
                         command="gnmi set",
                     )
                 )
-                if before is None:
-                    return
+                if config.commit_mode == "later":
+                    outcome.output["pending"] = True
+                after: dict[str, Any] | None = None
                 try:
-                    after, _ = await read_paths(session, touched, encoding=encoding)
-                except GnmiError as exc:
-                    raise GnmiError(
-                        f"the change was applied, but reading it back failed: {exc}"
-                    ) from None
+                    if before is not None:
+                        try:
+                            after, _ = await read_paths(session, touched, encoding=encoding)
+                        except GnmiError as exc:
+                            raise GnmiError(
+                                f"the change was applied, but reading it back failed: {exc}"
+                            ) from None
+                    if config.commit_mode == "check":
+                        await _confirm_from_a_new_connection(
+                            loop, started, timeout, lambda: _confirm(device, commit_id)
+                        )
+                        outcome.output["confirmed"] = True
+                except Exception as exc:
+                    if config.commit_mode != "check":
+                        raise
+                    cancelled, text = await _cancel(session, commit_id, timeout, exc)
+                    if cancelled:
+                        outcome.output.update(applied=False, cancelled=True)
+                    raise GnmiError(text) from None
+            if config.commit_mode == "later":
+                await ctx.emit_output(
+                    f"confirmed commit {commit_id} pending: confirm it with gnmi.commit within "
+                    f"{timeout} s, or the device restores the previous configuration\n",
+                    device=device,
+                    command="gnmi",
+                )
+            if before is None or after is None:
+                return
             outcome.output.update(after=after, changed=changed_paths(before, after))
             outcome.evidence.append(
                 text_evidence(
@@ -395,6 +525,12 @@ class GnmiSetHandler(BaseHandler):
                     command="gnmi get config " + " ".join(map(str, touched)),
                 )
             )
+
+        async def _confirm(device: dict[str, Any], commit_id: str) -> None:
+            # A second connection, set up from scratch: it shows the change
+            # left the device reachable and its gNMI service answering.
+            async with gnmi_session(ctx, device, config, access) as second:
+                await send_commit_action(second, commit_id, "confirm")
 
         try:
             outcomes = await run_per_device(

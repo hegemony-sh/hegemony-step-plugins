@@ -18,7 +18,8 @@ can be compared; a dry run reads them and changes nothing.
 Connection, Login, TLS, network and timeouts work as in
 `gnmi.get`: the device's SSH login by default, TLS verified
 against the system authorities and the organization's trusted CAs, the
-flow's network policy on every address, Port 9339 by default.
+flow's network policy on every address, Port 9339 by default, a device's
+own `access_config.gnmi.port` first.
 
 Three lists say what changes. The device applies them in this order, as one
 transaction:
@@ -44,6 +45,33 @@ would be sent, then stops. gNMI has no check of a change on the device
 before it is applied, so a dry run cannot tell whether the device would
 accept it; for that, use a device with a candidate datastore and
 `netconf.edit_config`.
+
+### Commit
+
+Commit decides whether the device can undo the change by itself:
+
+- Commit directly (the default): the device applies the change at once.
+- Confirm in this step: the Set is a confirmed commit (gNMI's commit
+  confirmed extension, `gnmi_ext.Commit`). The step then opens a second gNMI
+  connection from scratch and sends the confirmation over it, so the change
+  stays only if the device can still be managed. When the second connection
+  fails, the step cancels the commit over the first one and the device
+  restores the previous configuration. If the step cannot reach the device
+  at all, nothing confirms the commit and the device restores the previous
+  configuration when Confirm Timeout runs out.
+- Confirm in a later step: the confirmed commit stays pending, so checks or
+  an approval can run first. A later `gnmi.commit` step keeps the change and
+  a `gnmi.cancel_commit` step undoes it; when neither arrives within Confirm
+  Timeout, the device restores the previous configuration. While it is
+  pending, the device refuses every other change.
+
+Confirm Timeout is 600 seconds by default (30 to 86400). Each commit has an
+id made from the run, the step and the device (`commit_id` in the output),
+so a retried step names the same commit. The two confirmed modes need a
+device that supports the extension; a device that answers UNIMPLEMENTED or
+INVALID_ARGUMENT fails with a hint to commit directly. A device that ignores
+the extension applies the change at once, like Commit directly; check the
+vendor's documentation before you rely on the rollback.
 
 Read before and after (advanced, on by default) reads the configuration of
 every path before the change and after it, one request per path. A path the
@@ -80,7 +108,11 @@ request` (the operations sent).
   `after` (each path read and its configuration), `missing` (paths the
   device did not have before), `changed` (paths whose value differs after),
   `results` (the operations the device reported) and `timestamp` (the
-  device's time of the change, in nanoseconds).
+  device's time of the change, in nanoseconds). A confirmed commit adds
+  `commit_id`, and `confirmed` (confirmed in this step), `cancelled` (the
+  check failed and the step cancelled it), `pending` (left for
+  `gnmi.commit`) or `commit_uncertain` (the device's answer was lost, so the
+  commit may be pending).
 - `steps.NODE_ID.output.dry_run`: true when the step only read.
 - `steps.NODE_ID.output.truncated`: values cut short in the output, as
   `<device>.before`. A device's part is cut at 16 KiB and the whole step's
@@ -95,4 +127,9 @@ or refuses the login, when reading before fails (nothing is sent then), and
 when it refuses the change: its gRPC status and text are in the error, and
 the device has applied none of it. When the change was applied but reading
 it back failed, the device fails with `applied` true and an error that says
-so. One failing device fails the step; the others keep their results.
+so. With Confirm in this step, a device fails when the second connection or
+the confirmation fails; `cancelled` true says the device restored the
+previous configuration, otherwise the error says to check it. A device that
+already holds a pending commit refuses the change, and the error names this
+step's commit id, in case an earlier attempt left it. One failing device
+fails the step; the others keep their results.

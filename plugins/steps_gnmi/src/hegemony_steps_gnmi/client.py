@@ -273,6 +273,7 @@ class GnmiSession:
         deletes: Sequence[Any] = (),
         replaces: Sequence[tuple[Any, Any]] = (),
         updates: Sequence[tuple[Any, Any]] = (),
+        extensions: Sequence[Any] = (),
     ) -> Any:
         request = messages.SetRequest()
         if prefix is not None:
@@ -284,6 +285,8 @@ class GnmiSession:
                 update = target.add()
                 update.path.CopyFrom(path)
                 update.val.CopyFrom(value)
+        for extension in extensions:
+            request.extension.add().CopyFrom(extension)
         return await self._call("Set", request, messages.SetResponse, timeout=self.timeout)
 
     async def close(self) -> None:

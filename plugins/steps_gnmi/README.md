@@ -17,6 +17,15 @@ Handlers:
   paths, as JSON values per path.
 - `gnmi.set` — change configuration as one transaction (Set): deletes,
   replaces and updates, with a dry run and the values before and after.
+  Commit can make it a confirmed commit (gNMI's commit confirmed extension):
+  confirmed by the step from a second connection, or left pending.
+- `gnmi.commit` — confirm the commit a `gnmi.set` step left pending.
+- `gnmi.cancel_commit` — cancel it, so the device restores the previous
+  configuration at once.
+
+A device whose gNMI port differs from the step's sets it in its inventory
+record as `access_config.gnmi.port`, so one step can work on devices of
+several vendors.
 
 The platform has no gNMI channel to hand out, so this wheel dials the device
 itself (`hegemony_steps_gnmi.client`, on `grpc.aio`) and applies what the

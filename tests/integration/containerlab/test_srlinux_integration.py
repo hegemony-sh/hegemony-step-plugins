@@ -28,6 +28,7 @@ from typing import Any
 import pytest
 
 from hegemony_step_sdk import DeviceCredentials
+from hegemony_steps_gnmi.commit import GnmiCancelCommitHandler, GnmiCommitHandler
 from hegemony_steps_gnmi.get import GnmiGetHandler
 from hegemony_steps_gnmi.set_config import GnmiSetHandler
 from hegemony_steps_netcli.execute import ExecuteCLIActionHandler
@@ -198,6 +199,11 @@ class GnmiServices(EgressAllowed, SecretRefs):
         EgressAllowed.__init__(self)
         SecretRefs.__init__(self, {"gnmi-password": PASSWORD})
         self.credentials = DeviceCredentials(username=username, password=password)
+        #: What ``fetch_run_step_outputs`` answers: step id -> that step's output.
+        self.step_outputs: dict[str, Any] = {}
+
+    async def fetch_run_step_outputs(self, run_id: str) -> dict[str, Any]:
+        return self.step_outputs
 
     async def resolve_device_credentials(self, device: dict[str, Any]) -> DeviceCredentials:
         return self.credentials
@@ -387,6 +393,105 @@ async def test_gnmi_reports_a_refused_login():
     error = result.output["devices"]["srl1"]["error"]
     assert "refused the login" in error
     assert "not-the-password" not in error
+
+
+async def test_gnmi_dials_the_port_the_device_record_sets():
+    # The step's Port is one the node does not serve; the device names its own.
+    own = {**ROUTER, "access_config": {"gnmi": {"port": GNMI_PORT}}}
+    recorded = Recorded()
+
+    result = await GnmiGetHandler().execute(
+        context(
+            _gnmi({"port": 9, "paths": [LOCATION_PATH], "connect_timeout_seconds": 10}),
+            GnmiServices(),
+            devices=[own],
+            recorded=recorded,
+        )
+    )
+
+    assert result.success, result.error
+    assert f"port {GNMI_PORT} (TLS, the device's own)" in recorded.log()
+
+
+def _change(location: str, **config: Any) -> dict[str, Any]:
+    return _gnmi({"updates": [f"{LOCATION_PATH} = {json.dumps(location)}"], **config})
+
+
+async def test_gnmi_set_confirmed_in_the_step_stays():
+    location = marker("gnmi-check")
+    recorded = Recorded()
+
+    result = await GnmiSetHandler().execute(
+        context(
+            _change(location, commit_mode="check", confirm_timeout_seconds=120),
+            GnmiServices(),
+            devices=[ROUTER],
+            recorded=recorded,
+            run_id="run-check",
+            step_run_id=marker("sr"),
+        )
+    )
+
+    assert result.success, result.error
+    entry = result.output["devices"]["srl1"]
+    assert (entry["applied"], entry["confirmed"]) == (True, True)
+    assert location in _values_text(entry, "after")
+    assert location in _location()
+    # The confirmation came over a second connection.
+    assert recorded.log().count("Capabilities: ok") == 2
+    # Confirmed, not pending: a plain Set goes through at once.
+    plain = await GnmiSetHandler().execute(
+        context(_change(marker("gnmi-after-check")), GnmiServices(), devices=[ROUTER])
+    )
+    assert plain.success, plain.error
+
+
+async def _pending_change(location: str, services: GnmiServices) -> dict[str, Any]:
+    result = await GnmiSetHandler().execute(
+        context(
+            _change(location, commit_mode="later", confirm_timeout_seconds=300),
+            services,
+            devices=[ROUTER],
+            run_id="run-later",
+            step_run_id=marker("sr"),
+        )
+    )
+    assert result.success, result.error
+    entry = result.output["devices"]["srl1"]
+    assert entry["pending"] is True and entry["commit_id"], entry
+    assert location in _location()
+    return result.output
+
+
+async def test_gnmi_commit_keeps_a_pending_change():
+    location = marker("gnmi-later")
+    services = GnmiServices()
+    services.step_outputs = {"change": {"output": await _pending_change(location, services)}}
+
+    result = await GnmiCommitHandler().execute(
+        context(_gnmi({"change_step": "change"}), services, devices=[ROUTER], run_id="run-later")
+    )
+
+    assert result.success, result.error
+    assert result.output["devices"]["srl1"]["confirmed"] is True
+    assert location in _location()
+
+
+async def test_gnmi_cancel_commit_restores_the_configuration():
+    before = marker("gnmi-before-cancel")
+    _set_location(before)
+    location = marker("gnmi-cancel")
+    services = GnmiServices()
+    services.step_outputs = {"change": {"output": await _pending_change(location, services)}}
+
+    result = await GnmiCancelCommitHandler().execute(
+        context(_gnmi({"change_step": "change"}), services, devices=[ROUTER], run_id="run-later")
+    )
+
+    assert result.success, result.error
+    assert result.output["devices"]["srl1"]["cancelled"] is True
+    current = _location()
+    assert before in current and location not in current
 
 
 def _insecure_port_open() -> bool:
