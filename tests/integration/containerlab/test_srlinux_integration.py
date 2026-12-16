@@ -131,7 +131,8 @@ async def test_a_candidate_commit_changes_the_running_configuration(transport):
     )
 
     assert result.success, result.error
-    assert location in _location()
+    # The session's output says what the CLI answered when the change is missing.
+    assert location in _location(), result.output["stdout"]
 
 
 async def test_netconf_get_reads_what_the_cli_configured():
