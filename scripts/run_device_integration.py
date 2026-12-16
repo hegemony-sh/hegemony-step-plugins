@@ -444,6 +444,28 @@ def _clab(workdir: Path, clab_image: str, *command: str, env: dict[str, str]) ->
     )  # fmt: skip
 
 
+def _container_address(container: str) -> str:
+    """The IPv4 address ``container`` has on its Docker network.
+
+    containerlab (0.83 and later) starts each node in the network namespace of
+    a ``<node>-netns`` container, so the node itself reports no address; its
+    network mode, ``container:<id>``, names the container that holds it.
+    """
+    name = container
+    for _ in range(3):
+        address = _docker(
+            "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}",
+            name, capture=True,
+        ).split()  # fmt: skip
+        if address:
+            return address[0]
+        mode = _docker("inspect", "--format", "{{.HostConfig.NetworkMode}}", name, capture=True)
+        if not mode.startswith("container:"):
+            break
+        name = mode.removeprefix("container:")
+    raise RuntimeError(f"{container} has no address on a Docker network")
+
+
 def _srlinux_lab(stack: ExitStack, args: argparse.Namespace, run_id: str) -> dict[str, str]:
     workdir = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="hegemony-it-clab-")))
     topology = workdir / CLAB_TOPOLOGY.name
@@ -464,10 +486,7 @@ def _srlinux_lab(stack: ExitStack, args: argparse.Namespace, run_id: str) -> dic
     print(f"Deploying {env['HEGEMONY_IT_SRLINUX_IMAGE']} with {args.clab_image}", flush=True)
     _clab(workdir, args.clab_image, "deploy", "--topo", topology.name, env=env)
     node = f"clab-{lab}-srl1"
-    address = _docker(
-        "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", node,
-        capture=True,
-    )  # fmt: skip
+    address = _container_address(node)
     _wait_ssh_banner(address, 22, args.startup_timeout, node)
     # SSH answers before the management server has loaded the configuration.
     _wait_exec(node, "sr_cli -d 'info from running /system information'", args.startup_timeout)
