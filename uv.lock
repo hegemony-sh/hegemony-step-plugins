@@ -816,7 +816,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-glpi"
-version = "0.69.1"
+version = "0.70.0"
 source = { editable = "plugins/steps_glpi" }
 dependencies = [
     { name = "hegemony-step-sdk" },
@@ -991,7 +991,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-steps-shell"
-version = "0.69.1"
+version = "0.70.0"
 source = { editable = "plugins/steps_shell" }
 dependencies = [
     { name = "hegemony-step-sdk" },

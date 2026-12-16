@@ -5,7 +5,7 @@
 
 [project]
 name = "hegemony-steps-glpi"
-version = "0.69.1"
+version = "0.70.0"
 description = "GLPI step handlers and approval provider for Hegemony (changes, approvals)"
 readme = "README.md"
 license = "AGPL-3.0-or-later"

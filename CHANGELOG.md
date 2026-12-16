@@ -1,3 +1,50 @@
+## [0.70.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.69.1...v0.70.0) (2026-12-16)
+
+### Features
+
+* **steps-glpi:** add GLPI change steps and approval provider ([07dc43d](https://github.com/hegemony-sh/hegemony-step-plugins/commit/07dc43d5a1056eb8cc4a9a2a4c8663427dbe8db9))
+
+### Bug Fixes
+
+* **shell:** say default takes no values on Windows in the Commands hint ([952021c](https://github.com/hegemony-sh/hegemony-step-plugins/commit/952021c1a250c8ba3984b953fd9eb35857de883b))
+* **steps-glpi:** check an update's answer before scrubbing its change-id key ([5a078de](https://github.com/hegemony-sh/hegemony-step-plugins/commit/5a078de12f4ea95083e6b5afd6477d3d51246996))
+* **steps-glpi:** drop the session when the entity cannot be made active ([44a385d](https://github.com/hegemony-sh/hegemony-step-plugins/commit/44a385dc218728e9dc0c7a44d6d7ff657ab95b55))
+* **steps-glpi:** read every approval request page and keep ids and passwords intact ([0d643af](https://github.com/hegemony-sh/hegemony-step-plugins/commit/0d643af9a3c83244af5206eaf660d8b33c58730e))
+* **steps-glpi:** refuse a paged list whose row count changes while it is read ([aa78c8a](https://github.com/hegemony-sh/hegemony-step-plugins/commit/aa78c8a81ab9c46382f0c9ac782daf50e7a66c88))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.6.0 |  |
+| `hegemony-transport-support` | 0.69.1 |  |
+| `hegemony-steps-general` | 0.69.1 |  |
+| `hegemony-steps-probe` | 0.69.1 |  |
+| `hegemony-steps-netcli` | 0.69.1 |  |
+| `hegemony-steps-evidence` | 0.69.1 |  |
+| `hegemony-steps-container` | 0.69.1 |  |
+| `hegemony-steps-flow` | 0.69.1 |  |
+| `hegemony-steps-shell` | 0.70.0 | yes |
+| `hegemony-steps-monitor` | 0.69.1 |  |
+| `hegemony-steps-ansible` | 0.69.1 |  |
+| `hegemony-steps-tf` | 0.69.1 |  |
+| `hegemony-steps-http` | 0.69.1 |  |
+| `hegemony-steps-secret` | 0.69.1 |  |
+| `hegemony-steps-inventory` | 0.69.1 |  |
+| `hegemony-steps-netbox` | 0.69.1 |  |
+| `hegemony-steps-jira` | 0.69.1 |  |
+| `hegemony-steps-servicenow` | 0.69.1 |  |
+| `hegemony-steps-glpi` | 0.70.0 | yes |
+| `hegemony-steps-git` | 0.69.1 |  |
+| `hegemony-steps-netconf` | 0.69.1 |  |
+| `hegemony-steps-napalm` | 0.69.1 |  |
+| `hegemony-probe-net` | 0.69.1 |  |
+| `hegemony-transport-netmiko` | 0.69.1 |  |
+| `hegemony-transport-scrapli` | 0.69.1 |  |
+| `hegemony-transport-asyncssh` | 0.69.1 |  |
+| `hegemony-transport-napalm` | 0.69.1 |  |
+
 ## [0.69.1](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.69.0...v0.69.1) (2026-12-16)
 
 ### Bug Fixes

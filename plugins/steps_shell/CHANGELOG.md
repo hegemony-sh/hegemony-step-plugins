@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.70.0 (2026-12-16)
+
+### Bug fixes
+
+- say default takes no values on Windows in the Commands hint (952021c1)
+
+
 ## 0.69.1 (2026-12-16)
 
 ### Bug fixes
