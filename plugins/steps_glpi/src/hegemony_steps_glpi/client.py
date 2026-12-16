@@ -877,6 +877,12 @@ class GlpiClient:
         """
         rows: list[Any] = []
         start = 0
+        count: int | None = None
+        changed = Reply(
+            status=None,
+            error=f"could not read {what}: the list changed while it was read; try again",
+            transient=True,
+        )
         while True:
             reply = await self.call(
                 "GET",
@@ -899,7 +905,16 @@ class GlpiClient:
                 )
             rows.extend(reply.data)
             total = _range_total(reply.headers)
+            # Rows added or removed between pages shift the others across them,
+            # so one could be read twice or not at all: only a list whose count
+            # held from the first page to the last is whole.
+            if count is None:
+                count = total
+            elif total is not None and total != count:
+                return changed
             if reply.status != 206 or (total is not None and len(rows) >= total):
+                if start and count is not None and len(rows) != count:
+                    return changed
                 return Reply(status=reply.status, data=rows, headers=reply.headers)
             if not reply.data or start // PAGE_SIZE >= MAX_PAGES - 1:
                 return Reply(

@@ -727,6 +727,26 @@ async def test_create_reads_every_page_of_approval_requests_before_asking():
     assert ranges == ["0-999", "1000-1999"]
 
 
+async def test_create_asks_nobody_when_the_approval_list_changes_between_pages():
+    glpi = FakeGlpi()
+    marker = correlation_marker("run-1", "sr-1")
+    change = glpi.add_change(content=f"x\n\nHegemony reference: {marker}")
+    for _ in range(1000):
+        glpi.add_validation(change, 99)
+    glpi.add_validation(change, 7)
+
+    def delete_one_after_the_first_page(request, path):
+        if path.endswith("/ChangeValidation") and request.url.params.get("range") != "0-999":
+            glpi.validations.pop(1, None)
+        return None
+
+    glpi.intercept = delete_one_after_the_first_page
+    result = await _run(CreateChangeHandler, glpi, _config(name="Upgrade", approvers=[7]))
+    assert result.success is False
+    assert "changed while it was read" in (result.error or "")
+    assert "POST /ChangeValidation" not in glpi.calls
+
+
 async def test_create_asks_a_user_who_only_answered_a_group_request():
     glpi = FakeGlpi()
     marker = correlation_marker("run-1", "sr-1")
