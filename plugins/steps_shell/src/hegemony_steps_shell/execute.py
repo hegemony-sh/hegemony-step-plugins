@@ -291,8 +291,9 @@ class ShellExecuteConfig(SshSecurityConfig):
             "Each line runs as its own exec-channel command with its own exit code. "
             "A {{ }} value must end with | quote and stand outside quotes, e.g. "
             "systemctl restart {{ inputs.service | quote }}, or come in through "
-            "Environment Variables. With pwsh or powershell, and with default on a Windows "
-            "host, values only come in through Environment Variables."
+            "Environment Variables. With pwsh or powershell, values only come in through "
+            "Environment Variables, read as $env:NAME. On a Windows host, default takes no "
+            "values at all: use powershell to pass them."
         ),
         json_schema_extra={
             "x_widget": "commands",
