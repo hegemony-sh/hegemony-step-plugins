@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.69.1 (2026-12-16)
+
+### Bug fixes
+
+- refuse cmd.exe lines with template values on Windows (9fe8838c)
+
+### Dependencies
+
+- hegemony-step-sdk 1.6.0
+
+
 ## 0.68.0 (2026-12-14)
 
 ### Features

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0 (2026-12-16, Release v0.69.1)
+
+### Bug fixes
+
+- refuse cmd.exe lines with template values on Windows (9fe8838c)
+
+
 ## 1.5.1 (2026-12-15, Release v0.69.0)
 
 ### Features

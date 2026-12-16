@@ -1,3 +1,41 @@
+## [0.69.1](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.69.0...v0.69.1) (2026-12-16)
+
+### Bug Fixes
+
+* **shell:** refuse cmd.exe lines with template values on Windows ([9fe8838](https://github.com/hegemony-sh/hegemony-step-plugins/commit/9fe8838cdd279cb5f6008f2f248734696041d8e0))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.6.0 | yes |
+| `hegemony-transport-support` | 0.69.1 | yes |
+| `hegemony-steps-general` | 0.69.1 | yes |
+| `hegemony-steps-probe` | 0.69.1 | yes |
+| `hegemony-steps-netcli` | 0.69.1 | yes |
+| `hegemony-steps-evidence` | 0.69.1 | yes |
+| `hegemony-steps-container` | 0.69.1 | yes |
+| `hegemony-steps-flow` | 0.69.1 | yes |
+| `hegemony-steps-shell` | 0.69.1 | yes |
+| `hegemony-steps-monitor` | 0.69.1 | yes |
+| `hegemony-steps-ansible` | 0.69.1 | yes |
+| `hegemony-steps-tf` | 0.69.1 | yes |
+| `hegemony-steps-http` | 0.69.1 | yes |
+| `hegemony-steps-secret` | 0.69.1 | yes |
+| `hegemony-steps-inventory` | 0.69.1 | yes |
+| `hegemony-steps-netbox` | 0.69.1 | yes |
+| `hegemony-steps-jira` | 0.69.1 | yes |
+| `hegemony-steps-servicenow` | 0.69.1 | yes |
+| `hegemony-steps-git` | 0.69.1 | yes |
+| `hegemony-steps-netconf` | 0.69.1 | yes |
+| `hegemony-steps-napalm` | 0.69.1 | yes |
+| `hegemony-probe-net` | 0.69.1 | yes |
+| `hegemony-transport-netmiko` | 0.69.1 | yes |
+| `hegemony-transport-scrapli` | 0.69.1 | yes |
+| `hegemony-transport-asyncssh` | 0.69.1 | yes |
+| `hegemony-transport-napalm` | 0.69.1 | yes |
+
 ## [0.69.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.68.0...v0.69.0) (2026-12-15)
 
 ### Features
