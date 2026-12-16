@@ -28,8 +28,10 @@ from hegemony_step_sdk import (
     HandlerResult,
     HandlerTargeting,
     OutputField,
+    SourceError,
     StateBackendAccess,
     StepKind,
+    parse_sources,
 )
 from hegemony_steps_container.runner import (
     KILL_AFTER_SECONDS,
@@ -86,9 +88,17 @@ from .common import (
     tool_kill_after,
     tool_version,
     tool_version_line,
+    trusted_ca_job,
     typed_variable,
     variable_map_errors,
     workdir_for,
+)
+from .git_access import (
+    DEFAULT_TOKEN_USER,
+    git_access_cleanup_lines,
+    git_access_errors,
+    git_access_files,
+    git_access_lines,
 )
 from .summary import plan_line, summarize_plan
 
@@ -107,6 +117,9 @@ PLAN_TEXT_FILE = f"{OUTPUT_DIR}/plan.txt"
 #: it can never crowd out the exit code or the readable plan.
 PLAN_JSON_DIR = "/hegemony/plan-json"
 PLAN_JSON_FILE = f"{PLAN_JSON_DIR}/plan.json"
+#: The JSON plan's copy in the shared working directory, for checks that run
+#: between plan and apply (Keep the JSON plan).
+KEPT_JSON_PLAN = "plan.json"
 #: ``output -json`` of the state the plan was made against, collected before
 #: the JSON plan and after the plan itself.
 PLAN_OUTPUTS_DIR = "/hegemony/plan-outputs"
@@ -134,7 +147,8 @@ class TfPlanConfig(TfContainerConfig):
         default="",
         title="Configuration folder",
         description=(
-            "Folder among the flow attachments holding the .tf files, e.g. terraform/network. "
+            "Folder among the flow attachments holding the .tf files, e.g. terraform/network, "
+            "or an absolute folder inside a Git source, e.g. /sources/infra/network. "
             "Leave empty for the attachments root. Commit its .terraform.lock.hcl."
         ),
         json_schema_extra={"x_placeholder": "terraform/network"},
@@ -155,7 +169,11 @@ class TfPlanConfig(TfContainerConfig):
         title="State name",
         description=(
             "Name of the managed state in this organization, e.g. network-core. Every flow "
-            "and laptop using the same name shares one state (and its lock)."
+            "and laptop using the same name shares one state (and its lock). May use a "
+            "template, such as network-{{ inputs.site }}, to keep one state per site or "
+            "environment; the rendered name must follow the same rules. Anyone who can "
+            "start the run can then pick any state the template can render to, so prefer "
+            "a choice input over free text."
         ),
         json_schema_extra={
             "x_placeholder": "network-core",
@@ -173,6 +191,18 @@ class TfPlanConfig(TfContainerConfig):
             "hold at once."
         ),
         json_schema_extra={"x_show_when": {"field": "state", "value": "managed"}},
+    )
+    keep_json_plan: bool = Field(
+        default=False,
+        title="Keep the JSON plan",
+        description=(
+            f"Also leave the plan as JSON ({KEPT_JSON_PLAN}) in the working directory, for "
+            "a container.run step that checks it before tf.apply (a policy or scanner "
+            "step). It holds every value in the plan, secrets included, in clear text: "
+            "only this run's steps can read it, and it is deleted when the run ends. "
+            "Needs a shared workspace, like tf.apply."
+        ),
+        json_schema_extra={"x_advanced": True},
     )
     backend_config: dict[str, str] = Field(
         default_factory=dict,
@@ -218,7 +248,10 @@ class TfPlanConfig(TfContainerConfig):
     var_files: list[str] = Field(
         default_factory=list,
         title="Variable files",
-        description="Attachment paths of .tfvars or .tfvars.json files, one per line.",
+        description=(
+            "Attachment paths of .tfvars or .tfvars.json files, one per line, or absolute "
+            "paths inside a Git source."
+        ),
         json_schema_extra={"x_widget": "commands", "x_rows": 2, "x_advanced": True},
     )
     destroy: bool = Field(
@@ -251,6 +284,24 @@ class TfPlanConfig(TfContainerConfig):
         ),
         json_schema_extra={"x_widget": "commands", "x_rows": 2, "x_advanced": True},
     )
+    git_credentials: dict[str, str] = Field(
+        default_factory=dict,
+        title="Git HTTPS credentials",
+        description=(
+            "HOST=secret reference, one per line, for modules from private Git repositories "
+            "over HTTPS, such as git::https://git.example.com/net/mod.git. The secret is a "
+            f"token; the user name is {DEFAULT_TOKEN_USER} unless the entry names one, as in "
+            "deploy@git.example.com. Used only while init fetches modules, and redacted "
+            "from output."
+        ),
+        json_schema_extra={
+            "x_widget": "env-vars",
+            "x_placeholder": "git.example.com=vault://orgs/acme/secrets/git/token",
+            "x_rows": 2,
+            "x_col_span": 2,
+            "x_advanced": True,
+        },
+    )
     lock_timeout: LockTimeout = "300s"
     state_encryption_key: str = Field(
         default="",
@@ -278,13 +329,13 @@ class TfPlanConfig(TfContainerConfig):
         title="Image",
         description=(
             "Container image with the tool, run as root with a POSIX sh. Leave empty for "
-            "the engine's default: ghcr.io/hegemony-sh/opentofu-runner:0.59 (OpenTofu 1.12, "
+            "the engine's default: ghcr.io/hegemony-sh/opentofu-runner:0.69 (OpenTofu 1.12, "
             "or the series OpenTofu version names) for OpenTofu, hashicorp/terraform "
             "(Terraform 1.16) for Terraform. An image replaces OpenTofu version, so set "
             "only one. The step output names the version that ran (tool_version)."
         ),
         json_schema_extra={
-            "x_placeholder": "ghcr.io/hegemony-sh/opentofu-runner:0.59",
+            "x_placeholder": "ghcr.io/hegemony-sh/opentofu-runner:0.69",
             "x_advanced": True,
         },
     )
@@ -308,6 +359,7 @@ def build_plan_script(
     workdir: str,
     has_vars: bool,
     has_secret_vars: bool,
+    keep_json_plan: bool = False,
     deadline: int | None = None,
     kill_after: int = KILL_AFTER_SECONDS,
 ) -> str:
@@ -355,13 +407,22 @@ def build_plan_script(
         f"rm -rf {quoted_workdir}",
         f"mkdir -p {quoted_workdir}",
         f"cp -R {shlex.quote(source)}/. {quoted_workdir}/",
+        # Git sources arrive read-only and cp keeps the mode; init rewrites
+        # .terraform.lock.hcl, so the copy must be the step's own to change.
+        f"chmod -R u+w {quoted_workdir}",
     ]
     if config.state in ("managed", "ephemeral"):
         lines.append(f"cp {BACKEND_OVERRIDE_FILE} {quoted_workdir}/")
+    git_login = git_access_lines(credentials=bool(config.git_credentials))
+    lines += git_login
     lines += [
         f"cd {quoted_workdir}",
         run + " ".join(shlex.quote(part) for part in init),
     ]
+    if git_login:
+        # Only init fetches modules: validate and plan run providers and
+        # external data sources, which must not find the logins.
+        lines += git_access_cleanup_lines()
     if config.state == "backend":
         # Without a backend block the tool silently keeps state in the working
         # directory, which is deleted when the run ends: refuse instead.
@@ -384,6 +445,7 @@ def build_plan_script(
         f"{run}{tf} show -no-color {PLAN_SNAPSHOT_FILE} > {PLAN_TEXT_FILE}",
         f"mkdir -p {PLAN_JSON_DIR} {PLAN_OUTPUTS_DIR}",
         f"{run}{tf} show -json {PLAN_SNAPSHOT_FILE} > {PLAN_JSON_FILE}",
+        *([f"cp {PLAN_JSON_FILE} {KEPT_JSON_PLAN}"] if keep_json_plan else []),
         # For a tf.apply with nothing to apply; the plan is made without them.
         f"if ! {run}{tf} output -json > {PLAN_OUTPUTS_FILE}; then rm -f {PLAN_OUTPUTS_FILE}; fi",
     ]
@@ -446,6 +508,12 @@ _OUTPUT_FIELDS = (
     OutputField("state_name", "Managed state name (empty for other modes)", "string"),
     OutputField("state_held", "Whether the run still holds the managed state", "bool"),
     OutputField("working_dir", "Working directory of the plan", "string"),
+    OutputField(
+        "json_plan",
+        "Path of the kept JSON plan (empty unless Keep the JSON plan is on and the "
+        "workspace is shared)",
+        "string",
+    ),
     OutputField("apply_ready", "Whether tf.apply can apply the saved plan", "bool"),
     OutputField("outputs", "Non-sensitive output values before the plan's changes", "object"),
     OutputField("sensitive_outputs", "Names of sensitive outputs", "list"),
@@ -469,7 +537,9 @@ class TfPlanHandler(BaseHandler):
     # The plan lives in /shared/tf/<node id>; apply finds it by node id.
     node_scoped_state = True
     # Secret references reach the handler as written (see resolve_secret_values).
-    raw_config_keys = frozenset({"secret_vars", "secret_env", "state_encryption_key"})
+    raw_config_keys = frozenset(
+        {"secret_vars", "secret_env", "state_encryption_key", "git_credentials"}
+    )
     default_timeout_seconds = 1800
     config_model = TfPlanConfig
     output_fields = _OUTPUT_FIELDS
@@ -480,17 +550,25 @@ class TfPlanHandler(BaseHandler):
         errors = super().validate_config(config)
         if errors:
             return errors
-        error = relative_path_error("source_dir", config.get("source_dir"), allow_empty=True)
+        try:
+            sources = parse_sources(config.get("sources"))
+        except SourceError as e:
+            errors.append(f"'sources': {e}")
+            sources = []
+        error = relative_path_error(
+            "source_dir", config.get("source_dir"), allow_empty=True, sources=sources
+        )
         if error:
             errors.append(error)
         for index, path in enumerate(config.get("var_files") or []):
-            error = relative_path_error(f"var_files[{index}]", path)
+            error = relative_path_error(f"var_files[{index}]", path, sources=sources)
             if error:
                 errors.append(error)
         errors += variable_map_errors("vars", config.get("vars"))
         errors += variable_map_errors("secret_vars", config.get("secret_vars"))
         errors += secret_map_errors("secret_vars", config.get("secret_vars"))
         errors += backend_config_errors(config.get("backend_config"))
+        errors += git_access_errors(config)
         if (config.get("state") or "managed") == "managed":
             errors += state_name_errors(config.get("state_name"))
             errors += managed_timeout_errors(config.get("timeout_seconds"))
@@ -512,6 +590,9 @@ class TfPlanHandler(BaseHandler):
 
     async def execute(self, ctx: HandlerContext) -> HandlerResult:
         errors = self.validate_config(ctx.config)
+        if not errors and (ctx.config.get("state") or "managed") == "managed":
+            # Saving accepts a templated name; this is the name it rendered to.
+            errors = state_name_errors(ctx.config.get("state_name"), allow_templates=False)
         if errors:
             return HandlerResult(
                 success=False,
@@ -539,15 +620,18 @@ class TfPlanHandler(BaseHandler):
                     tool_deadline(timeout, config.stop_grace_seconds),
                     tool_kill_after(timeout, config.stop_grace_seconds),
                 )
+                trust_files, job_config = await trusted_ca_job(
+                    ctx, {**ctx.config, "timeout_seconds": timeout}, config.trusted_cas
+                )
                 job = ContainerJob(
                     config=container_config_from(
-                        {**ctx.config, "timeout_seconds": timeout},
+                        job_config,
                         image=image,
                         command=[f"exec sh {RUN_SCRIPT}"],
                         entrypoint="/bin/sh",
                         env=tool_env(),
                     ),
-                    files=files + env_files,
+                    files=files + env_files + trust_files,
                     collect=[OUTPUT_DIR, PLAN_OUTPUTS_DIR, PLAN_JSON_DIR],
                     handler_id=self.handler_id,
                     extra_hosts=dict(access.extra_hosts) if access else {},
@@ -622,6 +706,7 @@ class TfPlanHandler(BaseHandler):
                     json.dumps(secret_vars) + "\n",
                 )
             )
+        files += await git_access_files(ctx, config.git_credentials)
         files.append(
             StagedFile(
                 RUN_SCRIPT,
@@ -630,6 +715,8 @@ class TfPlanHandler(BaseHandler):
                     workdir=workdir,
                     has_vars=bool(config.vars),
                     has_secret_vars=bool(secret_vars),
+                    # Only a shared working directory outlives this container.
+                    keep_json_plan=config.keep_json_plan and workdir != LOCAL_WORKDIR,
                     deadline=deadline,
                     kill_after=kill_after,
                 ),
@@ -830,6 +917,11 @@ class TfPlanHandler(BaseHandler):
             # only); a plan with no changes ends the hold (see execute).
             "state_held": config.state == "managed" and config.hold_until_apply,
             "working_dir": workdir,
+            "json_plan": (
+                f"{workdir}/{KEPT_JSON_PLAN}"
+                if config.keep_json_plan and apply_ready and raw_json
+                else ""
+            ),
             "apply_ready": apply_ready,
             "outputs": outputs,
             "sensitive_outputs": sensitive_outputs,

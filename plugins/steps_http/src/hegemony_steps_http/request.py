@@ -48,6 +48,7 @@ from .jsonpath import PathError, get_path, parse_path, replace_at
 from .security import (
     MIN_SCRUB_LENGTH,
     SCHEME_PORTS,
+    HostNotResolved,
     RequestRefused,
     Scrubber,
     check_destination,
@@ -1437,8 +1438,11 @@ def _is_transient(exc: BaseException) -> bool:
     next attempt meets the same server. httpx raises that ``ssl.SSLError`` as
     a ``ConnectError`` from httpcore's, which re-raises it ``from None``, so
     the error is found through ``__context__`` where ``__cause__`` is unset.
-    A connection the peer dropped during the handshake stays transient.
+    A connection the peer dropped during the handshake stays transient, and
+    so does a host name the resolver could not look up just now.
     """
+    if isinstance(exc, HostNotResolved):
+        return exc.transient
     if not isinstance(exc, _TRANSIENT_ERRORS):
         return False
     seen: set[int] = set()

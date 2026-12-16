@@ -12,9 +12,11 @@ import ipaddress
 import json
 import logging
 import os
+import posixpath
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import time
 from collections.abc import Awaitable, Callable
@@ -32,7 +34,13 @@ from hegemony_step_sdk import (
     HandlerTargeting,
     ImageCache,
     OutputField,
+    SourceError,
+    StagedSource,
     StepKind,
+    open_source_links,
+    parse_sources,
+    remove_staging,
+    stage_sources,
 )
 from hegemony_step_sdk.trust import (
     CONTAINER_CA_BUNDLE,
@@ -67,6 +75,7 @@ from .pull_progress import (
 from .runner import (
     COLLECT_GRACE_SECONDS,
     CONTEXT_PATH,
+    IO_ROOT,
     MAX_COLLECTED_BYTES,
     MAX_STOP_GRACE_SECONDS,
     OUTPUT_DIR,
@@ -509,6 +518,23 @@ class RunContainerConfig(BaseModel):
         ),
         json_schema_extra={"x_widget": "mounted-step-outputs", "x_col_span": 2},
     )
+    sources: list[dict[str, Any]] | None = Field(
+        default=None,
+        title="Sources",
+        description=(
+            "Folders of registered Git repositories and file repositories, copied "
+            "read-only into the container. One entry per folder: kind (git or file), "
+            "repository (its name on the platform), ref (Git only: branch, tag or commit; "
+            "blank for the repository's branch), path (folder, or one file of a file "
+            "repository; blank for the whole tree) and mount (absolute path in the "
+            "container; defaults to /sources/<repository>). A file source with delivery "
+            "link is not copied: the container gets a links.json at the mount with one "
+            "short-lived download link per file, for large files such as software images. "
+            "The run pins each branch to one commit and each file to its checksum when it "
+            "starts, so every step sees the same files."
+        ),
+        json_schema_extra={"x_widget": "git-sources", "x_advanced": True, "x_col_span": 2},
+    )
     # Rendered by the editor's attachments widget; the selection is stored as
     # step-level data (mounted_files on the step, resolved to ctx.mounted_files),
     # not inside this config. Declared here so the schema-driven editor offers it.
@@ -571,6 +597,15 @@ class RunContainerConfig(BaseModel):
             "Defaults to /shared."
         ),
         json_schema_extra={"x_placeholder": "/shared", "x_advanced": True, "x_col_span": 2},
+    )
+    shared_read_only: bool = Field(
+        default=False,
+        title="Shared workspace read-only",
+        description=(
+            "Mount the shared run workspace read-only, so this step can read what "
+            "earlier steps left there (a saved plan, say) but cannot change it."
+        ),
+        json_schema_extra={"x_advanced": True},
     )
 
 
@@ -1178,7 +1213,7 @@ _CA_BUNDLE_VARIABLES = ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE")
 _EXTRA_CA_VARIABLE = "NODE_EXTRA_CA_CERTS"
 
 
-def _with_trusted_cas(
+def with_trusted_cas(
     config: dict[str, Any], org_pem: str
 ) -> tuple[list[StagedFile], dict[str, Any]]:
     """The read-only CA files to stage, and ``config`` with the variables pointing at them.
@@ -1249,6 +1284,7 @@ def _container_run_result(ctx: HandlerContext, outcome: ContainerJobResult) -> H
     output: dict[str, Any] = {
         "stdout": outcome.stdout[:MAX_CHAIN_OUTPUT_CHARS],
         "stderr": outcome.stderr[:MAX_CHAIN_OUTPUT_CHARS],
+        "sources": outcome.sources,
     }
     evidence = list(outcome.evidence)
     data, problem = _read_output_data(outcome.collected)
@@ -1327,7 +1363,36 @@ _OUTPUT_FIELDS = (
     OutputField(
         "data", "Contents of /hegemony/out/output.json, when the container wrote it", "object"
     ),
+    OutputField(
+        "sources",
+        "The Git sources copied in (empty without any): repository, ref, path, mount, "
+        "commit_sha, file_count and size_bytes",
+        "list",
+    ),
 )
+
+
+def _canonical_path(path: str) -> str:
+    """``path`` as one absolute, normalized folder ("//x" and "/./x" are "/x")."""
+    return posixpath.normpath("/" + path.lstrip("/"))
+
+
+def _extra_mount_targets(extra_mounts: Any) -> list[str]:
+    """The container paths of ``extra_mounts`` entries (``<src>:<dst>[:<opts>]``)."""
+    if not isinstance(extra_mounts, list):
+        return []
+    return [
+        entry.split(":")[1]
+        for entry in extra_mounts
+        if isinstance(entry, str) and entry.count(":") in (1, 2)
+    ]
+
+
+def _write_sources_tar(tar_path: str, tree: str, mounts: list[str]) -> None:
+    """Pack each mount's staged tree, and nothing above it, for ``docker cp -``."""
+    with tarfile.open(tar_path, "w") as tar:
+        for mount in mounts:
+            tar.add(os.path.join(tree, mount.lstrip("/")), arcname=mount.lstrip("/"))
 
 
 class RunContainerHandler(BaseHandler):
@@ -1434,6 +1499,8 @@ class RunContainerHandler(BaseHandler):
 
         if _bool_setting(config.get("cache_image"), True) is None:
             errors.append("'cache_image' must be true or false")
+        if _bool_setting(config.get("shared_read_only"), False) is None:
+            errors.append("'shared_read_only' must be true or false")
 
         entrypoint = config.get("entrypoint")
         if entrypoint is not None:
@@ -1665,6 +1732,11 @@ class RunContainerHandler(BaseHandler):
                             f"'mount_step_artifacts[{i}].kind' must be a non-empty string"
                         )
 
+        try:
+            parse_sources(config.get("sources"))
+        except SourceError as e:
+            errors.append(f"'sources': {e}")
+
         return errors
 
     def build_docker_args(
@@ -1723,6 +1795,8 @@ class RunContainerHandler(BaseHandler):
         pid_mode = _optional_str(config.get("pid_mode"))
         extra_mounts = config.get("extra_mounts") or []
         shared_mount_path = _normalize_container_root(config.get("shared_path"), "/shared")
+        # A rendered template arrives as text: "true" must mount read-only too.
+        shared_read_only = bool(_bool_setting(config.get("shared_read_only"), False))
 
         args = [
             "create",
@@ -1833,11 +1907,13 @@ class RunContainerHandler(BaseHandler):
                 [
                     "--mount",
                     f"type=volume,source={shared_workspace_volume}"
-                    f",target={shared_mount_path},volume-subpath={run_id}",
+                    f",target={shared_mount_path},volume-subpath={run_id}"
+                    + (",readonly" if shared_read_only else ""),
                 ]
             )
         elif shared_workspace_path:
-            args.extend(["-v", f"{shared_workspace_path}:{shared_mount_path}"])
+            mount = f"{shared_workspace_path}:{shared_mount_path}"
+            args.extend(["-v", mount + (":ro" if shared_read_only else "")])
 
         entrypoint_configured = False
         entrypoint_args: list[str] = []
@@ -1919,7 +1995,7 @@ class RunContainerHandler(BaseHandler):
                     summary="Trusted CAs unavailable",
                 )
             if org_pem is not None:
-                trust_files, job_config = _with_trusted_cas(ctx.config, org_pem)
+                trust_files, job_config = with_trusted_cas(ctx.config, org_pem)
                 files.extend(trust_files)
         job = ContainerJob(
             config=job_config,
@@ -2002,6 +2078,13 @@ class RunContainerHandler(BaseHandler):
         artifact_staging_dir: str | None = None
         generated_artifacts_staging_dir: str | None = None
         step_outputs_staging_dir: str | None = None
+        sources_staging_dir: str | None = None
+        sources_tar: str | None = None
+        staged_sources: list[StagedSource] = []
+        # Download links for sources taken by link: open while the container
+        # runs, revoked once it is gone (see `finally`).
+        source_links = contextlib.AsyncExitStack()
+        source_extra_hosts: dict[str, str] = {}
         root_dirs_staging_parent: str | None = None
         root_dirs_staging_dir: str | None = None
 
@@ -2091,6 +2174,95 @@ class RunContainerHandler(BaseHandler):
                     success=False,
                     error=f"Failed to provision attachments: {e}",
                     summary="Attachment provisioning failed",
+                )
+
+            # 3b. Pinned Git sources: downloaded from the platform (never from
+            # Git), unpacked read-only in a staging tree laid out as the
+            # container sees it, and copied to the container's / after create.
+            try:
+                git_sources = parse_sources(config.get("sources"))
+                runner_roots = {
+                    _canonical_path(root)
+                    for root in (
+                        working_dir,
+                        attachments_path,
+                        artifacts_path,
+                        new_artifacts_path,
+                        step_outputs_path,
+                        # The runner's own I/O (context, results), secret
+                        # files, and every path the job stages or collects.
+                        IO_ROOT,
+                        SECRET_FILES_DIR,
+                        *(staged.path for staged in job.files),
+                        *job.collect,
+                        # Mounted folders: a copy there would write into the
+                        # run's shared workspace or onto the host.
+                        *(
+                            [_normalize_container_root(config.get("shared_path"), "/shared")]
+                            if ctx.shared_workspace
+                            else []
+                        ),
+                        *_extra_mount_targets(config.get("extra_mounts")),
+                        *(
+                            ["/var/run/docker.sock"]
+                            if config.get("attach_docker_socket") is True
+                            else []
+                        ),
+                    )
+                }
+                for source in git_sources:
+                    clash = next(
+                        (
+                            root
+                            for root in sorted(runner_roots)
+                            if root == "/"
+                            or source.mount == root
+                            or source.mount.startswith(root + "/")
+                            or root.startswith(source.mount + "/")
+                        ),
+                        None,
+                    )
+                    if clash is not None:
+                        raise SourceError(
+                            f"source {source.repository!r} mounted at {source.mount} "
+                            f"overlaps the step's own path {clash}"
+                        )
+                if git_sources:
+                    sources_staging_dir = tempfile.mkdtemp(prefix="hegemony-sources-")
+                    tree = os.path.join(sources_staging_dir, "tree")
+                    staged_sources = await stage_sources(services, ctx.run_id, git_sources, tree)
+                    linked = await source_links.enter_async_context(
+                        open_source_links(services, ctx.run_id, git_sources, tree)
+                    )
+                    staged_sources = [*staged_sources, *linked.sources]
+                    source_extra_hosts = dict(linked.extra_hosts)
+                    sources_tar = os.path.join(sources_staging_dir, "sources.tar")
+                    await asyncio.to_thread(
+                        _write_sources_tar, sources_tar, tree, [s.mount for s in git_sources]
+                    )
+                    logger.info(
+                        "Sources provisioned",
+                        extra={
+                            "run_id": ctx.run_id,
+                            "step_id": ctx.step_id,
+                            "step_run_id": ctx.step_run_id,
+                            "sources": [s.as_output() for s in staged_sources],
+                        },
+                    )
+            except Exception as e:
+                logger.warning(
+                    "Failed to provision sources",
+                    extra={
+                        "run_id": ctx.run_id,
+                        "step_id": ctx.step_id,
+                        "step_run_id": ctx.step_run_id,
+                        "error": str(e),
+                    },
+                )
+                return HandlerResult(
+                    success=False,
+                    error=f"Failed to provision sources: {e}",
+                    summary="Source provisioning failed",
                 )
 
             # 4. Best-effort snapshot of completed step outputs for filesystem access.
@@ -2493,7 +2665,7 @@ class RunContainerHandler(BaseHandler):
                 docker_network=runtime.docker_network,
                 docker_mac=runtime.docker_mac,
                 handler_id=job.handler_id,
-                extra_hosts=job.extra_hosts,
+                extra_hosts={**source_extra_hosts, **job.extra_hosts},
                 stop_grace_seconds=stop_grace,
             )
             # 8. Create the container
@@ -2523,6 +2695,12 @@ class RunContainerHandler(BaseHandler):
             root_dirs_staging_dir = os.path.join(root_dirs_staging_parent, "root")
             os.mkdir(root_dirs_staging_dir)
             os.chmod(root_dirs_staging_dir, 0o755)
+            read_only_root = (
+                _normalize_container_root(config.get("shared_path"), "/shared")
+                if (shared_workspace_path or shared_workspace_volume)
+                and _bool_setting(config.get("shared_read_only"), False)
+                else None
+            )
             for container_root in {
                 attachments_path,
                 artifacts_path,
@@ -2530,6 +2708,13 @@ class RunContainerHandler(BaseHandler):
                 step_outputs_path,
                 working_dir,
             }:
+                # The copy cannot write under a read-only shared workspace; a
+                # folder there is one an earlier step made (docker's -w makes
+                # it otherwise).
+                if read_only_root and _is_within_directory(
+                    read_only_root, posixpath.normpath(container_root.strip())
+                ):
+                    continue
                 _stage_container_root_dir(root_dirs_staging_dir, container_root)
             # The step writes the files to harvest, as whatever user its image
             # runs as.
@@ -2577,6 +2762,24 @@ class RunContainerHandler(BaseHandler):
                         success=False,
                         error=f"Failed to copy attachments into container: {cp_proc.stderr[:500]}",
                         summary="Attachment provisioning failed",
+                    )
+
+            if sources_tar:
+                # A tar stream with only each mount's own tree: docker creates
+                # missing parents (0755) and leaves the image's folders, and /,
+                # as they are.
+                cp_proc = await self._run_docker(
+                    docker_bin,
+                    ["cp", "-", f"{container_name}:/"],
+                    env=docker_env,
+                    timeout=max(deadline - time.monotonic(), 1),
+                    stdin_path=sources_tar,
+                )
+                if cp_proc.returncode != 0:
+                    return HandlerResult(
+                        success=False,
+                        error=f"Failed to copy Git sources into container: {cp_proc.stderr[:500]}",
+                        summary="Source provisioning failed",
                     )
 
             if step_outputs_staging_dir and any(os.scandir(step_outputs_staging_dir)):
@@ -3060,6 +3263,7 @@ class RunContainerHandler(BaseHandler):
                 skipped_artifacts=len(skipped_generated_artifacts),
                 collected=collected,
                 collect_errors=collect_errors,
+                sources=[source.as_output() for source in staged_sources],
                 image_digest=image_digest,
                 image_id=image_id,
                 image_local_id=identity.local_id,
@@ -3118,45 +3322,59 @@ class RunContainerHandler(BaseHandler):
                     stop.result()
                 except (Exception, asyncio.CancelledError) as e:
                     logger.warning(f"Cleanup: graceful stop of {container_name} failed: {e!r}")
-            # Best-effort cleanup
+            # Best-effort cleanup. The local cleanup sits in a finally: a cancelled step
+            # still revokes its links and removes its staging folders.
             try:
-                await self._force_remove_container(
-                    docker_bin, container_name, docker_host=docker_host
-                )
-            except Exception as e:
-                logger.warning(f"Cleanup: container removal failed: {e}")
+                try:
+                    await self._force_remove_container(
+                        docker_bin, container_name, docker_host=docker_host
+                    )
+                except Exception as e:
+                    logger.warning(f"Cleanup: container removal failed: {e}")
+            finally:
+                try:
+                    await source_links.aclose()
+                except Exception as e:
+                    # Each link expires on its own, and the run's end ends it anyway.
+                    logger.warning(f"Cleanup: source link revocation failed: {e}")
 
-            try:
-                if staging_dir and os.path.exists(staging_dir):
-                    shutil.rmtree(staging_dir, ignore_errors=True)
-            except Exception as e:
-                logger.warning(f"Cleanup: workspace removal failed: {e}")
+                try:
+                    if staging_dir and os.path.exists(staging_dir):
+                        shutil.rmtree(staging_dir, ignore_errors=True)
+                except Exception as e:
+                    logger.warning(f"Cleanup: workspace removal failed: {e}")
 
-            try:
-                if artifact_staging_dir and os.path.exists(artifact_staging_dir):
-                    shutil.rmtree(artifact_staging_dir, ignore_errors=True)
-            except Exception as e:
-                logger.warning(f"Cleanup: artifact staging removal failed: {e}")
+                try:
+                    if artifact_staging_dir and os.path.exists(artifact_staging_dir):
+                        shutil.rmtree(artifact_staging_dir, ignore_errors=True)
+                except Exception as e:
+                    logger.warning(f"Cleanup: artifact staging removal failed: {e}")
 
-            try:
-                if generated_artifacts_staging_dir and os.path.exists(
-                    generated_artifacts_staging_dir
-                ):
-                    shutil.rmtree(generated_artifacts_staging_dir, ignore_errors=True)
-            except Exception as e:
-                logger.warning(f"Cleanup: generated artifact staging removal failed: {e}")
+                try:
+                    if generated_artifacts_staging_dir and os.path.exists(
+                        generated_artifacts_staging_dir
+                    ):
+                        shutil.rmtree(generated_artifacts_staging_dir, ignore_errors=True)
+                except Exception as e:
+                    logger.warning(f"Cleanup: generated artifact staging removal failed: {e}")
 
-            try:
-                if step_outputs_staging_dir and os.path.exists(step_outputs_staging_dir):
-                    shutil.rmtree(step_outputs_staging_dir, ignore_errors=True)
-            except Exception as e:
-                logger.warning(f"Cleanup: step outputs staging removal failed: {e}")
+                try:
+                    if step_outputs_staging_dir and os.path.exists(step_outputs_staging_dir):
+                        shutil.rmtree(step_outputs_staging_dir, ignore_errors=True)
+                except Exception as e:
+                    logger.warning(f"Cleanup: step outputs staging removal failed: {e}")
 
-            try:
-                if root_dirs_staging_parent and os.path.exists(root_dirs_staging_parent):
-                    shutil.rmtree(root_dirs_staging_parent, ignore_errors=True)
-            except Exception as e:
-                logger.warning(f"Cleanup: container root staging removal failed: {e}")
+                try:
+                    if sources_staging_dir:
+                        remove_staging(sources_staging_dir)
+                except Exception as e:
+                    logger.warning(f"Cleanup: Git sources staging removal failed: {e}")
+
+                try:
+                    if root_dirs_staging_parent and os.path.exists(root_dirs_staging_parent):
+                        shutil.rmtree(root_dirs_staging_parent, ignore_errors=True)
+                except Exception as e:
+                    logger.warning(f"Cleanup: container root staging removal failed: {e}")
 
             await _safe_emit_progress(
                 "Cleanup complete",
@@ -4076,6 +4294,7 @@ class RunContainerHandler(BaseHandler):
         *,
         env: dict[str, str],
         timeout: float,
+        stdin_path: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
         """Run one docker CLI call with captured text output.
 
@@ -4087,13 +4306,23 @@ class RunContainerHandler(BaseHandler):
         """
 
         def _invoke() -> subprocess.CompletedProcess[str]:
-            return subprocess.run(
-                [docker_bin, *args],
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                env=env,
-            )
+            if stdin_path is None:
+                return subprocess.run(
+                    [docker_bin, *args],
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                    env=env,
+                )
+            with open(stdin_path, "rb") as stdin:
+                return subprocess.run(
+                    [docker_bin, *args],
+                    stdin=stdin,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                    env=env,
+                )
 
         return await asyncio.to_thread(_invoke)
 

@@ -297,3 +297,148 @@ async def test_shell_execute_skips_emission_when_transport_streams():
     assert _output_events(events) == []
     # The transcript still lands in evidence artifacts.
     assert any(e.get("kind") == "cli_output" for e in result.evidence)
+
+
+def _windows_services(runs: list[str]):
+    class _WindowsShell:
+        remote_os = "windows"
+
+        async def run(self, command, *, timeout=None):
+            runs.append(command)
+            return SimpleNamespace(command=command, exit_code=0, stdout="ok", stderr="")
+
+        async def close(self):
+            return None
+
+    class _Services:
+        async def open_shell(self, device, **kwargs):
+            return _WindowsShell()
+
+    return cast(HandlerServices, _Services())
+
+
+async def test_shell_execute_on_windows_encodes_powershell_lines():
+    from hegemony_steps_shell.execute import ShellExecuteHandler
+
+    runs: list[str] = []
+    ctx = _ctx(
+        [],
+        config={"commands": ["Get-Service W32Time"], "shell": "pwsh", "env": {"A": "1"}},
+        target_roles=["primary"],
+        target_devices_by_role={"primary": [DEVICE]},
+        services=_windows_services(runs),
+    )
+    result = await ShellExecuteHandler().execute(ctx)
+    assert result.success is True
+    assert runs[0].startswith("pwsh -NoProfile -NonInteractive -EncodedCommand ")
+
+
+async def test_shell_execute_on_windows_refuses_env_for_cmd_before_running():
+    from hegemony_steps_shell.execute import ShellExecuteHandler
+
+    runs: list[str] = []
+    ctx = _ctx(
+        [],
+        config={"commands": ["echo %A%"], "env": {"A": "x & del *"}},
+        config_source={"commands": ["echo %A%"]},
+        target_roles=["primary"],
+        target_devices_by_role={"primary": [DEVICE]},
+        services=_windows_services(runs),
+    )
+    result = await ShellExecuteHandler().execute(ctx)
+    assert result.success is False
+    assert "cannot take Environment Variables safely" in (result.error or "")
+    assert runs == []
+
+
+async def test_shell_execute_on_windows_refuses_a_cmd_line_that_had_a_value():
+    from hegemony_steps_shell.execute import ShellExecuteHandler
+
+    runs: list[str] = []
+    ctx = _ctx(
+        [],
+        # The value rendered with POSIX quotes, which cmd.exe ignores: the
+        # second line would run "del *".
+        config={"commands": ["hostname", "echo 'x & del *'"]},
+        config_source={"commands": ["hostname", "echo {{ inputs.name | quote }}"]},
+        target_roles=["primary"],
+        target_devices_by_role={"primary": [DEVICE]},
+        services=_windows_services(runs),
+    )
+    result = await ShellExecuteHandler().execute(ctx)
+    assert result.success is False
+    assert "commands line 2 has a {{ }} value, and the host runs Windows" in (result.error or "")
+    # Refused before the first line went out.
+    assert runs == []
+
+
+async def test_shell_execute_on_windows_runs_cmd_lines_written_without_values():
+    from hegemony_steps_shell.execute import ShellExecuteHandler
+
+    runs: list[str] = []
+    ctx = _ctx(
+        [],
+        config={"commands": ["hostname", "ipconfig /all"]},
+        config_source={"commands": ["hostname", "ipconfig /all"]},
+        target_roles=["primary"],
+        target_devices_by_role={"primary": [DEVICE]},
+        services=_windows_services(runs),
+    )
+    result = await ShellExecuteHandler().execute(ctx)
+    assert result.success is True
+    assert runs == ["hostname", "ipconfig /all"]
+
+
+async def test_shell_execute_on_windows_refuses_cmd_lines_a_host_cannot_show_as_written():
+    from hegemony_steps_shell.execute import ShellExecuteHandler
+
+    runs: list[str] = []
+    ctx = _ctx(
+        [],
+        # A platform from before config_source sends only the rendered lines.
+        config={"commands": ["hostname"]},
+        target_roles=["primary"],
+        target_devices_by_role={"primary": [DEVICE]},
+        services=_windows_services(runs),
+    )
+    result = await ShellExecuteHandler().execute(ctx)
+    assert result.success is False
+    assert "cannot be checked for {{ }} values: upgrade the platform" in (result.error or "")
+    assert runs == []
+
+
+async def test_shell_execute_checks_cmd_lines_only_on_windows():
+    from hegemony_steps_shell.execute import ShellExecuteHandler
+
+    class _PosixShell:
+        async def run(self, command, *, timeout=None):
+            runs.append(command)
+            return SimpleNamespace(command=command, exit_code=0, stdout="ok", stderr="")
+
+        async def close(self):
+            return None
+
+    class _Services:
+        async def open_shell(self, device, **kwargs):
+            return _PosixShell()
+
+    runs: list[str] = []
+    ctx = _ctx(
+        [],
+        config={"commands": ["echo 'x & del *'"]},
+        config_source={"commands": ["echo {{ inputs.name | quote }}"]},
+        target_roles=["primary"],
+        target_devices_by_role={"primary": [DEVICE]},
+        services=cast(HandlerServices, _Services()),
+    )
+    result = await ShellExecuteHandler().execute(ctx)
+    assert result.success is True
+    assert runs == ["echo 'x & del *'"]
+
+
+def test_shell_steps_ask_for_their_command_lines_as_written():
+    from hegemony_steps_shell.execute import ShellExecuteHandler
+    from hegemony_steps_shell.wait_for import ShellWaitForHandler
+
+    assert ShellExecuteHandler.config_source_keys == frozenset({"commands"})
+    assert ShellWaitForHandler.config_source_keys == frozenset({"command"})

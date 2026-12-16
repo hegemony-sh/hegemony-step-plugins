@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+// SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// A small configuration model the NETCONF integration tests change and read
+// back. scripts/run_device_integration.py installs it in the netopeer2
+// container before the tests run.
+module hegemony-it {
+  yang-version 1.1;
+  namespace "urn:hegemony:it";
+  prefix hit;
+
+  container system {
+    leaf hostname {
+      type string;
+    }
+    leaf contact {
+      type string;
+    }
+    list vlan {
+      key "id";
+      leaf id {
+        type uint16 {
+          range "1..4094";
+        }
+      }
+      leaf name {
+        type string;
+      }
+    }
+  }
+}

@@ -1,0 +1,143 @@
+# SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+# SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Integration (Jira Cloud, ServiceNow)
+
+# The Jira and ServiceNow steps (and their approval providers) against a real Jira
+# Cloud site and a real ServiceNow instance, which cannot run in a container:
+# tests/integration/external/test_ext_jira_integration.py and
+# test_ext_servicenow_integration.py, whose docstrings say what each account needs.
+# Each run creates issues and change requests and deletes them again. Modelled on
+# hegemony-inventory-plugins' integration-jira.yml and integration-servicenow.yml.
+#
+# The credentials live in the `integration-saas` environment, which only `main` may
+# use, so a pull request's code never sees them. So this runs on `main` only:
+# nightly and by hand. Until a service's secrets are set its job skips with a
+# notice. The variables are named HEGEMONY_IT_STEPS_* so they do not clash with the
+# inventory providers' test accounts in the same environment.
+
+on:
+  schedule:
+    - cron: "11 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-external-saas
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.14"
+
+jobs:
+  jira:
+    name: Jira (cloud)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: integration-saas
+    env:
+      UV_PYTHON: "3.14"
+      HEGEMONY_IT_STEPS_JIRA_URL: ${{ vars.HEGEMONY_IT_STEPS_JIRA_URL }}
+      HEGEMONY_IT_STEPS_JIRA_PROJECT: ${{ vars.HEGEMONY_IT_STEPS_JIRA_PROJECT || 'HSTEP' }}
+      HEGEMONY_IT_STEPS_JIRA_STATUS: ${{ vars.HEGEMONY_IT_STEPS_JIRA_STATUS || 'In Progress' }}
+    steps:
+      - name: Check the account is configured
+        id: configured
+        env:
+          HEGEMONY_IT_STEPS_JIRA_EMAIL: ${{ secrets.HEGEMONY_IT_STEPS_JIRA_EMAIL }}
+          HEGEMONY_IT_STEPS_JIRA_API_TOKEN: ${{ secrets.HEGEMONY_IT_STEPS_JIRA_API_TOKEN }}
+        run: |
+          if [ -z "$HEGEMONY_IT_STEPS_JIRA_URL" ] || [ -z "$HEGEMONY_IT_STEPS_JIRA_EMAIL" ] || [ -z "$HEGEMONY_IT_STEPS_JIRA_API_TOKEN" ]; then
+            echo "::notice::Jira step tests skipped: set the HEGEMONY_IT_STEPS_JIRA_URL variable and the HEGEMONY_IT_STEPS_JIRA_EMAIL and HEGEMONY_IT_STEPS_JIRA_API_TOKEN secrets in the integration-saas environment"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        if: steps.configured.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        if: steps.configured.outputs.ready == 'true'
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        if: steps.configured.outputs.ready == 'true'
+        uses: astral-sh/setup-uv@5a095e7a2014a4212f075830d4f7277575a9d098 # v7
+        with:
+          version: "0.9.28"
+
+      - name: Install dependencies
+        if: steps.configured.outputs.ready == 'true'
+        run: uv sync --frozen --all-packages
+
+      - name: Run integration tests
+        if: steps.configured.outputs.ready == 'true'
+        env:
+          HEGEMONY_IT_STEPS_JIRA_EMAIL: ${{ secrets.HEGEMONY_IT_STEPS_JIRA_EMAIL }}
+          HEGEMONY_IT_STEPS_JIRA_API_TOKEN: ${{ secrets.HEGEMONY_IT_STEPS_JIRA_API_TOKEN }}
+        run: >-
+          uv run pytest tests/integration/external/test_ext_jira_integration.py
+          -m integration -v --tb=short
+
+  servicenow:
+    name: ServiceNow (developer instance)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: integration-saas
+    env:
+      UV_PYTHON: "3.14"
+      HEGEMONY_IT_STEPS_SERVICENOW_URL: ${{ vars.HEGEMONY_IT_STEPS_SERVICENOW_URL }}
+    steps:
+      - name: Check the account is configured
+        id: configured
+        env:
+          HEGEMONY_IT_STEPS_SERVICENOW_USERNAME: ${{ secrets.HEGEMONY_IT_STEPS_SERVICENOW_USERNAME }}
+          HEGEMONY_IT_STEPS_SERVICENOW_PASSWORD: ${{ secrets.HEGEMONY_IT_STEPS_SERVICENOW_PASSWORD }}
+        run: |
+          if [ -z "$HEGEMONY_IT_STEPS_SERVICENOW_URL" ] || [ -z "$HEGEMONY_IT_STEPS_SERVICENOW_USERNAME" ] || [ -z "$HEGEMONY_IT_STEPS_SERVICENOW_PASSWORD" ]; then
+            echo "::notice::ServiceNow step tests skipped: set the HEGEMONY_IT_STEPS_SERVICENOW_URL variable and the HEGEMONY_IT_STEPS_SERVICENOW_USERNAME and HEGEMONY_IT_STEPS_SERVICENOW_PASSWORD secrets in the integration-saas environment"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        if: steps.configured.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        if: steps.configured.outputs.ready == 'true'
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        if: steps.configured.outputs.ready == 'true'
+        uses: astral-sh/setup-uv@5a095e7a2014a4212f075830d4f7277575a9d098 # v7
+        with:
+          version: "0.9.28"
+
+      - name: Install dependencies
+        if: steps.configured.outputs.ready == 'true'
+        run: uv sync --frozen --all-packages
+
+      - name: Run integration tests
+        if: steps.configured.outputs.ready == 'true'
+        env:
+          HEGEMONY_IT_STEPS_SERVICENOW_USERNAME: ${{ secrets.HEGEMONY_IT_STEPS_SERVICENOW_USERNAME }}
+          HEGEMONY_IT_STEPS_SERVICENOW_PASSWORD: ${{ secrets.HEGEMONY_IT_STEPS_SERVICENOW_PASSWORD }}
+        run: >-
+          uv run pytest tests/integration/external/test_ext_servicenow_integration.py
+          -m integration -v --tb=short

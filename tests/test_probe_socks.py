@@ -462,6 +462,14 @@ class TestSocksProxyParsing:
         assert "s3cr3t" not in str(exc_info.value)
         assert "socks5" in str(exc_info.value)
 
+    def test_value_without_a_scheme_separator_is_not_echoed(self) -> None:
+        # Without "://" the whole value is what precedes it, password included.
+        for value in ("user:s3cr3t@dind:1080", "socks5:/user:s3cr3t@dind:1080", "s3cr3t"):
+            with pytest.raises(SocksError) as exc_info:
+                parse_socks_proxy(value)
+            assert "s3cr3t" not in str(exc_info.value), value
+            assert "socks5" in str(exc_info.value)
+
     def test_out_of_range_port_is_rejected(self) -> None:
         with pytest.raises(SocksError):
             parse_socks_proxy("socks5://dind:99999")

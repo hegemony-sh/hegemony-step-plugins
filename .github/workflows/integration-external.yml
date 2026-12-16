@@ -1,0 +1,271 @@
+# SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+# SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Integration (external systems)
+
+# The steps that call an outside system, against a real one that runs in Docker:
+# http.request against go-httpbin (HTTP and HTTPS), git.commit against Gitea (git
+# runs in the step's runner image through the real container runner), secret.write
+# against OpenBao and Vault dev servers, the GLPI steps and approval provider
+# against GLPI from its official images with MariaDB beside it, and the NetBox steps against NetBox from a
+# source checkout with PostgreSQL and Redis as service containers, as in
+# hegemony-inventory-plugins' integration-netbox.yml. None needs a secret, so a
+# fork's pull request runs them like any other. scripts/run_integration_external.py
+# and scripts/run_netbox_integration.py do the work, the same scripts the
+# `task test:integration:*` tasks run locally. Jira Cloud and ServiceNow run in
+# integration-external-saas.yml.
+#
+# The pinned versions run on every push to `main`, nightly and by hand. A pull
+# request runs only the jobs its changes can affect
+# (scripts/integration_scope_external.py). The nightly run also tries each
+# server's newest release, so a release that breaks a step shows up before a user
+# meets it; when it passes, add it to the pinned list.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "37 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer commit supersedes a pull request's run. A run on main, the nightly or a
+  # manual run is a result of its own, so each gets its own group.
+  group: >-
+    integration-external-${{ github.event_name == 'pull_request'
+    && format('pr-{0}', github.event.pull_request.number)
+    || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHON_VERSION: "3.14"
+  # uv reads UV_PYTHON; keep it equal to PYTHON_VERSION, as ci.yml does.
+  UV_PYTHON: "3.14"
+  # NetBox's own interpreter: every supported release runs on 3.12.
+  NETBOX_PYTHON_VERSION: "3.12"
+
+jobs:
+  # Which jobs this run needs: on a pull request, those its changes can affect;
+  # otherwise all of them. Also which NetBox versions.
+  changes:
+    name: Choose integration jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      http: ${{ steps.scope.outputs.http }}
+      git: ${{ steps.scope.outputs.git }}
+      secret: ${{ steps.scope.outputs.secret }}
+      netbox: ${{ steps.scope.outputs.netbox }}
+      glpi: ${{ steps.scope.outputs.glpi }}
+      netbox-versions: ${{ steps.netbox.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+          # A pull request checks out its merge commit; the first parent is the
+          # base branch, so the two commits give exactly the request's changes.
+          # --no-renames lists both sides of a move.
+          fetch-depth: 2
+
+      - name: Choose the jobs
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git diff --name-only --no-renames HEAD^1 HEAD | python3 scripts/integration_scope_external.py >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/integration_scope_external.py --all >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
+      - name: Pinned NetBox versions, plus the newest release on the nightly run
+        id: netbox
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        # The newest patch of each supported minor, the list
+        # hegemony-inventory-plugins' integration-netbox.yml tests. Drop a minor when
+        # NetBox stops fixing it.
+        run: |
+          pinned='["v4.3.7","v4.4.10","v4.5.10","v4.6.10","v4.7.7"]'
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            latest=$(git ls-remote --tags --refs https://github.com/netbox-community/netbox.git 'v*' \
+              | awk -F/ '{print $3}' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+            matrix=$(python3 -c 'import json,sys; v=json.loads(sys.argv[1]); l=sys.argv[2]; print(json.dumps(v + ([l] if l and l not in v else [])))' "$pinned" "$latest")
+          else
+            matrix="$pinned"
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "NetBox versions: $matrix"
+
+  docker:
+    name: ${{ matrix.service }} ${{ matrix.image }}
+    needs: changes
+    if: >-
+      needs.changes.outputs.http == 'true'
+      || needs.changes.outputs.git == 'true'
+      || needs.changes.outputs.secret == 'true'
+      || needs.changes.outputs.glpi == 'true'
+    # GitHub-hosted on purpose, not vars.CI_RUNNER: the jobs need Docker, and a
+    # fork's pull request must not run on the self-hosted host (see ci.yml).
+    runs-on: ubuntu-latest
+    # GLPI installs itself into its empty database first, which takes a few minutes.
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # `job` is the scope script's job; `latest` entries run nightly and by hand.
+        include:
+          - { job: http, service: http, image: "ghcr.io/mccutchen/go-httpbin:2.26.0" }
+          - { job: http, service: http, image: "ghcr.io/mccutchen/go-httpbin:latest", latest: true }
+          - { job: git, service: git, image: "gitea/gitea:1.24" }
+          - { job: git, service: git, image: "gitea/gitea:1.25" }
+          - { job: git, service: git, image: "gitea/gitea:latest", latest: true }
+          - { job: secret, service: openbao, image: "openbao/openbao:2.7" }
+          - { job: secret, service: vault, image: "hashicorp/vault:1.21" }
+          - { job: secret, service: openbao, image: "openbao/openbao:latest", latest: true }
+          - { job: secret, service: vault, image: "hashicorp/vault:latest", latest: true }
+          # The newest patch of each GLPI release line, the list
+          # hegemony-inventory-plugins' integration-glpi.yml tests.
+          - { job: glpi, service: glpi, image: "ghcr.io/glpi-project/glpi:10.0.28" }
+          - { job: glpi, service: glpi, image: "ghcr.io/glpi-project/glpi:11.0.14" }
+          - { job: glpi, service: glpi, image: "ghcr.io/glpi-project/glpi:12.0.3" }
+          - { job: glpi, service: glpi, image: "ghcr.io/glpi-project/glpi:latest", latest: true }
+    steps:
+      - name: Check this entry is needed
+        id: needed
+        env:
+          WANTED: ${{ needs.changes.outputs[matrix.job] }}
+          LATEST: ${{ matrix.latest || false }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          run=$WANTED
+          if [ "$LATEST" = "true" ] && [ "$EVENT_NAME" != "schedule" ] && [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        if: steps.needed.outputs.run == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        if: steps.needed.outputs.run == 'true'
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        if: steps.needed.outputs.run == 'true'
+        uses: astral-sh/setup-uv@5a095e7a2014a4212f075830d4f7277575a9d098 # v7
+        with:
+          version: "0.9.28"
+
+      - name: Install dependencies
+        if: steps.needed.outputs.run == 'true'
+        run: uv sync --frozen --all-packages
+
+      - name: Run integration tests
+        if: steps.needed.outputs.run == 'true'
+        env:
+          SERVICE: ${{ matrix.service }}
+          IMAGE: ${{ matrix.image }}
+        run: uv run python scripts/run_integration_external.py "$SERVICE" --image "$IMAGE"
+
+  netbox:
+    name: NetBox ${{ matrix.netbox }}
+    needs: changes
+    if: needs.changes.outputs.netbox == 'true'
+    # GitHub-hosted on purpose, not vars.CI_RUNNER (see above).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        netbox: ${{ fromJSON(needs.changes.outputs.netbox-versions) }}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: netbox
+          POSTGRES_PASSWORD: netbox
+          POSTGRES_DB: netbox
+        options: >-
+          --health-cmd "pg_isready -U netbox -d netbox"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+        ports:
+          - 5432:5432
+      redis:
+        image: redis:7
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+        ports:
+          - 6379:6379
+    env:
+      DB_HOST: localhost
+      # Fixed host ports: job-level env cannot read job.services, and a hosted
+      # runner has nothing else on them.
+      DB_PORT: "5432"
+      REDIS_HOST: localhost
+      REDIS_PORT: "6379"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - name: Check out NetBox ${{ matrix.netbox }}
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          repository: netbox-community/netbox
+          ref: ${{ matrix.netbox }}
+          path: .netbox
+          persist-credentials: false
+
+      - name: Set up Python for NetBox
+        id: netbox-python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: ${{ env.NETBOX_PYTHON_VERSION }}
+
+      - name: Install NetBox's requirements
+        env:
+          NETBOX_PYTHON: ${{ steps.netbox-python.outputs.python-path }}
+        # psycopg[c] needs a compiler and libpq headers; the binary wheel is the same
+        # driver, prebuilt.
+        run: |
+          sed -E -i 's/^psycopg\[c([],])/psycopg[binary\1/' .netbox/requirements.txt
+          "$NETBOX_PYTHON" -m venv "$RUNNER_TEMP/netbox-venv"
+          "$RUNNER_TEMP/netbox-venv/bin/python" -m pip install --quiet -r .netbox/requirements.txt
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@5a095e7a2014a4212f075830d4f7277575a9d098 # v7
+        with:
+          version: "0.9.28"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      - name: Run integration tests
+        run: >-
+          uv run python scripts/run_netbox_integration.py
+          --empty-database netbox
+          --netbox .netbox
+          --netbox-python "$RUNNER_TEMP/netbox-venv/bin/python"

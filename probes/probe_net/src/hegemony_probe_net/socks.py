@@ -85,7 +85,8 @@ def parse_socks_proxy(value: str) -> SocksProxy:
     text = value.strip()
     scheme, separator, authority = text.partition("://")
     if not separator or scheme not in ("socks5", "socks5h"):
-        raise SocksError(f"unsupported socks_proxy scheme {scheme!r} (use socks5:// or socks5h://)")
+        # Without "://" the "scheme" is the whole value, password included.
+        raise SocksError("unsupported socks_proxy scheme (use socks5:// or socks5h://)")
     userinfo, _, hostport = authority.rpartition("@")
     host, _, port_text = hostport.rpartition(":")
     # An IPv6 proxy is written bracketed (socks5://[fd00::1]:1080); the dial

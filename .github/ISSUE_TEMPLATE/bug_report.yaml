@@ -25,7 +25,7 @@ body:
     id: python-version
     attributes:
       label: Python version
-      placeholder: "3.12"
+      placeholder: "3.14"
     validations:
       required: true
   - type: textarea

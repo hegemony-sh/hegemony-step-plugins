@@ -12,6 +12,7 @@ and closed before the checksum, and the commands the host was told to run.
 
 from __future__ import annotations
 
+import base64
 import shlex
 from contextlib import asynccontextmanager
 from typing import Any, cast
@@ -888,3 +889,286 @@ def test_a_host_before_tags_reports_its_metadata_as_the_attributes():
     assert details["tags"] == {}
     assert details["attributes"] == {"version": "17.06.01"}
     assert details["metadata"] == {"version": "17.06.01"}
+
+
+# --- Windows hosts (WinRM) ----------------------------------------------------
+
+WIN_DIR = "C:\\Deploy"
+
+
+def _script(command: str) -> str:
+    """The PowerShell a ``powershell -EncodedCommand`` line runs."""
+    words = command.split()
+    assert words[:4] == ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand"]
+    assert len(words) == 5, "nothing but the encoded script may be on the line"
+    return base64.b64decode(words[4]).decode("utf-16-le")
+
+
+def _windows_program(script: str) -> str:
+    if "HttpWebRequest" in script:
+        return "download"
+    if "Get-FileHash" in script:
+        return "hash"
+    if "IO.File]::Move" in script:
+        return "move"
+    if "-PathType Container" in script:
+        return "is-dir"
+    if "-PathType Leaf" in script:
+        return "is-file"
+    if "Remove-Item" in script:
+        return "remove"
+    raise AssertionError(f"unexpected script: {script}")
+
+
+class FakeWindowsShell(FakeShell):
+    remote_os = "windows"
+
+    async def run(self, command: str, *, timeout: float | None = None) -> ShellResult:
+        name = self.device["name"]
+        script = _script(command)
+        program = _windows_program(script)
+        self.services.events.append(f"{program}:{name}")
+        self.services.commands.append(
+            {"device": name, "command": command, "script": script, "timeout": timeout}
+        )
+        answer = self.services.answers.get((name, program))
+        if isinstance(answer, Exception):
+            raise answer
+        if answer is not None:
+            return ShellResult(command, *answer)
+        if program == "hash":
+            return ShellResult(command, 0, f"{SHA256}\r\n", "")
+        if program == "is-dir":
+            return ShellResult(command, 1, "", "")
+        return ShellResult(command, 0, "", "")
+
+
+class FakeWindowsServices(FakeServices):
+    async def open_shell(self, device: dict[str, Any], **kwargs: Any) -> FakeShell:
+        self.shells.append({"device": device["name"], **kwargs})
+        self.events.append(f"shell:{device['name']}")
+        shell_class = FakeWindowsShell if device.get("platform") == "windows" else FakeShell
+        return shell_class(self, device)
+
+
+def _windows_device(name: str = "win1") -> dict[str, Any]:
+    return {**_device(name), "platform": "windows"}
+
+
+def _scripts(services: FakeServices, device: str = "win1") -> list[str]:
+    return [entry["script"] for entry in services.commands if entry["device"] == device]
+
+
+@pytest.mark.asyncio
+async def test_a_windows_host_downloads_verifies_and_moves_the_file_with_powershell():
+    services = FakeWindowsServices()
+
+    result, _ = await _run(
+        services, {"file_ids": [FILE_ID], "dest_dir": WIN_DIR}, [_windows_device()]
+    )
+
+    assert result.success is True, result.error
+    dest = f"{WIN_DIR}\\{FILENAME}"
+    part = f"{dest}.0a1b2c3d.part"
+    link = f"{BASE}/dl/hgm_run_token1/{FILENAME}"
+    assert services.events == [
+        "shell:win1",
+        "open:1",
+        "is-dir:win1",
+        "download:win1",
+        "close:1",
+        "hash:win1",
+        "move:win1",
+        "is-file:win1",
+        "close-shell:win1",
+    ]
+    is_dir, download, checksum, move, is_file = _scripts(services)
+    assert f"Test-Path -LiteralPath '{dest}' -PathType Container" in is_dir
+    assert f"[Net.HttpWebRequest]::Create('{link}')" in download
+    assert "$request.AllowAutoRedirect = $false" in download
+    assert "$request.Timeout = 3600000" in download
+    assert f"[IO.File]::Open('{part}', 'CreateNew', 'Write')" in download
+    assert f"Get-FileHash -LiteralPath '{part}' -Algorithm SHA256" in checksum
+    assert f"$source = '{part}'; $dest = '{dest}'" in move
+    assert f"Test-Path -LiteralPath '{dest}' -PathType Leaf" in is_file
+    assert services.commands[1]["timeout"] == 3615
+    assert result.output["dest_path"] == dest
+    assert result.output["verified"] is True
+    [artifact] = result.evidence
+    assert artifact["content_json"]["dest_path"] == dest
+
+
+@pytest.mark.asyncio
+async def test_windows_values_stay_literals_and_never_reach_cmd_exe():
+    services = FakeWindowsServices()
+    directory = "C:\\Users\\O'Brien & co\\%TEMP%"
+
+    result, _ = await _run(
+        services, {"file_ids": [FILE_ID], "dest_dir": directory}, [_windows_device()]
+    )
+
+    assert result.success is True, result.error
+    [is_dir, *_] = _scripts(services)
+    assert "'C:\\Users\\O''Brien & co\\%TEMP%\\" in is_dir
+    for entry in services.commands:
+        assert "O'Brien" not in entry["command"]
+        assert "%TEMP%" not in entry["command"]
+
+
+@pytest.mark.asyncio
+async def test_a_windows_host_refuses_a_posix_destination_before_any_link():
+    services = FakeWindowsServices()
+
+    result, _ = await _run(services, {"file_ids": [FILE_ID]}, [_windows_device()])
+
+    assert result.success is False
+    assert "the host runs Windows, and /var/tmp is not a Windows path" in (result.error or "")
+    assert services.opened == []
+    assert services.commands == []
+
+
+@pytest.mark.asyncio
+async def test_a_linux_host_refuses_a_windows_destination():
+    services = FakeWindowsServices()
+
+    result, _ = await _run(services, {"file_ids": [FILE_ID], "dest_dir": WIN_DIR})
+
+    assert result.success is False
+    assert "is a Windows path, and the host does not run Windows" in (result.error or "")
+    assert services.opened == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name",
+    ["a:stream.bin", "app?.zip", "trailing.", "a\\b.bin", "NUL", "con.txt", "Com1.log", "lpt9"],
+)
+async def test_a_windows_host_refuses_a_name_windows_does_not_allow(name):
+    services = FakeWindowsServices(filename=name)
+
+    result, _ = await _run(
+        services, {"file_ids": [FILE_ID], "dest_dir": WIN_DIR}, [_windows_device()]
+    )
+
+    assert result.success is False
+    assert "character Windows does not allow" in (result.error or "")
+    assert not any("download" in event for event in services.events)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["console.txt", "nullable.bin", "com10.log", "aux-1.zip"])
+async def test_a_windows_host_takes_names_that_only_start_like_a_device(name):
+    services = FakeWindowsServices(filename=name)
+
+    result, _ = await _run(
+        services, {"file_ids": [FILE_ID], "dest_dir": WIN_DIR}, [_windows_device()]
+    )
+
+    assert result.success is True, result.error
+
+
+@pytest.mark.asyncio
+async def test_a_windows_destination_filename_windows_does_not_allow_is_refused():
+    services = FakeWindowsServices()
+
+    result, _ = await _run(
+        services,
+        {"file_ids": [FILE_ID], "dest_dir": WIN_DIR, "dest_filename": "a|b.zip"},
+        [_windows_device()],
+    )
+
+    assert result.success is False
+    assert "a|b.zip is not a file name Windows allows" in (result.error or "")
+    assert services.opened == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_windows_download_names_the_cause_without_the_link():
+    services = FakeWindowsServices()
+    link = f"{BASE}/dl/hgm_run_token1/{FILENAME}"
+    services.answers[("win1", "download")] = (
+        1,
+        "",
+        f"Exception calling GetResponse: the remote server returned an error: (404) {link}",
+    )
+
+    result, _ = await _run(
+        services, {"file_ids": [FILE_ID], "dest_dir": WIN_DIR}, [_windows_device()]
+    )
+
+    assert result.success is False
+    error = result.error or ""
+    assert "the download exited 1" in error and "(404)" in error
+    assert link not in error
+    assert services.events[-2:] == ["remove:win1", "close-shell:win1"]
+    assert f"'{WIN_DIR}\\{FILENAME}.0a1b2c3d.part'" in _scripts(services)[-1]
+
+
+@pytest.mark.asyncio
+async def test_a_windows_checksum_mismatch_removes_the_download():
+    services = FakeWindowsServices()
+    services.answers[("win1", "hash")] = (0, "00" * 32 + "\r\n", "")
+
+    result, _ = await _run(
+        services, {"file_ids": [FILE_ID], "dest_dir": WIN_DIR}, [_windows_device()]
+    )
+
+    assert result.success is False
+    assert "SHA-256 does not match" in (result.error or "")
+    assert "move:win1" not in services.events
+    assert "remove:win1" in services.events
+
+
+@pytest.mark.asyncio
+async def test_a_windows_host_without_get_filehash_is_told_what_it_needs():
+    services = FakeWindowsServices()
+    services.answers[("win1", "hash")] = (1, "", "The term 'Get-FileHash' is not recognized")
+
+    result, _ = await _run(
+        services, {"file_ids": [FILE_ID], "dest_dir": WIN_DIR}, [_windows_device()]
+    )
+
+    assert result.success is False
+    assert "it needs PowerShell 4 or later (Get-FileHash)" in (result.error or "")
+
+
+@pytest.mark.asyncio
+async def test_a_windows_directory_at_the_destination_is_refused_before_the_download():
+    services = FakeWindowsServices()
+    services.answers[("win1", "is-dir")] = (0, "", "")
+
+    result, _ = await _run(
+        services, {"file_ids": [FILE_ID], "dest_dir": WIN_DIR}, [_windows_device()]
+    )
+
+    assert result.success is False
+    assert "is a directory on the host" in (result.error or "")
+    assert "download:win1" not in services.events
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("directory", ["C:\\", "C:/Deploy/", "\\\\fileserver\\share\\drop\\"])
+async def test_windows_destinations_join_with_a_backslash(directory):
+    services = FakeWindowsServices()
+
+    result, _ = await _run(
+        services, {"file_ids": [FILE_ID], "dest_dir": directory}, [_windows_device()]
+    )
+
+    assert result.success is True, result.error
+    expected = directory.rstrip("/").rstrip("\\") + "\\" + FILENAME
+    assert result.output["dest_path"] == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("directory", ["C:", "Deploy\\in", "\\\\server-only"])
+async def test_a_relative_windows_directory_is_refused_before_connecting(directory):
+    services = FakeWindowsServices()
+
+    result, _ = await _run(
+        services, {"file_ids": [FILE_ID], "dest_dir": directory}, [_windows_device()]
+    )
+
+    assert result.success is False
+    assert "must be an absolute path" in (result.error or "")
+    assert services.shells == []

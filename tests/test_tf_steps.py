@@ -32,6 +32,7 @@ from hegemony_step_sdk import (
     HandlerServices,
     StateBackendAccess,
 )
+from hegemony_step_sdk.trust import CONTAINER_CA_BUNDLE
 from hegemony_steps_container.pull_progress import EnginePullUnsupported
 from hegemony_steps_container.runner import ContainerJobResult
 from hegemony_steps_tf.apply import (
@@ -215,11 +216,15 @@ def test_public_outputs_leave_out_oversized_values_without_calling_them_sensitiv
 # ── scripts ──────────────────────────────────────────────────────────────────
 
 
+#: The real runner, kept before any test patches ``subprocess.run``.
+_REAL_RUN = subprocess.run
+
+
 def _assert_parses(script: str) -> None:
     """The generated script is valid sh (a quoting slip shows only at run time)."""
     if shutil.which("sh") is None:
         pytest.skip("no sh")
-    done = subprocess.run(["sh", "-n"], input=script, text=True, capture_output=True)
+    done = _REAL_RUN(["sh", "-n"], input=script, text=True, capture_output=True)
     assert done.returncode == 0, done.stderr
 
 
@@ -421,6 +426,31 @@ def test_keyed_resource_instances_can_be_targeted_and_replaced():
 def test_plan_validation_reads_rendered_plan_modes(config):
     """A templated switch rendered as "false" is off, as the plan runs with it."""
     assert TfPlanHandler().validate_config({"state_name": "core", **config}) == []
+
+
+def test_a_templated_state_name_is_checked_once_rendered():
+    """Saving accepts net-{{ inputs.site }}; the rendered name meets the rules."""
+    assert TfPlanHandler().validate_config({"state_name": "net-{{ inputs.site }}"}) == []
+    assert TfPlanHandler().validate_config({"state_name": "{{ inputs.state }}"}) == []
+    assert TfPlanHandler().validate_config({"state_name": "net core"}) != []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("rendered", "message"),
+    [
+        ("net-../core", "'state_name' is required"),
+        ("{{ inputs.site }}", "still contains a template"),
+        ("", "'state_name' is required"),
+    ],
+)
+async def test_a_state_name_that_renders_badly_touches_no_state(monkeypatch, rendered, message):
+    services = _Services()
+    _install_docker(monkeypatch, out={"plan-exitcode": b"0"}, events=services.events)
+    result = await TfPlanHandler().execute(_ctx({"state_name": rendered}, services))
+    assert result.success is False
+    assert message in (result.error or ""), result.error
+    assert services.opened == []
 
 
 def test_plan_validation_accepts_defaults():
@@ -685,6 +715,24 @@ async def test_a_refresh_only_plan_names_the_drift(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("keep", "shared", "kept"),
+    [(True, True, True), (True, False, False), (False, True, False)],
+)
+async def test_plan_keeps_the_json_plan_only_when_asked_and_shared(monkeypatch, keep, shared, kept):
+    state = _install_docker(
+        monkeypatch,
+        out={"plan-exitcode": b"2", "plan.txt": b"Plan: 1 to add.\n", PLAN_JSON_FILE: _PLAN_JSON},
+    )
+    config = {"state": "ephemeral", "keep_json_plan": keep}
+    result = await TfPlanHandler().execute(_ctx(config, _Services(), shared=shared))
+    assert result.success is True, result.error
+    copy = f"cp {PLAN_JSON_FILE} plan.json"
+    assert (copy in state["roots"][RUN_SCRIPT]) is kept
+    assert result.output["json_plan"] == ("/shared/tf/plan/plan.json" if kept else "")
+
+
+@pytest.mark.asyncio
 async def test_a_broken_json_plan_still_reports_changes(monkeypatch):
     """Changes come from the detailed exit code: a JSON plan that cannot be read
     costs the counts, never the has_changes a later approval depends on."""
@@ -798,6 +846,145 @@ async def test_plan_step_without_backend_block_fails(monkeypatch):
     result = await TfPlanHandler().execute(_ctx({"state": "backend"}, _Services()))
     assert result.success is False
     assert "no backend block" in (result.error or "")
+
+
+@pytest.mark.parametrize(
+    ("config", "message"),
+    [
+        ({"git_credentials": {"git.example.com": "ghp_plaintexttoken"}}, "secret reference"),
+        ({"git_credentials": {"https://git.example.com": "vault://g/t"}}, "host name"),
+        ({"git_credentials": {"git.example.com:99999": "vault://g/t"}}, "host name"),
+    ],
+)
+def test_plan_validation_rejects_unsafe_git_access(config, message):
+    errors = TfPlanHandler().validate_config({"state_name": "core", **config})
+    assert any(message in error for error in errors), errors
+
+
+def test_plan_validation_accepts_git_access():
+    config = {
+        "state_name": "core",
+        "git_credentials": {
+            "git.example.com": "{{ secret('vault://orgs/acme/secrets/git/token') }}",
+            "deploy@git.internal:8443": "vault://orgs/acme/secrets/git/other",
+        },
+    }
+    assert TfPlanHandler().validate_config(config) == []
+
+
+@pytest.mark.asyncio
+async def test_plan_hands_git_its_logins_outside_the_workspace(monkeypatch):
+    services = _Services()
+    state = _install_docker(monkeypatch, out={"plan-exitcode": b"0"})
+    config = {
+        "state": "ephemeral",
+        "git_credentials": {"deploy@git.internal:8443": "vault://orgs/acme/secrets/git/tok"},
+    }
+
+    async def resolve(ref: str | None, *, source: str) -> str | None:
+        return "tok/en+1"
+
+    monkeypatch.setattr(services, "resolve_secret_ref", resolve)
+    result = await TfPlanHandler().execute(_ctx(config, services))
+
+    assert result.success is True, result.error
+    roots = state["roots"]
+    assert (
+        roots["/hegemony/tf/git/credentials"] == "https://deploy:tok%2Fen%2B1@git.internal:8443\n"
+    )
+    # Nothing secret reaches the shared workspace, the container's metadata or the script.
+    assert not any(path.startswith("/shared") for path in roots)
+    create = next(call for call in state["calls"] if call[1] == "create")
+    assert not any("tok/en" in part for part in create)
+    script = roots[RUN_SCRIPT]
+    assert "tok/en" not in script
+    # The logins are in place before init fetches the modules.
+    assert script.index("export GIT_CONFIG_COUNT=2") < script.index(" init ")
+    assert "chmod 600 /tmp/hegemony-tf-git/credentials" in script
+    assert "GIT_SSH_COMMAND" not in script
+    # The helper list is reset first, so a helper from the image's git config
+    # is never handed the logins.
+    assert "export GIT_CONFIG_KEY_0=credential.helper\nexport GIT_CONFIG_VALUE_0=\n" in script
+    assert "export GIT_CONFIG_VALUE_1='store --file=" in script
+    # Gone again before validate and plan run providers; the root-owned staged
+    # copies are removed best effort, as a non-root image cannot.
+    for cleanup in (
+        "rm -rf /tmp/hegemony-tf-git\n",
+        "rm -rf /hegemony/tf/git 2>/dev/null || true",
+        "unset GIT_CONFIG_COUNT",
+        "unset GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1",
+    ):
+        assert script.index(" init ") < script.index(cleanup) < script.index(" validate ")
+    _assert_parses(script)
+
+
+def test_plan_without_git_access_sets_none():
+    script = build_plan_script(
+        TfPlanConfig.model_validate({"state_name": "core"}),
+        workdir="/shared/tf/plan",
+        has_vars=False,
+        has_secret_vars=False,
+    )
+    assert "credential.helper" not in script
+    assert "hegemony-tf-git" not in script
+
+
+_ORG_PEM = "-----BEGIN CERTIFICATE-----\nT1JHIENB\n-----END CERTIFICATE-----\n"
+
+
+class _TrustingServices(_Services):
+    trust_error: str = ""
+
+    async def trusted_ca_certificates(self) -> str:
+        if self.trust_error:
+            raise RuntimeError(self.trust_error)
+        return _ORG_PEM
+
+
+def _create_env(state: dict[str, Any]) -> list[str]:
+    create = next(call for call in state["calls"] if call[1] == "create")
+    return [create[i + 1] for i, part in enumerate(create) if part in ("-e", "--env")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handler", ["plan", "apply"])
+async def test_tf_steps_can_trust_the_organization_cas(monkeypatch, handler):
+    services = _TrustingServices(_plan_output())
+    state = _install_docker(monkeypatch, out={"plan-exitcode": b"0", "plan.txt": b"No changes.\n"})
+    if handler == "plan":
+        ctx = _ctx({"state": "ephemeral", "trusted_cas": True}, services)
+        result = await TfPlanHandler().execute(ctx)
+    else:
+        ctx = _ctx({"plan_step": "plan", "trusted_cas": True}, services, step_id="apply")
+        result = await TfApplyHandler().execute(ctx)
+
+    assert result.success is True, result.error
+    assert _ORG_PEM in state["roots"][CONTAINER_CA_BUNDLE]
+    assert f"SSL_CERT_FILE={CONTAINER_CA_BUNDLE}" in _create_env(state)
+    # Git ignores SSL_CERT_FILE when it fetches git::https:// modules.
+    assert f"GIT_SSL_CAINFO={CONTAINER_CA_BUNDLE}" in _create_env(state)
+
+
+@pytest.mark.asyncio
+async def test_tf_steps_trust_only_their_image_by_default(monkeypatch):
+    state = _install_docker(monkeypatch, out={"plan-exitcode": b"0"})
+    result = await TfPlanHandler().execute(_ctx({"state": "ephemeral"}, _TrustingServices()))
+    assert result.success is True, result.error
+    assert CONTAINER_CA_BUNDLE not in state["roots"]
+    assert not any(item.startswith("SSL_CERT_FILE=") for item in _create_env(state))
+
+
+@pytest.mark.asyncio
+async def test_a_tf_step_that_cannot_load_the_cas_does_not_run(monkeypatch):
+    services = _TrustingServices()
+    services.trust_error = "trust store unavailable"
+    state = _install_docker(monkeypatch, out={"plan-exitcode": b"0"})
+    result = await TfPlanHandler().execute(
+        _ctx({"state": "ephemeral", "trusted_cas": True}, services)
+    )
+    assert result.success is False
+    assert "Could not load the organization's trusted CAs" in (result.error or "")
+    assert not any(call[1] == "create" for call in state["calls"])
 
 
 @pytest.mark.asyncio
@@ -1993,7 +2180,12 @@ def test_handler_metadata():
     assert TfApplyHandler.handler_id == "tf.apply"
     # Secret fields reach the handler as written, so a secret whose value looks
     # like a reference is never resolved twice.
-    assert TfPlanHandler.raw_config_keys == {"secret_vars", "secret_env", "state_encryption_key"}
+    assert TfPlanHandler.raw_config_keys == {
+        "secret_vars",
+        "secret_env",
+        "state_encryption_key",
+        "git_credentials",
+    }
     assert TfApplyHandler.raw_config_keys == {"secret_env", "state_encryption_key"}
 
 

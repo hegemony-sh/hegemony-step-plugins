@@ -38,6 +38,7 @@ from hegemony_steps_ansible.inventory import (
 from hegemony_steps_ansible.playbook import (
     CALLBACK_DIR,
     DEFAULT_IMAGE,
+    EXTRA_VARS_FILE,
     INVENTORY_FILE,
     KEYS_DIR,
     MAX_ERROR_MESSAGE_CHARS,
@@ -69,6 +70,7 @@ from hegemony_steps_ansible.results import (
 )
 from hegemony_steps_container.pull_progress import EnginePullUnsupported
 from hegemony_steps_container.runner import MAX_COLLECTED_BYTES
+from hegemony_steps_container.streams import strip_ansi
 
 
 def _device(name: str, **extra: Any) -> dict[str, Any]:
@@ -533,8 +535,17 @@ def test_ansible_env_leaves_the_repository_ansible_cfg_alone():
         "ANSIBLE_HOST_KEY_AUTO_ADD",
         "ANSIBLE_LIBSSH_HOST_KEY_AUTO_ADD",
         "ANSIBLE_PARAMIKO_HOST_KEY_AUTO_ADD",
+        "ANSIBLE_FORCE_COLOR",
     }
     assert "ANSIBLE_CALLBACKS_ENABLED" not in env
+
+
+def test_ansible_env_forces_color_unless_the_step_env_chooses():
+    """The container has no terminal, so Ansible prints color only when forced."""
+    config = AnsiblePlaybookConfig.model_validate({"playbook": "p.yml"})
+    assert _ansible_env(config, {})["ANSIBLE_FORCE_COLOR"] == "True"
+    for name in ("ANSIBLE_FORCE_COLOR", "ANSIBLE_NOCOLOR", "NO_COLOR"):
+        assert "ANSIBLE_FORCE_COLOR" not in _ansible_env(config, {name: "1"})
 
 
 @pytest.mark.parametrize(
@@ -592,6 +603,67 @@ def test_run_script_quotes_untrusted_values():
     assert "--limit 'a;rm -rf /'" in script
 
 
+def test_the_login_password_can_be_the_sudo_password_on_servers():
+    server = build_inventory({"s": [_device("srv", platform="linux")]}).hosts[0]
+    creds = DeviceCredentials(username="u", password="login-pw", enable_password="e")
+    variables, _ = credential_host_vars(server, creds, 0, "off", True)
+    assert variables["ansible_become_password"] == "login-pw"
+    # The playbook decides where to become.
+    assert "ansible_become" not in variables
+    off, _ = credential_host_vars(server, creds, 0, "off")
+    assert "ansible_become_password" not in off
+
+
+def test_network_devices_keep_their_enable_password_for_become():
+    router = build_inventory({"r": [_device("r1")]}).hosts[0]
+    creds = DeviceCredentials(username="u", password="login-pw", enable_password="en-1")
+    variables, _ = credential_host_vars(router, creds, 0, "off", True)
+    assert variables["ansible_become_password"] == "en-1"
+    without_enable, _ = credential_host_vars(
+        router, DeviceCredentials(username="u", password="login-pw"), 0, "off", True
+    )
+    assert "ansible_become_password" not in without_enable
+
+
+def test_syntax_check_and_extra_vars_files_reach_the_command():
+    config = AnsiblePlaybookConfig.model_validate(
+        {
+            "playbook": "site.yml",
+            "syntax_check": True,
+            "extra_vars_files": ["vars/prod.yml", "/sources/repo/vars/common.json"],
+        }
+    )
+    script = build_run_script(config, has_extra_vars=True, has_secrets=False, vault_files={})
+    command = script.strip().splitlines()[-1]
+    assert "--syntax-check" in command
+    files = "-e @/attachments/vars/prod.yml -e @/sources/repo/vars/common.json"
+    # The files first: the step's own extra variables win over them.
+    assert f"{files} -e @{EXTRA_VARS_FILE}" in command
+
+
+def test_galaxy_servers_replace_the_configured_list_for_the_install():
+    config = AnsiblePlaybookConfig.model_validate(
+        {
+            "playbook": "site.yml",
+            "requirements_file": "requirements.yml",
+            "galaxy_servers": {
+                "hub": "https://hub.example.com/api/galaxy/",
+                "pub": "https://galaxy.ansible.com/",
+            },
+        }
+    )
+    env = _ansible_env(config, {})
+    assert env["ANSIBLE_GALAXY_SERVER_LIST"] == "hub,pub"
+    assert env["ANSIBLE_GALAXY_SERVER_HUB_URL"] == "https://hub.example.com/api/galaxy/"
+    assert not any(name.endswith("_TOKEN") for name in env)
+    script = build_run_script(
+        config, has_extra_vars=False, has_secrets=False, vault_files={}, has_galaxy_tokens=True
+    )
+    # The tokens are read in a subshell around ansible-galaxy, not for the play.
+    assert "( . /hegemony/ansible/galaxy.env; ansible-galaxy install -r " in script
+    assert "galaxy.env" not in script.strip().splitlines()[-1]
+
+
 # ── validation ───────────────────────────────────────────────────────────────
 
 
@@ -607,6 +679,42 @@ def test_run_script_quotes_untrusted_values():
         ({"playbook": "site.yml", "image": "/tmp/img"}, "Invalid image reference"),
         ({"playbook": "site.yml", "egress_mode": "allow-listed"}, "egress_allow"),
         ({"playbook": "site.yml", "forks": 0}, "forks"),
+        ({"playbook": "site.yml", "extra_vars_files": ["../x.yml"]}, "'..'"),
+        ({"playbook": "site.yml", "extra_vars_files": ["/etc/x.yml"]}, "Git sources"),
+        ({"playbook": "site.yml", "syntax_check": True, "check_mode": True}, "combined"),
+        (
+            {
+                "playbook": "s.yml",
+                "requirements_file": "r.yml",
+                "galaxy_servers": {"a-b": "https://x/"},
+            },
+            "'galaxy_servers' name",
+        ),
+        (
+            {
+                "playbook": "s.yml",
+                "requirements_file": "r.yml",
+                "galaxy_servers": {"hub": "http://x/"},
+            },
+            "https:// URL",
+        ),
+        (
+            {
+                "playbook": "s.yml",
+                "requirements_file": "r.yml",
+                "galaxy_servers": {"hub": "https://x/", "HUB": "https://y/"},
+            },
+            "letter case",
+        ),
+        ({"playbook": "s.yml", "galaxy_servers": {"hub": "https://x/"}}, "requirements file"),
+        (
+            {
+                "playbook": "s.yml",
+                "requirements_file": "r.yml",
+                "galaxy_tokens": {"hub": "vault://t"},
+            },
+            "names no server",
+        ),
     ],
 )
 def test_validate_config_rejects(config, message):
@@ -962,10 +1070,11 @@ def _install_docker(
     collect_returncode: int = 0,
     pull_stdout: str = "",
     version: bytes | None = b"ansible-playbook [core 2.19.13]\n  config file = None\n",
+    stdout: bytes = b"PLAY RECAP\n",
 ) -> dict[str, Any]:
     """Fake docker. ``collected`` is the results file the play left (None:
     none), ``version`` what ``ansible-playbook --version`` printed (None: no
-    file)."""
+    file), ``stdout`` what the play printed."""
     state: dict[str, Any] = {"roots": {}, "calls": []}
     monkeypatch.setattr(
         "hegemony_steps_container.run.stream_pull",
@@ -1005,7 +1114,7 @@ def _install_docker(
     async def fake_exec(*argv, **kwargs):
         proc = AsyncMock()
         proc.stdout = AsyncMock()
-        proc.stdout.read = AsyncMock(side_effect=[b"PLAY RECAP\n", b""])
+        proc.stdout.read = AsyncMock(side_effect=[stdout, b""])
         proc.stderr = AsyncMock()
         proc.stderr.read = AsyncMock(return_value=b"")
         proc.wait = AsyncMock(return_value=exit_code)
@@ -1096,6 +1205,33 @@ async def test_playbook_step_end_to_end(monkeypatch):
     assert "changed" in per_device["ansible_r1"]["content_text"]
     assert "boom" in per_device["ansible_r2"]["content_text"]
     assert any(e["kind"] == "container_output" for e in result.evidence)
+
+
+@pytest.mark.asyncio
+async def test_stored_container_output_has_no_color_escapes(monkeypatch):
+    """Color is forced for the live log; the stored output is plain text."""
+    state = _install_docker(
+        monkeypatch,
+        collected=_results_json({}),
+        exit_code=0,
+        stdout=b"\x1b[0;32mok: [r1]\x1b[0m\n\x1b]0;title\x07PLAY RECAP\n",
+    )
+    result = await AnsiblePlaybookHandler().execute(_ctx({"playbook": "site.yml"}, [_device("r1")]))
+
+    create = next(call for call in state["calls"] if call[1] == "create")
+    assert "ANSIBLE_FORCE_COLOR=True" in create
+    stored = next(e for e in result.evidence if e["kind"] == "container_output")
+    assert stored["content_text"] == "ok: [r1]\nPLAY RECAP\n"
+    assert stored["content_json"]["stdout"] == "ok: [r1]\nPLAY RECAP\n"
+
+
+def test_strip_ansi_takes_out_every_kind_of_escape():
+    assert strip_ansi("\x1b[1;31mred\x1b[0m \x1b[2K\x1b(Bplain\x1b]0;t\x1b\\\tend") == (
+        "red plain\tend"
+    )
+    assert strip_ansi("no escapes [32m") == "no escapes [32m"
+    # String controls go with their payload, private CSI sequences whole.
+    assert strip_ansi("A\x1bP$qm\x1b\\B\x1b_apc\x07C\x1b[>0cD") == "ABCD"
 
 
 @pytest.mark.asyncio
@@ -1357,6 +1493,46 @@ async def test_a_play_without_results_fails_rather_than_report_no_changes(monkey
 
 
 @pytest.mark.asyncio
+async def test_a_syntax_check_succeeds_without_play_results(monkeypatch):
+    _install_docker(monkeypatch, collected=None, exit_code=0)
+    result = await AnsiblePlaybookHandler().execute(
+        _ctx({"playbook": "site.yml", "syntax_check": True}, [_device("r1")])
+    )
+    assert result.success is True, result.error
+    assert result.summary == "site.yml: syntax OK"
+    assert result.output["syntax_check"] is True
+    assert result.output["changed"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_failed_syntax_check_fails_the_step(monkeypatch):
+    _install_docker(monkeypatch, collected=None, exit_code=4)
+    result = await AnsiblePlaybookHandler().execute(
+        _ctx({"playbook": "site.yml", "syntax_check": True}, [_device("r1")])
+    )
+    assert result.success is False
+    assert result.summary == "site.yml: syntax check failed"
+
+
+@pytest.mark.asyncio
+async def test_galaxy_tokens_are_staged_in_a_file_not_the_container_env(monkeypatch):
+    state = _install_docker(monkeypatch, collected=_results_json({}), exit_code=0)
+    config = {
+        "playbook": "site.yml",
+        "requirements_file": "requirements.yml",
+        "galaxy_servers": {"hub": "https://hub.example.com/api/galaxy/"},
+        "galaxy_tokens": {"hub": "vault://orgs/acme/secrets/ansible/hub-token"},
+    }
+    result = await AnsiblePlaybookHandler().execute(_ctx(config, [_device("r1")]))
+    assert result.success is True, result.error
+    galaxy_env = state["roots"]["/hegemony/ansible/galaxy.env"]
+    assert galaxy_env == "export ANSIBLE_GALAXY_SERVER_HUB_TOKEN=resolved-hub-token\n"
+    create = next(call for call in state["calls"] if call[1] == "create")
+    assert not any("resolved-hub-token" in part for part in create)
+    assert "ANSIBLE_GALAXY_SERVER_HUB_URL=https://hub.example.com/api/galaxy/" in create
+
+
+@pytest.mark.asyncio
 async def test_results_that_could_not_be_copied_out_say_so(monkeypatch):
     _install_docker(monkeypatch, collected=_results_json({}), exit_code=0, collect_returncode=1)
     result = await AnsiblePlaybookHandler().execute(_ctx({"playbook": "site.yml"}, [_device("r1")]))
@@ -1459,7 +1635,13 @@ def test_handler_metadata():
     assert handler.handler_id == "ansible.playbook"
     assert handler.container_backed is True
     # Secret fields reach the handler as written (never resolved twice).
-    assert handler.raw_config_keys == {"secrets", "group_secrets", "vault_password", "vault_ids"}
+    assert handler.raw_config_keys == {
+        "secrets",
+        "group_secrets",
+        "vault_password",
+        "vault_ids",
+        "galaxy_tokens",
+    }
     assert handler.targeting.roles is True and handler.targeting.ips is False
 
 

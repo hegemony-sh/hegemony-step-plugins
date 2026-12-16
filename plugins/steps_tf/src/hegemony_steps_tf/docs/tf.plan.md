@@ -18,7 +18,11 @@ Docker-in-Docker sandbox, under the flow's egress policy.
 
 Add the `.tf` files (and their `.terraform.lock.hcl`) to the flow's
 attachments and set Configuration folder to their folder, or leave it empty
-for the attachments root. Variables are `NAME=value` lines that may use
+for the attachments root. A configuration kept in a registered Git
+repository needs no attachments: add the repository under Sources (see
+`container.run`) and set Configuration folder, and any variable files, to
+absolute paths inside its mount, such as `/sources/infra/core`. The run pins
+the source to one commit when it starts. Variables are `NAME=value` lines that may use
 templates such as `{{ inputs.service_name }}`; a value that is a JSON list or
 object, or `true` or `false`, is passed as that type, and anything else,
 numbers included, as a string (the tool converts it to a number variable). Secret variables are always passed as
@@ -45,7 +49,7 @@ State decides where the state lives:
   the run until the run applies or ends: meanwhile other runs and people
   cannot lock or change it (they wait, or fail after their Lock timeout,
   naming the run), so the plan stays valid however long an approval takes.
-  Every other flow using the state waits that long. A plan with no changes
+  A plan with no changes
   ends the hold at once, since there is nothing to apply; when the platform
   cannot end it, the hold may last until the run ends, and the summary says
   so. A plan that fails after its tool started ends the hold as well, if
@@ -60,12 +64,41 @@ State decides where the state lives:
 - `ephemeral`: local state that lives only for this run, for tests and
   demos.
 
+State name may be a template, such as `network-{{ inputs.site }}`: the step
+checks the rendered name against the same rules before it opens any state.
+Whoever starts the run then picks the state, so use a choice input.
+
 With a State encryption key (OpenTofu only), OpenTofu encrypts the state and
 the saved plan before writing them anywhere.
 
+## Private Modules And Internal CAs
+
+For private Git modules over HTTPS (`git::https://`), set **Git HTTPS
+credentials** (`HOST=token reference`, user `x-access-token` unless written
+as `user@host`). Private `git::ssh://` modules are not supported yet. Git
+reads them from a private folder only while init runs; they never
+reach the plan or the modules' `.git` folders, and are redacted. A non-root
+image cannot delete the staged copies, which stay readable until the run ends.
+
+**Trust the organization's CAs** (on both steps) adds the CAs from Settings,
+Trusted CAs, to the worker's trust store in `/hegemony/ca/ca-bundle.pem` and
+points `SSL_CERT_FILE` and `GIT_SSL_CAINFO` at it, for registries, mirrors
+and provider APIs behind an internal CA. It replaces the image's own store,
+so it is off by default.
+
+Offline, mirror the providers into your own
+image (`tofu providers mirror providers`) and set Image to it:
+
+```dockerfile
+FROM ghcr.io/hegemony-sh/opentofu-runner:0.69
+COPY providers/ /usr/share/tf-providers/
+RUN printf 'provider_installation {\n filesystem_mirror { path = "/usr/share/tf-providers" }\n direct { exclude = ["*/*"] }\n}\n' > /etc/tf-cli.hcl
+ENV TF_CLI_CONFIG_FILE=/etc/tf-cli.hcl
+```
+
 ## The Image
 
-OpenTofu runs in `ghcr.io/hegemony-sh/opentofu-runner:0.59` by default:
+OpenTofu runs in `ghcr.io/hegemony-sh/opentofu-runner:0.69` by default:
 OpenTofu 1.12 on Alpine Linux, with git and an SSH client for
 module sources, built from `images/opentofu-runner` in the plugin repository.
 `tofu` is compiled there from the OpenTofu release's source, with Go libraries
@@ -75,8 +108,7 @@ newest patch release.
 Terraform runs in HashiCorp's `hashicorp/terraform` image at an exact
 version, Terraform 1.16 today.
 
-Neither default names the tool's version where a flow author sets it, so every
-run reports it: `steps.NODE_ID.output.tool_version` is the version the tool
+Every run reports the tool's version: `steps.NODE_ID.output.tool_version` is the version the tool
 itself printed, such as `1.12.6`, and the plan artifact ends with it. The
 OpenTofu image also carries it in its `sh.hegemony.opentofu.version` label. A
 patch release of the plugins may bring a newer patch release of the same
@@ -87,7 +119,7 @@ minor release of the plugins, and its changelog names it.
 To choose the OpenTofu series yourself, set **OpenTofu version**: `default`
 (the series above), `1.12` or `1.13`. Each named series is the same image
 built from that OpenTofu release, published as
-`ghcr.io/hegemony-sh/opentofu-runner:0.59-tofu1.13` and so on. A step that
+`ghcr.io/hegemony-sh/opentofu-runner:0.69-tofu1.13` and so on. A step that
 names a series stays on it when a later release of the plugins moves the
 default, and still gets that series' patch releases; a series is withdrawn
 only with a minor release, and a step that names a withdrawn one fails its
@@ -98,7 +130,7 @@ other version, or for Terraform, set Image; it replaces OpenTofu version, so
 set only one of the two.
 
 Image replaces either default; it needs a POSIX `sh` with `timeout` and
-`sha256sum` (as BusyBox and coreutils have) and must run as root, since the step writes the
+`sha256sum` and must run as root, since the step writes the
 run's shared workspace. An image in a registry that needs a login pulls with
 the organization's registry credential for that host, stored once by an
 admin; the step itself needs no login settings.
@@ -128,9 +160,8 @@ and fails before it starts its container when the image it pulled has
 another one. When the ID cannot be read (on Docker's containerd image store,
 when the image's registry does not answer the manifest lookup, although the
 pull itself worked) the plan records it empty, and its apply refuses to run:
-plan again. The sandbox daemon's own ID of the image is in the metrics as
-`image_local_id`, for the record only: on the containerd store it differs
-between an image and its copy in the platform registry, so it is not compared.
+plan again. The sandbox daemon's own ID of the image, `image_local_id` in the metrics,
+is for the record only and is not compared.
 
 ## Applying The Plan
 
@@ -156,6 +187,16 @@ per execution, so `tf.plan` and `tf.apply` cannot be in the body of a loop
 with parallel iterations (the flow is refused when saved). A sequential loop
 works: each iteration plans and applies before the next one plans.
 
+## Checks Before Apply
+
+With **Keep the JSON plan**, the step also leaves the plan as JSON in its
+working directory; `json_plan` gives the path (empty without a shared
+workspace). A `container.run` step between plan and apply, with shared
+affinity and **Shared workspace read-only**, can then check it (conftest) or
+scan the code (TFLint, Trivy, Checkov); its non-zero exit fails the step, so
+`tf.apply` never runs. The file holds every value in clear text, secrets
+included, readable only by root; it is deleted when the run ends.
+
 ## Output
 
 The readable plan is kept as a `plan_<step id>.txt` artifact; values the
@@ -170,8 +211,8 @@ the changed resource addresses with their actions under `resource_changes`
 still cover all), changed `output_changes` names, `drift` (resources changed
 outside the configuration), and a `summary` line such as
 `Plan: +3 ~1 -0`. A refresh-only plan changes no resource, so its summary
-names the drift instead, such as `Plan: +0 ~0 -0 (3 drifted)`. Resource values are never kept: the
-tool's JSON plan carries them in clear. `outputs` holds the configuration's
+names the drift instead, such as `Plan: +0 ~0 -0 (3 drifted)`. Resource values are never in the
+output: the tool's JSON plan carries them in clear. `outputs` holds the configuration's
 non-sensitive output values as the state held them when the plan was made
 (before its changes), and `sensitive_outputs` the names of the others; a
 `tf.apply` of a plan without changes returns these. Failing to read them does
@@ -184,7 +225,7 @@ for the apply. `image` is the image the plan ran, `image_digest`
 the same image by digest (empty when it has none), and `image_id` its ID
 (empty when the sandbox daemon did not report it).
 
-Every key, for the variable picker and later steps:
+Every key, for later steps:
 `steps.NODE_ID.output.handler`, `steps.NODE_ID.output.has_changes`,
 `steps.NODE_ID.output.summary`, the counts `steps.NODE_ID.output.add`,
 `steps.NODE_ID.output.change`, `steps.NODE_ID.output.destroy`,
@@ -193,16 +234,13 @@ Every key, for the variable picker and later steps:
 `steps.NODE_ID.output.forget`, `steps.NODE_ID.output.resource_changes`,
 `steps.NODE_ID.output.resource_changes_truncated`,
 `steps.NODE_ID.output.output_changes`, `steps.NODE_ID.output.drift`,
-`steps.NODE_ID.output.engine`, `steps.NODE_ID.output.tool_version` (the
-version that tool reported, empty when it reported none),
+`steps.NODE_ID.output.engine`, `steps.NODE_ID.output.tool_version`,
 `steps.NODE_ID.output.image`,
 `steps.NODE_ID.output.image_digest`, `steps.NODE_ID.output.image_id`,
-`steps.NODE_ID.output.cache_image` (the step's **Cache image** setting, which
-`tf.apply` reuses; it does not say whether a cache was used), `steps.NODE_ID.output.plan_sha256`, `steps.NODE_ID.output.state`
-(managed, backend or ephemeral), `steps.NODE_ID.output.state_name` (the
-managed state's name, empty otherwise), `steps.NODE_ID.output.state_held`,
-`steps.NODE_ID.output.working_dir`, `steps.NODE_ID.output.apply_ready`
-(whether `tf.apply` can apply the saved plan), `steps.NODE_ID.output.outputs`
+`steps.NODE_ID.output.cache_image` (the Cache image setting), `steps.NODE_ID.output.plan_sha256`, `steps.NODE_ID.output.state`,
+`steps.NODE_ID.output.state_name`, `steps.NODE_ID.output.state_held`,
+`steps.NODE_ID.output.working_dir`, `steps.NODE_ID.output.json_plan`,
+`steps.NODE_ID.output.apply_ready`, `steps.NODE_ID.output.outputs`
 and `steps.NODE_ID.output.sensitive_outputs`. The counts, the change lists and
 `drift` are missing when the JSON plan could not be read.
 

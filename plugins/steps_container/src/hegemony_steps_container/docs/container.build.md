@@ -53,6 +53,12 @@ text files, so the context holds text only, and files arrive without an
 executable bit: use `COPY --chmod=0755` for scripts. A flow synced from git
 brings its attachments, and so its build context, from the repository.
 
+The context can come from a registered Git repository instead: Git source
+takes one entry with the repository, a ref (blank for the repository's
+branch) and a folder (blank for the whole tree). The run pins it to one
+commit when it starts. Build context folder is then a folder inside that
+source, and the files keep their executable bit.
+
 Build arguments are `NAME=value` lines for the Dockerfile's `ARG`
 instructions; values may use templates such as `{{ inputs.version }}`. Build
 arguments end up in the image's history, so never put a credential there.

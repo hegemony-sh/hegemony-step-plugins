@@ -66,7 +66,7 @@ import time
 import uuid
 from collections import deque
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -82,7 +82,11 @@ from hegemony_step_sdk import (
     ImageBuild,
     ImageCache,
     OutputField,
+    SourceError,
     StepKind,
+    parse_sources,
+    remove_staging,
+    stage_sources,
 )
 
 from . import run as _run
@@ -571,6 +575,18 @@ class BuildImageConfig(BaseModel):
         ),
         json_schema_extra={"x_placeholder": "images/netbox-sync"},
     )
+    sources: list[dict[str, Any]] | None = Field(
+        default=None,
+        title="Source",
+        description=(
+            "Build from a folder of a registered Git repository or a file repository "
+            "instead of the flow attachments: one entry with kind (git or file), "
+            "repository, ref (Git only; blank for the repository's branch) and path. The "
+            "run pins it to one commit, or each file to its checksum, when it starts. The "
+            "build context folder is then a folder inside it."
+        ),
+        json_schema_extra={"x_widget": "git-sources", "x_advanced": True, "x_col_span": 2},
+    )
     dockerfile: str = Field(
         default="Dockerfile",
         title="Dockerfile",
@@ -876,6 +892,16 @@ _OUTPUT_FIELDS = (
 )
 
 
+def _context_description(sources: list[dict[str, Any]] | None, context_dir: str) -> str:
+    """Where the build context came from, for the step's log and evidence."""
+    if sources:
+        (source,) = parse_sources(sources)
+        ref = f"@{source.ref}" if source.ref else ""
+        folder = "/".join(p for p in (source.path, context_dir) if p)
+        return f"Git source {source.repository}{ref}:{folder or '/'}"
+    return f"attachments/{context_dir}" if context_dir else "the attachments root"
+
+
 class BuildImageHandler(BaseHandler):
     """Build an image from flow attachments; push it to a registry, or keep it in the sandbox."""
 
@@ -914,6 +940,14 @@ class BuildImageHandler(BaseHandler):
             error = tag_error(f"tags[{index}]", tag, allow_template=allow_templates)
             if error:
                 errors.append(error)
+        try:
+            build_sources = parse_sources(config.get("sources"))
+            if len(build_sources) > 1:
+                errors.append("'sources': a build takes its context from one source")
+            if any(source.linked for source in build_sources):
+                errors.append("'sources': a build context must be copied, not linked")
+        except SourceError as exc:
+            errors.append(f"'sources': {exc}")
         for field, allow_empty in (("context_dir", True), ("dockerfile", True)):
             error = relative_path_error(field, config.get(field), allow_empty=allow_empty)
             if error:
@@ -1030,7 +1064,9 @@ class BuildImageHandler(BaseHandler):
             context_root = os.path.join(workdir, "context")
             os.mkdir(context_root)
             try:
-                staged = await self._stage_context(ctx, context_root, context_dir, dockerfile)
+                staged = await self._stage_context(
+                    ctx, context_root, context_dir, dockerfile, sources=config.sources
+                )
             except _ContextError as exc:
                 return _failure(str(exc), "Build context unavailable")
             dockerfile_path = os.path.join(context_root, *dockerfile.split("/"))
@@ -1101,7 +1137,7 @@ class BuildImageHandler(BaseHandler):
                 push=destination.push,
                 build_contexts=build_contexts,
             )
-            source = f"attachments/{context_dir}" if context_dir else "the attachments root"
+            source = _context_description(config.sources, context_dir)
             network_note = (
                 "RUN instructions may reach the network"
                 if network == BUILD_NETWORK_DEFAULT
@@ -1332,9 +1368,23 @@ class BuildImageHandler(BaseHandler):
                 shutil.rmtree(workdir, ignore_errors=True)
 
     async def _stage_context(
-        self, ctx: HandlerContext, context_root: str, context_dir: str, dockerfile: str
+        self,
+        ctx: HandlerContext,
+        context_root: str,
+        context_dir: str,
+        dockerfile: str,
+        *,
+        sources: list[dict[str, Any]] | None = None,
     ) -> int:
-        """Write the attachments under ``context_dir`` into ``context_root``; returns how many."""
+        """Write the files under ``context_dir`` into ``context_root``; returns how many.
+
+        The files come from the flow's attachments, or from the step's one Git
+        source when it names one.
+        """
+        if sources:
+            return await self._stage_source_context(
+                ctx, context_root, context_dir, dockerfile, sources
+            )
         try:
             attachments = await ctx.require_services().fetch_run_attachments(ctx.run_id)
         except Exception as exc:  # noqa: BLE001 - reported as the step's failure
@@ -1367,6 +1417,56 @@ class BuildImageHandler(BaseHandler):
                 f"The Dockerfile {where} is not among the flow's attachments"
                 + ("" if staged else f" (no attachment lies under {context_dir or 'the root'})")
             )
+        return staged
+
+    async def _stage_source_context(
+        self,
+        ctx: HandlerContext,
+        context_root: str,
+        context_dir: str,
+        dockerfile: str,
+        sources: list[dict[str, Any]],
+    ) -> int:
+        """Copy ``context_dir`` of the step's pinned Git source into ``context_root``."""
+        try:
+            (source,) = parse_sources(sources)
+        except (SourceError, ValueError) as exc:
+            raise _ContextError(f"Invalid Git source: {exc}") from exc
+        tree = tempfile.mkdtemp(prefix="hegemony-build-source-")
+        try:
+            try:
+                await stage_sources(
+                    ctx.require_services(),
+                    ctx.run_id,
+                    [replace(source, mount="/tree")],
+                    tree,
+                    read_only=False,
+                )
+            except Exception as exc:  # noqa: BLE001 - reported as the step's failure
+                raise _ContextError(f"Could not fetch the Git source: {exc}") from exc
+            folder = os.path.join(tree, "tree", *([context_dir] if context_dir else []))
+            if not os.path.isdir(folder):
+                raise _ContextError(
+                    f"The build context folder {context_dir} is not in Git source "
+                    f"{source.repository}"
+                )
+            try:
+                # Links stay links: one pointing nowhere is the build's business.
+                shutil.copytree(folder, context_root, symlinks=True, dirs_exist_ok=True)
+            except (OSError, shutil.Error) as exc:
+                raise _ContextError(f"Could not copy the Git source: {exc}") from exc
+        finally:
+            remove_staging(tree)
+        staged = sum(len(files) for _, _, files in os.walk(context_root))
+        dockerfile_path = os.path.join(context_root, *dockerfile.split("/"))
+        where = f"{context_dir}/{dockerfile}" if context_dir else dockerfile
+        # Links stay links, so the Dockerfile may be one: it must still land
+        # inside the context, never on a worker file such as the build secrets.
+        real_root = os.path.realpath(context_root)
+        if os.path.commonpath([real_root, os.path.realpath(dockerfile_path)]) != real_root:
+            raise _ContextError(f"The Dockerfile {where} links outside the build context")
+        if not os.path.isfile(dockerfile_path):
+            raise _ContextError(f"The Dockerfile {where} is not in Git source {source.repository}")
         return staged
 
     @staticmethod

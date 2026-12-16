@@ -32,7 +32,7 @@
 # release tag vX.Y.Z as ghcr.io/hegemony-sh/opentofu-runner:X.Y.Z and :X.Y. The
 # steps' default names X.Y (DEFAULT_IMAGES in
 # plugins/steps_tf/src/hegemony_steps_tf/common.py), currently
-# ghcr.io/hegemony-sh/opentofu-runner:0.59. That tag names a plugin release, not
+# ghcr.io/hegemony-sh/opentofu-runner:0.69. That tag names a plugin release, not
 # the OpenTofu inside: the image's sh.hegemony.opentofu.version label names it,
 # and so does every run (the steps' tool_version output). A patch release of
 # the plugins stays on OpenTofu 1.12; another series needs a minor release, so
@@ -76,7 +76,7 @@ ARG OPENTOFU_VERSION
 ARG OPENTOFU_COMMIT=4e626d547ec0c2a145dc15603bb34bf94e5c6f55
 # First fixed versions of the modules the scan flags (THIRD-PARTY-NOTICES.md);
 # the modules they need move with them.
-ARG GO_MODULE_RAISES="github.com/go-jose/go-jose/v4@v4.1.6 github.com/klauspost/compress@v1.18.7 go.opentelemetry.io/otel/sdk@v1.44.0 golang.org/x/crypto@v0.58.0 golang.org/x/mod@v0.41.0 golang.org/x/net@v0.62.0 golang.org/x/text@v0.43.0 google.golang.org/grpc@v1.83.2 oras.land/oras-go/v2@v2.6.2"
+ARG GO_MODULE_RAISES="github.com/go-jose/go-jose/v4@v4.1.6 github.com/klauspost/compress@v1.20.2 go.opentelemetry.io/otel/sdk@v1.44.0 golang.org/x/crypto@v0.58.0 golang.org/x/mod@v0.41.0 golang.org/x/net@v0.62.0 golang.org/x/text@v0.43.0 google.golang.org/grpc@v1.83.2 oras.land/oras-go/v2@v2.6.2"
 
 RUN git clone --quiet --depth 1 --branch "v${OPENTOFU_VERSION}" \
         https://github.com/opentofu/opentofu.git /src \

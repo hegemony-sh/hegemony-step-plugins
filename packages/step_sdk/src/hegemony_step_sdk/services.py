@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from .probes import ProbeResult
@@ -98,6 +99,12 @@ class ShellTransport(Protocol):
     distinct from :class:`Transport`'s interactive network-CLI channel. SSH
     today; WinRM slots in behind the same surface (transport comes from
     ``device.access_config``, never from handler ids or config).
+
+    A host may also set a ``remote_os`` string attribute: ``"windows"`` when
+    commands run in cmd.exe on a Windows host (WinRM), so a handler composes
+    its command lines for cmd.exe. It is optional, so it is not part of this
+    protocol; handlers read it with ``getattr``, and a transport without it
+    runs a POSIX login shell.
     """
 
     async def run(self, command: str, *, timeout: float | None = None) -> ShellResult:
@@ -131,6 +138,97 @@ class NetconfChannel(Protocol):
 
     async def read(self, max_bytes: int = 65536) -> bytes:
         """Receive up to ``max_bytes``; ``b""`` once the device closed the session."""
+
+    async def close(self) -> None:
+        """Close the session and its SSH connection (idempotent)."""
+
+
+#: The NAPALM getters a step may read, by name without the ``get_`` prefix.
+#: Read-only, and none of them returns credentials: ``get_users`` (password
+#: hashes and SSH keys) and ``get_snmp_information`` (community strings) are
+#: left out on purpose, and getters that need arguments (``get_route_to``)
+#: are not offered. A host refuses any other name, reads ``config`` with
+#: NAPALM's own sanitizing (passwords, keys and community strings masked) and
+#: drops credential fields such as ``authentication_key`` from every result.
+NAPALM_GETTERS: frozenset[str] = frozenset(
+    {
+        "arp_table",
+        "bgp_config",
+        "bgp_neighbors",
+        "bgp_neighbors_detail",
+        "config",
+        "environment",
+        "facts",
+        "interfaces",
+        "interfaces_counters",
+        "interfaces_ip",
+        "ipv6_neighbors_table",
+        "lldp_neighbors",
+        "lldp_neighbors_detail",
+        "mac_address_table",
+        "network_instances",
+        "ntp_peers",
+        "ntp_servers",
+        "ntp_stats",
+        "optics",
+        "vlans",
+    }
+)
+
+
+class NapalmSession(Protocol):
+    """One NAPALM driver session to a device, returned by :meth:`HandlerServices.open_napalm`.
+
+    NAPALM gives the same data shape and the same configuration workflow
+    (load a candidate, compare, commit or discard, roll back) on every
+    platform it supports. The host opens the session over its hardened SSH
+    connection (egress policy, host-key trust, jump host, credentials), so
+    the step wheel never sees a credential. Every method runs the driver's
+    blocking call off the event loop.
+
+    ``driver`` names the NAPALM driver the host chose from the device's
+    platform (``ios``, ``eos``, ``nxos_ssh``). A driver that cannot do an
+    operation raises ``NotImplementedError`` with the reason.
+    """
+
+    driver: str
+
+    async def get(self, getter: str) -> Any:
+        """The result of one getter in :data:`NAPALM_GETTERS` (``facts`` calls ``get_facts``)."""
+
+    async def load_config(self, config: str, *, replace: bool = False) -> None:
+        """Load ``config`` as the candidate: merged into the running one, or replacing it."""
+
+    async def compare_config(self) -> str:
+        """The difference between the running configuration and the loaded candidate."""
+
+    async def discard_config(self) -> None:
+        """Drop the loaded candidate; the running configuration is unchanged."""
+
+    async def commit_config(self, *, message: str = "", revert_in: int | None = None) -> None:
+        """Make the candidate the running configuration.
+
+        With ``revert_in`` seconds the device rolls the change back by itself
+        unless :meth:`confirm_commit` is called in time.
+        """
+
+    async def has_pending_commit(self) -> bool:
+        """Whether a commit made with ``revert_in`` still waits for its confirmation."""
+
+    async def confirm_commit(self) -> None:
+        """Confirm a commit made with ``revert_in``, so it stays."""
+
+    async def cancel_pending_commit(self) -> None:
+        """Undo a commit made with ``revert_in`` now, before its timer does.
+
+        It only ever cancels that pending commit: when none is pending any
+        more (the timer fired), it changes nothing. Unlike :meth:`rollback`,
+        it never falls back to restoring a configuration saved at commit
+        time, which can drop changes made before the commit.
+        """
+
+    async def rollback(self) -> None:
+        """Return to the configuration before the last commit."""
 
     async def close(self) -> None:
         """Close the session and its SSH connection (idempotent)."""
@@ -290,6 +388,35 @@ class StateBackendAccess:
     password: str = field(repr=False)
     lock_method: str = "POST"
     unlock_method: str = "DELETE"
+    extra_hosts: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class SourceLink:
+    """A download link a step's container fetches one pinned source file by.
+
+    ``path`` is the file's path relative to its source's folder. ``url`` is on
+    the address step containers reach the platform at; its token is the only
+    credential, registered for redaction by the host.
+    """
+
+    path: str
+    url: str = field(repr=False)
+    sha256: str = ""
+    size_bytes: int = 0
+    expires_at: str = ""
+    file_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class SourceLinks:
+    """The links for one file-repository source, from :meth:`HandlerServices.open_source_links`.
+
+    ``extra_hosts`` maps host names in the links to addresses the container
+    must be given (``--add-host``).
+    """
+
+    links: list[SourceLink]
     extra_hosts: dict[str, str] = field(default_factory=dict)
 
 
@@ -739,6 +866,19 @@ class HandlerServices(Protocol):
         The mapping holds ``id``, ``name``, ``type`` and ``config_json``.
         """
 
+    async def report_external_approval_check(
+        self, approval_id: str, report: dict[str, Any]
+    ) -> str | None:
+        """Report one check of an externally decided approval; return its status.
+
+        For ``flow.approval_watch``. ``report`` holds ``ref``, ``url``,
+        ``checked_at``, ``error``, ``error_permanent`` and ``verdict``; the
+        platform records it on the approval of the step's own run and, on a
+        verdict, decides the approval. Returns the approval's status after
+        the report (``"PENDING"`` while it waits), or None when the approval
+        no longer exists.
+        """
+
     async def emit_run_event(
         self,
         message: str,
@@ -798,6 +938,31 @@ class HandlerServices(Protocol):
         ``getattr(services, "open_netconf", None)`` and fails with a clear
         message when it is missing. A host that has it but cannot serve
         NETCONF raises ``NotImplementedError``.
+        """
+        raise NotImplementedError
+
+    async def open_napalm(
+        self,
+        device: dict[str, Any],
+        *,
+        connect_timeout: float | None = None,
+        command_timeout: float | None = None,
+        allow_legacy_ssh: bool = False,
+    ) -> NapalmSession:
+        """Open a NAPALM driver session to ``device``.
+
+        The host connects as :meth:`connect` does, with the SSH credentials
+        of ``device.access_config.ssh``, the flow's egress policy, the
+        organization's trusted host keys and the device's jump host, and
+        picks the NAPALM driver from the device's platform. ``allow_legacy_ssh``
+        is the step's opt-in to weak SSH algorithms, as for :meth:`open_shell`.
+        Caller owns the session (``close()`` in a finally).
+
+        Hosts older than this method lack it: a handler checks
+        ``getattr(services, "open_napalm", None)`` and fails with a clear
+        message when it is missing. A host that has it but cannot serve NAPALM
+        (the wheel is not installed, or the device's platform has no driver
+        it supports) raises ``NotImplementedError``.
         """
         raise NotImplementedError
 
@@ -867,6 +1032,40 @@ class HandlerServices(Protocol):
 
     async def fetch_run_attachments(self, run_id: str) -> list[dict]:
         """Fetch the attachments resolved for a run (``filename``/``content`` dicts)."""
+
+    async def fetch_run_sources(self, run_id: str) -> list[dict]:
+        """The sources the run pinned when it started.
+
+        One dict per source: ``id``, ``kind`` (``git`` or ``file``),
+        ``repository``, ``ref`` and ``path`` as the steps name them,
+        ``resolved_ref``, ``commit_sha``, ``size_bytes``, ``sha256`` and
+        ``file_count``; a file-repository source also lists its pinned
+        ``files`` and says whether it has an archive (``archived``). Use :func:`hegemony_step_sdk.stage_sources`
+        rather than calling this directly.
+        """
+
+    def open_source_links(
+        self, files: list[dict[str, Any]], *, ttl_seconds: int = 3600
+    ) -> AbstractAsyncContextManager[SourceLinks]:
+        """Download links for one file-repository source's pinned files, for the container.
+
+        ``files`` are the source's pinned files as :meth:`fetch_run_sources`
+        lists them (``id``, ``path``, ``sha256``). The host issues one link per
+        file on the address step containers reach the platform at, fails when
+        a file changed since the run started, opens that address in the
+        step's egress policy, and revokes the links when the context exits.
+        Use :func:`hegemony_step_sdk.open_source_links` rather than calling
+        this directly. A platform older than this method has no such
+        attribute: look it up with ``getattr``.
+        """
+        raise NotImplementedError
+
+    async def download_run_source(self, run_id: str, source_id: str, dest: Path) -> str:
+        """Download a pinned source's tar archive to ``dest``; return its SHA-256.
+
+        The host checks the archive against the checksum it recorded and raises
+        when they differ.
+        """
 
     async def fetch_run_step_outputs(self, run_id: str) -> dict[str, dict[str, Any]]:
         """Fetch completed step outputs for a run, keyed by step id."""

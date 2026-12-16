@@ -1248,6 +1248,51 @@ def test_the_canonical_form_keeps_what_a_value_means():
     assert _canonical("<a>") is None
 
 
+def test_data_nested_past_the_recursion_limit_is_shown_and_compared_as_it_came():
+    # expat parses any depth, but the tree walks recurse: such a reply is
+    # shown as written and compares only when identical, never RecursionError.
+    deep = '<a xmlns="urn:x">' + "<b>" * 5000 + "1" + "</b>" * 5000 + "</a>"
+    assert _canonical(deep) == "deep " + repr(([], deep))
+    assert pretty(deep) == deep + "\n"
+
+
+def test_deep_data_keeps_the_namespaces_declared_above_it():
+    from hegemony_steps_netconf.client import Reply
+
+    def reply(uri: str) -> Reply:
+        text = (
+            '<rpc-reply xmlns="urn:ietf:params:xml:ns:netconf:base:1.0" message-id="1">'
+            f'<data xmlns:p="{uri}"><p:top>{"<p:b>" * 5000}1{"</p:b>" * 5000}</p:top>'
+            '<p:own xmlns:p="urn:own"/></data></rpc-reply>'
+        )
+        return Reply(parse_xml(text, what="reply"), text)
+
+    a, b = reply("urn:a"), reply("urn:b")
+    # Same text, other namespace: a different configuration, compared and shown so.
+    assert a.canonical_data() != b.canonical_data()
+    assert a.canonical_data() == reply("urn:a").canonical_data()
+    assert a.pretty_data() != b.pretty_data()
+    shown = a.pretty_data()
+    base = 'xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"'
+    assert shown.startswith(f'<p:top {base} xmlns:p="urn:a"><p:b>')
+    # A top element's own declaration stays its own.
+    assert f'<p:own {base} xmlns:p="urn:own"/>' in shown
+    assert check_fragment(shown, what="data")
+
+
+def test_data_that_does_not_parse_never_equals_a_canonical_form():
+    from xml.etree import ElementTree as ET
+
+    from hegemony_steps_netconf.client import Reply
+
+    def reply(data: str) -> Reply:
+        return Reply(ET.Element("rpc-reply"), f"<rpc-reply><data>{data}</data></rpc-reply>")
+
+    # A canonical form is not XML ("</>"), so sent as data it does not parse.
+    canonical = reply("<a>1</a>").canonical_data()
+    assert reply(canonical).canonical_data() != canonical
+
+
 async def test_a_dropped_session_after_the_commit_keeps_the_persist_id():
     device = FakeNetconfDevice.with_config(
         BASE, drop_after=frozenset({"commit"}), only_if="</persist></commit>"

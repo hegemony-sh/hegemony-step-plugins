@@ -26,8 +26,7 @@ override, the handler runs the script with `sh -c`; set Entrypoint override to
 fields accept templates such as `{{ steps.NODE_ID.output.stdout }}`, resolved
 before the container starts.
 
-An image in a registry that needs a login (a private ghcr.io package, a
-Docker Hub account, a company registry) pulls without any change to the step:
+An image in a registry that needs a login pulls without any change to the step:
 an organization admin stores the login once as a registry credential (host,
 username, password as a secret reference), and the platform hands it to the
 pull whenever an image's host matches. Without a matching credential the pull
@@ -36,8 +35,7 @@ was given (`image`) and the registry digest of the image it pulled
 (`image_digest`), as the step's own pull reported it. The container runs by
 that digest, so a tag that moves while the step runs, even through another
 step pulling it at the same moment, cannot change what runs, and the record
-names exactly the content that ran. The step's log says it too, right after the pull: "Running
-the image by digest: ghcr.io/…@sha256:…". The step always pulls its image, so an
+names exactly the content that ran. The step's log says so after the pull. The step always pulls its image, so an
 image kept only in the sandbox (built there, never pushed) cannot run here: no
 registry serves it. When a pull reports no digest and the daemon lists none for
 the repository, `image_digest` is empty, the container runs by the image ID
@@ -122,7 +120,9 @@ step summary; raise `HEGEMONY_RUN_ARTIFACT_MAX_FILE_SIZE_BYTES` on the worker
 and the API to take a larger file. Skipping never fails the step.
 When the step uses shared or explicit execution affinity, the run's shared
 workspace is also mounted (default `/shared`) so files persist across the
-steps of one run. The workspace is deleted when the run ends, so it is no
+steps of one run. With Shared workspace read-only, the step can read what
+earlier steps left there, such as a plan to check before `tf.apply`, but
+cannot change it. The workspace is deleted when the run ends, so it is no
 place for anything that must outlive the run, such as Terraform state.
 
 The `/hegemony` folder is reserved for the platform's step I/O files (since
@@ -183,12 +183,35 @@ runs. Pass such values in Environment Variables and read them as `"$NAME"`.
 Environment variables are passed through except keys starting with
 `HEGEMONY_`, which are reserved and ignored.
 
+## Sources
+
+Sources put folders of registered Git repositories (`kind: git`, with a ref;
+blank for the branch) or file repositories (`kind: file`, a folder or one
+file) into the container, at a mount (default `/sources/<repository>`; a
+name with `/` needs one). Mounts may not overlap each other or the step's
+own paths: working directory, attachments, artifacts, step outputs, shared
+workspace, extra mounts, Docker socket, `/hegemony`, `/run/secrets`, and the
+files a tool step writes.
+
+The run pins each source when it starts (a commit, or each file's
+checksum), so every step and retry reads the same files; no templates. The
+files are read-only except for root.
+
+With `delivery: link` a file source is not copied: the mount holds a
+`links.json` (`files`: `path`, `url`, `sha256`, `size_bytes`, `expires_at`)
+with a link per file, fetched from the platform API within an hour. Keep the
+URLs out of output.
+
 ## Output
 
 Later steps can read `steps.NODE_ID.output.stdout` and
 `steps.NODE_ID.output.stderr`, each capped at 4096 characters, and
 `steps.NODE_ID.output.data` when the container wrote
-`/hegemony/out/output.json`. The full output is stored as a `container_output` evidence
+`/hegemony/out/output.json`. With sources,
+`steps.NODE_ID.output.sources` lists each one with the commit it was
+pinned to (`repository`, `ref`, `path`, `mount`, `commit_sha`,
+`file_count`, `size_bytes`; a file source adds `kind`, `delivery`), an empty
+list without any. The full output is stored as a `container_output` evidence
 artifact - stdout and stderr each capped at 2.5 MB (half of a 5 MB budget),
 with a truncation marker beyond that - that also records the exit code, image and its digest, duration, and the separated
 stdout/stderr streams. Text files harvested from the new-artifacts folder are
@@ -198,6 +221,12 @@ artifacts. Metrics record `exit_code`, `duration_seconds`, `image`,
 While the container runs, its output streams into the step's live log, up to
 5 MB. Past that the live log says so and shows no more; the container goes on,
 and the evidence keeps stdout and stderr as above.
+The live log shows the output's ANSI colors. Most tools print color only on a
+terminal, and the container has none: set the variable the tool reads in the
+step's environment, such as `FORCE_COLOR=1` (Node.js, many Python tools) or
+`ANSIBLE_FORCE_COLOR=1`. The step does not set one for you, because the color
+codes then also reach `steps.NODE_ID.output.stdout`, the evidence, and any
+pipe inside the container.
 
 ## When It Fails
 

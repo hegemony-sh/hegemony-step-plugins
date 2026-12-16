@@ -39,6 +39,18 @@ Netmiko takes host keys only from a file, so the device hop writes the
 trusted keys to a private temporary `known_hosts` file and removes it once
 the session is open.
 
+SCP uploads (`scp_put`, used by `netcli.file_download`) run over a second
+SSH connection that netmiko opens itself. It is held to the login's terms:
+it accepts only the keys the login accepted, reaches the device through a
+fresh channel of the same jump host with a connect timeout of its own, and
+uses the same SSH algorithm policy. A changed key is reported to the verifier,
+as at login.
+
+The jump host and the SCP connection accept any of a host's trusted keys,
+including two of one type (as during a key rotation). The device login itself
+checks the first trusted key of each type: that is how netmiko reads its
+known_hosts file.
+
 ## Agreed algorithms
 
 When the host passes an `ssh_algorithm_recorder` (the transport advertises
@@ -57,7 +69,7 @@ offers more. A failure to record is logged and never fails the connection.
 Connections use the SDK's secure SSH policy by default. Both the device and
 jump host follow that policy. The netcli steps expose an explicit
 `allow_legacy_ssh` override; see the
-[netcli security reference](../../plugins/steps_netcli/README.md#ssh-security)
+[netcli security reference](https://github.com/hegemony-sh/hegemony-step-plugins/blob/main/plugins/steps_netcli/README.md#ssh-security)
 for algorithms, key sizes, risks and library limitations.
 
 Hosts constructing the transport directly can call

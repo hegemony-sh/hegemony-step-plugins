@@ -3,13 +3,14 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""ShellFileDownloadHandler: each host downloads a file-repository file with curl.
+"""ShellFileDownloadHandler: each host downloads a file-repository file by itself.
 
-The Linux/Unix counterpart of ``netcli.file_download``. The file is named by
+The server counterpart of ``netcli.file_download``. A Linux/Unix host fetches
+the file with curl; a Windows host (WinRM) with PowerShell. The file is named by
 a file reference (``file``: repository name and path, picked in the editor or
 taken from a run input) or, in older flows, by its id (``file_ids``). The step
 asks the platform for a short-lived download link (``services.open_file_download``),
-has the host fetch it with ``curl`` over the device's shell transport, and
+has the host fetch it over the device's shell transport, and
 checks the SHA-256 on the host before the file takes its place. The file never
 passes through the worker. Each host gets a link of its own, issued right
 before its download and ended right after it.
@@ -18,6 +19,7 @@ before its download and ended right after it.
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 import shlex
 from dataclasses import dataclass, field
@@ -42,7 +44,7 @@ from hegemony_step_sdk import (
 )
 from hegemony_step_sdk.ssh import SshSecurityConfig
 
-from .execute import _open_shell
+from .execute import _encoded_powershell, _open_shell, pwsh_literal, runs_on_windows
 
 logger = logging.getLogger(__name__)
 
@@ -182,7 +184,8 @@ class ShellFileDownloadConfig(SshSecurityConfig):
         title="Destination Directory",
         description=(
             "Directory on the host the file goes into, as an absolute path. It must "
-            'exist and the login account must be able to write to it. Defaults to "/var/tmp".'
+            'exist and the login account must be able to write to it. Defaults to "/var/tmp"; '
+            "on a Windows host use a Windows path such as C:\\Windows\\Temp."
         ),
         json_schema_extra={"x_placeholder": "/var/tmp"},
     )
@@ -197,7 +200,8 @@ class ShellFileDownloadConfig(SshSecurityConfig):
         title="Verify checksum",
         description=(
             "Compare the downloaded file's SHA-256 with the stored file's before it "
-            "takes its place (needs sha256sum on the host). On by default."
+            "takes its place (needs sha256sum on the host, or PowerShell 4 or later on "
+            "Windows). On by default."
         ),
     )
     transfer_timeout_seconds: int = Field(
@@ -235,6 +239,8 @@ class _DeviceOutcome:
     transferred: bool = False
     verified: bool = False
     file: dict[str, Any] | None = None
+    #: Where the file went on this host (its path style is the host's).
+    dest_path: str = ""
 
 
 def _has_control_characters(value: str) -> bool:
@@ -277,6 +283,169 @@ def download_command(url: str, partial_path: str, timeout_seconds: int) -> str:
     )
 
 
+#: A Windows absolute directory: a drive (``C:\\...``) or a share (``\\\\server\\share``).
+_WINDOWS_ABSOLUTE_RE = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)")
+#: Characters Windows does not allow in a file name (``:`` would name a stream).
+_WINDOWS_NAME_FORBIDDEN = frozenset('<>:"/\\|?*')
+#: Device names Windows reserves. A name such as ``nul.txt`` opens the device
+#: too, so the part before the first dot is what counts, in any case.
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{number}" for number in range(1, 10)),
+        *(f"LPT{number}" for number in range(1, 10)),
+    }
+)
+
+
+def _is_windows_absolute(value: str) -> bool:
+    return bool(_WINDOWS_ABSOLUTE_RE.match(value))
+
+
+class _PosixHost:
+    """The commands a Linux/Unix host runs: curl, sha256sum, mv, in its login shell."""
+
+    windows = False
+    checksum_hint = "install sha256sum or turn Verify checksum off"
+
+    def is_absolute(self, directory: str) -> bool:
+        return directory.startswith("/")
+
+    def join(self, directory: str, name: str) -> str:
+        return f"{directory.rstrip('/')}/{name}"
+
+    def is_plain_name(self, name: str) -> bool:
+        return _is_plain_file_name(name)
+
+    def is_directory(self, path: str) -> str:
+        return f"test -d {shlex.quote(path)}"
+
+    def download(self, url: str, partial_path: str, timeout_seconds: int) -> str:
+        return download_command(url, partial_path, timeout_seconds)
+
+    def sha256(self, path: str) -> str:
+        # Read from standard input: given a file name with a backslash,
+        # sha256sum escapes the name and marks the line with a leading
+        # backslash, which is not part of the digest.
+        return f"sha256sum < {shlex.quote(path)}"
+
+    def move(self, source: str, dest: str) -> str:
+        return f"mv -f {shlex.quote(source)} {shlex.quote(dest)}"
+
+    def is_file(self, path: str) -> str:
+        return f"test -f {shlex.quote(path)}"
+
+    def remove(self, path: str) -> str:
+        return f"rm -f {shlex.quote(path)}"
+
+
+def windows_script(body: str) -> str:
+    """``body`` as one Windows PowerShell command line (``-EncodedCommand``).
+
+    Every value in ``body`` is a PowerShell literal, and the encoding leaves
+    nothing for cmd.exe to read. An error prints its message alone on
+    standard error (not PowerShell's serialized error record) and exits 1.
+    """
+    return _encoded_powershell(
+        "powershell",
+        "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; "
+        f"try {{ {body} }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}",
+    )
+
+
+def windows_download_script(url: str, partial_path: str, timeout_seconds: int) -> str:
+    """The PowerShell that streams ``url`` into a new file at ``partial_path``.
+
+    .NET's HttpWebRequest, not Invoke-WebRequest: its ``-OutFile`` reads ``[``
+    and ``]`` in a name as wildcards, and Windows PowerShell's progress bar
+    slows a large download down. A redirect is not followed, and an HTTP
+    error status fails the download, as with curl's ``-f``. ``CreateNew``
+    refuses to write into a file that is already there.
+    """
+    milliseconds = int(timeout_seconds) * 1000
+    return windows_script(
+        "[Net.ServicePointManager]::SecurityProtocol = "
+        "[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; "
+        f"$request = [Net.HttpWebRequest]::Create({pwsh_literal(url)}); "
+        "$request.AllowAutoRedirect = $false; "
+        f"$request.Timeout = {milliseconds}; $request.ReadWriteTimeout = {milliseconds}; "
+        "$response = $request.GetResponse(); "
+        "try { "
+        "if ([int]$response.StatusCode -ne 200) { "
+        "throw ('the platform answered HTTP ' + [int]$response.StatusCode) }; "
+        f"$out = [IO.File]::Open({pwsh_literal(partial_path)}, 'CreateNew', 'Write'); "
+        "try { $response.GetResponseStream().CopyTo($out) } finally { $out.Dispose() } "
+        "} finally { $response.Dispose() }"
+    )
+
+
+class _WindowsHost:
+    """The commands a Windows host (WinRM) runs: PowerShell, encoded."""
+
+    windows = True
+    checksum_hint = "it needs PowerShell 4 or later (Get-FileHash), or turn Verify checksum off"
+
+    def is_absolute(self, directory: str) -> bool:
+        return _is_windows_absolute(directory)
+
+    def join(self, directory: str, name: str) -> str:
+        return f"{directory.rstrip('/').rstrip(chr(92))}\\{name}"
+
+    def is_plain_name(self, name: str) -> bool:
+        # Windows drops a trailing dot or space, so the file would get
+        # another name than the one the step reports; a reserved device name
+        # would send the download to the device.
+        return (
+            bool(name)
+            and name not in (".", "..")
+            and not name.endswith((".", " "))
+            and not any(character in _WINDOWS_NAME_FORBIDDEN for character in name)
+            and name.split(".", 1)[0].rstrip(" ").upper() not in _WINDOWS_RESERVED_NAMES
+        )
+
+    def is_directory(self, path: str) -> str:
+        return windows_script(
+            f"if (Test-Path -LiteralPath {pwsh_literal(path)} -PathType Container) "
+            "{ exit 0 }; exit 1"
+        )
+
+    def download(self, url: str, partial_path: str, timeout_seconds: int) -> str:
+        return windows_download_script(url, partial_path, timeout_seconds)
+
+    def sha256(self, path: str) -> str:
+        return windows_script(
+            f"(Get-FileHash -LiteralPath {pwsh_literal(path)} -Algorithm SHA256).Hash.ToLower()"
+        )
+
+    def move(self, source: str, dest: str) -> str:
+        # .NET, not Move-Item: given a directory of that name, Move-Item puts
+        # the file inside it, and File.Move fails. Replace swaps an existing
+        # file in one step; its "no backup" is [NullString]::Value, because
+        # PowerShell hands $null to a .NET string as "", which it refuses.
+        return windows_script(
+            f"$source = {pwsh_literal(source)}; $dest = {pwsh_literal(dest)}; "
+            "if (Test-Path -LiteralPath $dest -PathType Leaf) "
+            "{ [IO.File]::Replace($source, $dest, [NullString]::Value) } "
+            "else { [IO.File]::Move($source, $dest) }"
+        )
+
+    def is_file(self, path: str) -> str:
+        return windows_script(
+            f"if (Test-Path -LiteralPath {pwsh_literal(path)} -PathType Leaf) {{ exit 0 }}; exit 1"
+        )
+
+    def remove(self, path: str) -> str:
+        # Asked first: a Remove-Item that finds nothing would end the script
+        # with a failure, and a missing file is what cleanup wants.
+        literal = pwsh_literal(path)
+        return windows_script(
+            f"if (Test-Path -LiteralPath {literal}) {{ Remove-Item -LiteralPath {literal} -Force }}"
+        )
+
+
 def _first_line(text: str) -> str:
     lines = text.strip().splitlines()
     return lines[0] if lines else ""
@@ -312,13 +481,13 @@ _OUTPUT_FIELDS = (
 
 
 class ShellFileDownloadHandler(BaseHandler):
-    """Handler that has each Linux/Unix host download one file-repository file."""
+    """Handler that has each Linux/Unix or Windows host download one file-repository file."""
 
     handler_id = "shell.file_download"
     supported_kinds = [StepKind.ACTION]
     display_name = "Download File to Host"
     description = (
-        "Have each Linux/Unix host download a file-repository file with curl, "
+        "Have each Linux/Unix or Windows host download a file-repository file "
         "through a short-lived link, and verify its checksum."
     )
     category = "Actions"
@@ -397,10 +566,13 @@ class ShellFileDownloadHandler(BaseHandler):
                     error=f"{label} contains a line break or another control character",
                     summary="Invalid destination",
                 )
-        if not dest_dir.startswith("/"):
+        if not dest_dir.startswith("/") and not _is_windows_absolute(dest_dir):
             return HandlerResult(
                 success=False,
-                error="Destination Directory must be an absolute path (starting with /)",
+                error=(
+                    "Destination Directory must be an absolute path (starting with /, "
+                    "or C:\\ on a Windows host)"
+                ),
                 summary="Invalid destination",
             )
         if dest_filename_config and not _is_plain_file_name(dest_filename_config):
@@ -412,7 +584,6 @@ class ShellFileDownloadHandler(BaseHandler):
                 ),
                 summary="Invalid destination",
             )
-        directory = dest_dir.rstrip("/")
         many = len(target_devices) > 1
 
         async def _process_device(device: dict) -> _DeviceOutcome:
@@ -452,10 +623,13 @@ class ShellFileDownloadHandler(BaseHandler):
             except Exception as exc:  # noqa: BLE001 - one host's failure, reported
                 return _fail(str(exc) or type(exc).__name__)
 
+            host: _PosixHost | _WindowsHost = (
+                _WindowsHost() if runs_on_windows(transport) else _PosixHost()
+            )
             url = ""
             link_opened = False
             dest_path = ""
-            #: The staging file, quoted for the command line, once curl may have made it.
+            #: The staging file, once the download may have made it.
             staged: str | None = None
 
             async def _discard() -> None:
@@ -463,11 +637,25 @@ class ShellFileDownloadHandler(BaseHandler):
                 if staged is None:
                     return
                 try:
-                    await transport.run(f"rm -f {staged}", timeout=_FINISH_TIMEOUT_SECONDS)
+                    await transport.run(host.remove(staged), timeout=_FINISH_TIMEOUT_SECONDS)
                 except Exception:  # noqa: BLE001 - cleanup is best-effort
                     logger.debug("staging file cleanup failed", exc_info=True)
 
             try:
+                if not host.is_absolute(dest_dir):
+                    return _fail(
+                        (
+                            f"the host runs Windows, and {dest_dir} is not a Windows path: "
+                            "set Destination Directory to one such as C:\\Windows\\Temp"
+                        )
+                        if host.windows
+                        else f"{dest_dir} is a Windows path, and the host does not run Windows"
+                    )
+                if dest_filename_config and not host.is_plain_name(dest_filename_config):
+                    return _fail(
+                        f"{dest_filename_config} is not a file name Windows allows; "
+                        "set another Destination Filename"
+                    )
                 if ref is None:
                     link = open_file_download(file_id, ttl_seconds=_LINK_TTL_SECONDS)
                 else:
@@ -495,16 +683,18 @@ class ShellFileDownloadHandler(BaseHandler):
                             "the stored file's name contains a line break or another "
                             "control character; set Destination Filename"
                         )
-                    if not _is_plain_file_name(dest_filename):
+                    if not host.is_plain_name(dest_filename):
                         return _fail(
-                            "the stored file's name has a directory part; set Destination Filename"
+                            "the stored file's name has a directory part"
+                            + (" or a character Windows does not allow" if host.windows else "")
+                            + "; set Destination Filename"
                         )
-                    dest_path = f"{directory}/{dest_filename}"
+                    dest_path = host.join(dest_dir, dest_filename)
                     # mv would put the file inside a directory of that name and
                     # still succeed, so the step would report a file that is
                     # not there. Asked before anything is downloaded.
                     is_directory = await transport.run(
-                        f"test -d {shlex.quote(dest_path)}", timeout=_FINISH_TIMEOUT_SECONDS
+                        host.is_directory(dest_path), timeout=_FINISH_TIMEOUT_SECONDS
                     )
                     if is_directory.exit_code == 0:
                         return _fail(
@@ -514,26 +704,23 @@ class ShellFileDownloadHandler(BaseHandler):
                     # A name of its own for every transfer: two runs staging the
                     # same file on one host then never write to, verify or
                     # remove each other's download.
-                    staging_path = f"{dest_path}.{secrets.token_hex(4)}{_PARTIAL_SUFFIX}"
-                    staged = shlex.quote(staging_path)
+                    staged = f"{dest_path}.{secrets.token_hex(4)}{_PARTIAL_SUFFIX}"
                     fetched = await transport.run(
-                        download_command(url, staging_path, config.transfer_timeout_seconds),
+                        host.download(url, staged, config.transfer_timeout_seconds),
                         timeout=config.transfer_timeout_seconds + _RUN_MARGIN_SECONDS,
                     )
                 # The link is ended here: what follows needs the host only.
                 if fetched.exit_code != 0:
                     await _discard()
                     detail = _without_link(_first_line(fetched.stderr or fetched.stdout), url)
+                    what = "the download" if host.windows else "curl"
                     return _fail(
-                        f"curl exited {fetched.exit_code}" + (f" ({detail})" if detail else ""),
+                        f"{what} exited {fetched.exit_code}" + (f" ({detail})" if detail else ""),
                         exit_code=fetched.exit_code,
                     )
                 if config.verify_checksum:
-                    # Read from standard input: given a file name with a
-                    # backslash, sha256sum escapes the name and marks the line
-                    # with a leading backslash, which is not part of the digest.
                     summed = await transport.run(
-                        f"sha256sum < {staged}", timeout=_FINISH_TIMEOUT_SECONDS
+                        host.sha256(staged), timeout=_FINISH_TIMEOUT_SECONDS
                     )
                     words = summed.stdout.split()
                     actual = words[0].lower() if summed.exit_code == 0 and words else ""
@@ -545,7 +732,7 @@ class ShellFileDownloadHandler(BaseHandler):
                             return _fail(
                                 "the checksum could not be computed on the host"
                                 + (f" ({reason})" if reason else "")
-                                + "; install sha256sum or turn Verify checksum off"
+                                + f"; {host.checksum_hint}"
                             )
                         return _fail(
                             "the downloaded file's SHA-256 does not match the stored file's",
@@ -554,7 +741,7 @@ class ShellFileDownloadHandler(BaseHandler):
                         )
                     outcome.verified = True
                 moved = await transport.run(
-                    f"mv -f {staged} {shlex.quote(dest_path)}", timeout=_FINISH_TIMEOUT_SECONDS
+                    host.move(staged, dest_path), timeout=_FINISH_TIMEOUT_SECONDS
                 )
                 if moved.exit_code != 0:
                     await _discard()
@@ -567,7 +754,7 @@ class ShellFileDownloadHandler(BaseHandler):
                 # takes the file inside it, and mv still succeeds. Asked again,
                 # so that case is reported as the failure it is.
                 in_place = await transport.run(
-                    f"test -f {shlex.quote(dest_path)}", timeout=_FINISH_TIMEOUT_SECONDS
+                    host.is_file(dest_path), timeout=_FINISH_TIMEOUT_SECONDS
                 )
                 if in_place.exit_code != 0:
                     return _fail(
@@ -593,6 +780,7 @@ class ShellFileDownloadHandler(BaseHandler):
                     logger.debug("shell transport close failed", exc_info=True)
 
             outcome.transferred = True
+            outcome.dest_path = dest_path
             text = f"Downloaded to {dest_path}" + (", SHA-256 verified" if outcome.verified else "")
             if not getattr(transport, "streams_exec_output", False):
                 await ctx.emit_output(text + "\n", device=device, command="file download")
@@ -642,6 +830,12 @@ class ShellFileDownloadHandler(BaseHandler):
         file_info = next((outcome.file for outcome in outcomes if outcome.file), None) or {}
         filename = str(file_info.get("filename") or "")
         dest_name = dest_filename_config or filename
+        # A host's own answer carries its path style (C:\\... on Windows);
+        # without one, the directory's style decides.
+        dest_path_out = next((o.dest_path for o in outcomes if o.dest_path), "")
+        if not dest_path_out and dest_name:
+            style = _PosixHost() if dest_dir.startswith("/") else _WindowsHost()
+            dest_path_out = style.join(dest_dir, dest_name)
 
         if all_success:
             summary = f"{filename or 'File'} downloaded by {transferred_count} host(s)"
@@ -663,7 +857,7 @@ class ShellFileDownloadHandler(BaseHandler):
                 "filename": filename,
                 "dest_dir": dest_dir,
                 "dest_filename": dest_name,
-                "dest_path": f"{directory}/{dest_name}" if dest_name else "",
+                "dest_path": dest_path_out,
                 "size_bytes": file_info.get("size_bytes"),
                 "sha256": file_info.get("sha256"),
                 "md5": file_info.get("md5"),

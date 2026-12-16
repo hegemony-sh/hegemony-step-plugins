@@ -28,8 +28,14 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BeforeValidator, Field
 
-from hegemony_step_sdk import HandlerContext, StateBackendAccess
-from hegemony_steps_container.run import RunContainerHandler
+from hegemony_step_sdk import (
+    GitSource,
+    HandlerContext,
+    StateBackendAccess,
+    resolve_under_sources,
+)
+from hegemony_step_sdk.trust import CONTAINER_CA_BUNDLE, org_trusted_ca_pem
+from hegemony_steps_container.run import RunContainerHandler, with_trusted_cas
 from hegemony_steps_container.runner import (
     KILL_AFTER_SECONDS,
     MAX_STOP_GRACE_SECONDS,
@@ -79,7 +85,7 @@ LockTimeout = Annotated[
 #: write the run's shared workspace, and have a POSIX sh with ``timeout``.
 #: tf.plan records the image's digest and tf.apply runs that.
 DEFAULT_IMAGES: dict[str, str] = {
-    "opentofu": "ghcr.io/hegemony-sh/opentofu-runner:0.59",
+    "opentofu": "ghcr.io/hegemony-sh/opentofu-runner:0.69",
     "terraform": "hashicorp/terraform:1.16.4",
 }
 BINARIES: dict[str, str] = {"opentofu": "tofu", "terraform": "terraform"}
@@ -182,6 +188,45 @@ class TfContainerConfig(ContainerExecutionConfig):
         },
     )
 
+    trusted_cas: bool = Field(
+        default=False,
+        title="Trust the organization's CAs",
+        description=(
+            "Let the tool and its providers trust the organization's CAs (Settings, "
+            "Trusted CAs) next to the worker's system trust store, for a private module or "
+            "provider registry, a provider mirror or a provider API behind an internal CA. "
+            f"The combined bundle is a read-only file, {CONTAINER_CA_BUNDLE}, and "
+            "SSL_CERT_FILE points at it; it replaces the image's own trust store, so it "
+            "is off by default. A variable set in Environment Variables wins. No effect "
+            "when the organization trusts no extra CA."
+        ),
+        json_schema_extra={"x_advanced": True, "x_col_span": 2},
+    )
+
+
+async def trusted_ca_job(
+    ctx: HandlerContext, config: dict[str, Any], trusted_cas: bool
+) -> tuple[list[StagedFile], dict[str, Any]]:
+    """The CA files to stage, and ``config`` with the variables that point at them.
+
+    Unchanged when ``trusted_cas`` is off or the organization trusts no extra
+    CA. Raises ``RuntimeError`` when the CAs cannot be loaded: the tool would
+    otherwise verify against less than the organization trusts.
+    """
+    if not trusted_cas:
+        return [], config
+    try:
+        org_pem = await org_trusted_ca_pem(ctx.services)
+    except RuntimeError as exc:
+        raise RuntimeError(f"Could not load the organization's trusted CAs: {exc}") from exc
+    if org_pem is None:
+        return [], config
+    files, config = with_trusted_cas(config, org_pem)
+    # Git ignores SSL_CERT_FILE when it fetches ``git::https://`` modules.
+    env = dict(config["env"])
+    env.setdefault("GIT_SSL_CAINFO", CONTAINER_CA_BUNDLE)
+    return files, {**config, "env": env}
+
 
 def default_image(engine: str, opentofu_version: str = "default") -> str:
     """The image a step runs when it sets none: the engine's, at the OpenTofu series asked for."""
@@ -231,7 +276,18 @@ def shared_workspace_mounted(ctx: HandlerContext) -> bool:
     return bool(ctx.require_services().container_runtime().shared_workspaces_enabled)
 
 
-def relative_path_error(field_name: str, value: object, *, allow_empty: bool = False) -> str | None:
+def relative_path_error(
+    field_name: str,
+    value: object,
+    *,
+    allow_empty: bool = False,
+    sources: list[GitSource] | None = None,
+) -> str | None:
+    """Why ``value`` is not a usable path, or ``None``.
+
+    A relative path names a flow attachment; an absolute one must lie inside
+    the mount of one of the step's Git ``sources``.
+    """
     if not isinstance(value, str) or not value.strip():
         return (
             None
@@ -239,10 +295,15 @@ def relative_path_error(field_name: str, value: object, *, allow_empty: bool = F
             else f"'{field_name}' must be a relative path"
         )
     path = value.strip()
-    if path.startswith("/") or "\\" in path or "\0" in path:
+    if "\\" in path or "\0" in path:
         return f"'{field_name}' must be a relative path among the flow attachments"
     if ".." in path.split("/"):
         return f"'{field_name}' must not contain '..'"
+    if path.startswith("/") and resolve_under_sources(path, sources or []) is None:
+        return (
+            f"'{field_name}' must be a relative path among the flow attachments, "
+            "or an absolute path inside one of the step's Git sources"
+        )
     return None
 
 
@@ -286,7 +347,20 @@ def address_list_errors(field_name: str, value: object) -> list[str]:
     ]
 
 
-def state_name_errors(value: object) -> list[str]:
+_TEMPLATE_RE = re.compile(r"\{\{|\{%")
+
+
+def state_name_errors(value: object, *, allow_templates: bool = True) -> list[str]:
+    """Why ``value`` cannot name the managed state, or ``[]``.
+
+    With ``allow_templates`` (saving a flow), a name that still holds a
+    template, such as ``net-{{ inputs.site }}``, is accepted: the step checks
+    the rendered name before it touches any state.
+    """
+    if allow_templates and isinstance(value, str) and _TEMPLATE_RE.search(value):
+        return []
+    if isinstance(value, str) and _TEMPLATE_RE.search(value):
+        return ["'state_name' still contains a template; it was not rendered"]
     if not isinstance(value, str) or not STATE_NAME_RE.match(value.strip()):
         return [
             "'state_name' is required for managed state: 1-128 letters, digits, '.', '_' "

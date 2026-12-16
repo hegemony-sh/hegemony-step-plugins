@@ -5,7 +5,7 @@
 
 [project]
 name = "hegemony-steps-gnmi"
-version = "0.59.0"
+version = "0.71.0"
 description = "gNMI step handlers (get, set) for Hegemony"
 readme = "README.md"
 # The wheel's code is AGPL; the gNMI protocol files it ships (proto/) and
@@ -18,7 +18,7 @@ requires-python = ">=3.11"
 # CVE-2025-4565 and CVE-2026-0994. No generated _pb2 code, so no exact
 # protobuf version is needed (see messages.py).
 dependencies = [
-    "hegemony-step-sdk>=1.1,<2",
+    "hegemony-step-sdk>=1.6,<2",
     "grpcio>=1.76,<2",
     "protobuf>=6.33.5,<8",
 ]

@@ -10,7 +10,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 Platform-orchestration steps: launch nested flow runs and send on-demand
 notifications.
 
-Handlers: `flow.run`, `flow.notify`.
+Handlers: `flow.run`, `flow.notify`, and the hidden `flow.approval_watch`, which
+the platform starts for an approval node decided by an external system (see its
+page under `docs/`).
 
 Namespace prefix (= entry-point name): `flow.` — see the repo-level
 `CONVENTIONS.md` for the naming rules.

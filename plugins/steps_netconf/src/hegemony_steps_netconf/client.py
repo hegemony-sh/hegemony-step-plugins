@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from xml.dom import minidom
 from xml.etree import ElementTree as ET
+from xml.parsers import expat
 from xml.sax.saxutils import escape
 
 BASE_NS = "urn:ietf:params:xml:ns:netconf:base:1.0"
@@ -129,7 +130,9 @@ class Reply:
         identical.
         """
         data = self.data()
-        return canonical_xml(data, inherited_prefixes(self.text, "rpc-reply", "data")) or data
+        canonical = canonical_xml(data, inherited_prefixes(self.text, "rpc-reply", "data"))
+        # Marked, so data that does not parse never equals a canonical form.
+        return f"raw {data}" if canonical is None else canonical
 
 
 #: An opening tag's attributes: a quoted value may hold ``>`` or ``/>``.
@@ -215,10 +218,16 @@ def canonical_xml(text: str, namespaces: dict[str, str] | None = None) -> str | 
     between elements dropped, leaf text kept exactly, and a leaf value of
     the form ``prefix:name`` (a YANG identityref, say) kept with the
     namespace its prefix names, so a rebinding of the prefix counts.
+
+    A fragment nested deeper than Python's recursion limit parses but cannot
+    be walked. Its key is its text as written with ``namespaces``, so it
+    equals only an identical fragment read under the same bindings; the key
+    starts with ``deep``, and a canonical form with ``<``, so they never meet.
     """
+    namespaces = namespaces or {}
     declarations = "".join(
         f' {_xmlns(prefix)}="{escape(uri, {chr(34): "&quot;"})}"'
-        for prefix, uri in (namespaces or {}).items()
+        for prefix, uri in namespaces.items()
     )
     parser = ET.XMLPullParser(events=("start-ns", "start", "end"))
     scopes: list[dict[str, str]] = [{}]
@@ -280,7 +289,10 @@ def canonical_xml(text: str, namespaces: dict[str, str] | None = None) -> str | 
         children = "".join(form(child) + keep(child.tail or "") for child in element)
         return f"<{element.tag}{attributes}>{keep(element.text or '')}{children}</>"
 
-    return "".join(form(child) for child in root)
+    try:
+        return "".join(form(child) for child in root)
+    except RecursionError:
+        return "deep " + repr((sorted(namespaces.items()), text))
 
 
 def local_name(tag: str) -> str:
@@ -363,18 +375,59 @@ def pretty(text: str, namespaces: dict[str, str] | None = None) -> str:
     root = document.documentElement
     if root is None:
         return text.strip() + "\n"
-    _strip_blank_text(root)
-    for node in root.childNodes:
-        if node.nodeType == node.ELEMENT_NODE:
-            for prefix, uri in namespaces.items():
-                # The default namespace too, even on a fully prefixed fragment:
-                # an unprefixed identityref value takes it.
-                if not node.hasAttribute(_xmlns(prefix)):
-                    node.setAttribute(_xmlns(prefix), uri)
-    lines = []
-    for node in root.childNodes:
-        lines.append(node.toprettyxml(indent="  "))
+    try:
+        _strip_blank_text(root)
+        for node in root.childNodes:
+            if node.nodeType == node.ELEMENT_NODE:
+                for prefix, uri in namespaces.items():
+                    # The default namespace too, even on a fully prefixed
+                    # fragment: an unprefixed identityref value takes it.
+                    if not node.hasAttribute(_xmlns(prefix)):
+                        node.setAttribute(_xmlns(prefix), uri)
+        lines = []
+        for node in root.childNodes:
+            lines.append(node.toprettyxml(indent="  "))
+    except RecursionError:
+        # Nested deeper than Python's recursion limit (minidom's writer
+        # recurses too): shown as it came, but with the declarations.
+        return _declare_on_top_elements(text, namespaces).strip() + "\n"
     return "".join(lines).strip() + "\n"
+
+
+def _declare_on_top_elements(text: str, namespaces: dict[str, str]) -> str:
+    """Well-formed ``text`` with ``namespaces`` declared on each top element lacking one.
+
+    What :func:`pretty` does, without a tree walk, so any depth works: expat
+    reports where each start tag begins, and the declarations go in after
+    the element's name.
+    """
+    opening, closing = b"<hegemony-fragment>", b"</hegemony-fragment>"
+    wrapped = opening + text.encode() + closing
+    inserts: list[tuple[int, bytes]] = []
+    depth = 0
+    parser = expat.ParserCreate()
+
+    def start(name: str, attributes: dict[str, str]) -> None:
+        nonlocal depth
+        depth += 1
+        if depth == 2:
+            extra = "".join(
+                f' {_xmlns(prefix)}="{escape(uri, {chr(34): "&quot;"})}"'
+                for prefix, uri in namespaces.items()
+                if _xmlns(prefix) not in attributes
+            )
+            inserts.append((parser.CurrentByteIndex + 1 + len(name.encode()), extra.encode()))
+
+    def end(_name: str) -> None:
+        nonlocal depth
+        depth -= 1
+
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.Parse(wrapped, True)
+    for position, extra in reversed(inserts):
+        wrapped = wrapped[:position] + extra + wrapped[position:]
+    return wrapped[len(opening) : -len(closing)].decode()
 
 
 def _xmlns(prefix: str) -> str:

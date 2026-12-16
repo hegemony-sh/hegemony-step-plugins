@@ -21,6 +21,17 @@ to the flow's attachments, set Playbook to its path such as `site.yml` or
 `ansible/site.yml`, and pick the target roles. The playbook runs from its own
 folder under `/attachments`, so files next to it are found as usual.
 
+A playbook kept in a registered Git repository needs no attachments: add
+the repository under Sources (see `container.run`), and give Playbook,
+Requirements file and Extra inventory as absolute paths inside its mount,
+such as `/sources/playbooks/site.yml`. The run pins the source to one
+commit when it starts.
+
+Syntax check only runs `--syntax-check`: the playbook, roles and included
+files are parsed without connecting to any host, a cheap gate before a real
+run. Extra variables files (YAML or JSON, attachment paths or paths in a
+Git source) are passed as `-e @file`; Extra variables win over them.
+
 The generated inventory holds every target device once, with
 `ansible_host`, `ansible_port`, `ansible_connection`, and for network
 platforms `ansible_network_os` (IOS and IOS-XE, NX-OS, IOS-XR and EOS use
@@ -87,8 +98,8 @@ step sets an `ANSIBLE_*` environment variable, which Ansible ranks above
 what it needs: `ANSIBLE_CALLBACK_PLUGINS` (its results callback's folder,
 followed by any path the step's own environment gives), `ANSIBLE_LOCAL_TEMP`
 (a private folder), the host key checking variables for the step's Host key
-checking option, and, with a requirements file, `ANSIBLE_COLLECTIONS_PATH`
-and `ANSIBLE_ROLES_PATH`. So a `callback_plugins` path in `ansible.cfg` is
+checking option, `ANSIBLE_FORCE_COLOR` (see Output), and, with a
+requirements file, `ANSIBLE_COLLECTIONS_PATH` and `ANSIBLE_ROLES_PATH`. So a `callback_plugins` path in `ansible.cfg` is
 replaced (plugins in `callback_plugins/` next to the playbook, in roles and
 in collections still load; add another path through the step's
 `ANSIBLE_CALLBACK_PLUGINS` environment variable), while `callbacks_enabled`,
@@ -100,7 +111,9 @@ passed only when the step sets Forks.
 
 Each device's login comes from its access configuration: the username,
 the password or private key, the enable password (used as `become` with the
-`enable` method on network devices), and a key-based jump host. They are
+`enable` method on network devices), and a key-based jump host. With Use
+the login password for sudo, other hosts get their login password as
+`ansible_become_password`; the playbook still decides where to become. They are
 written to `host_vars` files beside the generated inventory, never into the
 inventory itself, and private keys are copied to a private folder the
 container's user owns. Turn off "Use device credentials" when the playbook
@@ -121,8 +134,11 @@ template their values again.
 
 ## Output
 
-Ansible's normal output streams into the step's live log and is stored as
-the container output artifact. A results artifact per device lists every
+Ansible's normal output streams into the step's live log, in color, and is
+stored as the container output artifact, as plain text. The container has no
+terminal, so the step sets `ANSIBLE_FORCE_COLOR`; set `ANSIBLE_NOCOLOR` (or
+`NO_COLOR`, or `ANSIBLE_FORCE_COLOR` yourself) in the step's environment to
+choose otherwise. A results artifact per device lists every
 task with its status, and failure messages and diffs where there are any.
 The generated inventory is stored too, without credentials. Later steps
 read `steps.NODE_ID.output.changed` (true when any host changed),
@@ -142,6 +158,8 @@ The output keys:
   ran, such as `2.19.13`, as `ansible-playbook --version` reported it before
   the play (empty when it reported none). The step's metrics carry it too.
 - `steps.NODE_ID.output.check_mode`: whether the playbook ran in check mode.
+- `steps.NODE_ID.output.syntax_check`: whether the step only checked the
+  syntax; `changed` is then false.
 - `steps.NODE_ID.output.changed`: whether any host changed (null when unknown).
 - `steps.NODE_ID.output.hosts`: the per-host task counts from the play recap.
 - `steps.NODE_ID.output.changed_hosts`, `steps.NODE_ID.output.failed_hosts`
@@ -159,7 +177,7 @@ The output keys:
 
 ## Execution Image
 
-The default image, `ghcr.io/hegemony-sh/ansible-runner:0.59`, bundles
+The default image, `ghcr.io/hegemony-sh/ansible-runner:0.69`, bundles
 ansible-core 2.19, ansible-pylibssh, ncclient, and the network collections the
 platform maps device platforms onto. Its tag names a release of the plugins,
 not the ansible-core inside: every run reports the exact version as
@@ -171,7 +189,7 @@ a minor release of the plugins, and its changelog names it.
 To choose the series yourself, set **ansible-core version**: `default` (the
 series above), `2.19` or `2.21`. Each named series is the same image built
 with that ansible-core, published as
-`ghcr.io/hegemony-sh/ansible-runner:0.59-core2.21` and so on. A step that names
+`ghcr.io/hegemony-sh/ansible-runner:0.69-core2.21` and so on. A step that names
 a series stays on it when a later release of the plugins moves the default,
 and still gets that series' patch releases; a series is withdrawn only with a
 minor release, and a step that names a withdrawn one fails its validation
@@ -238,4 +256,8 @@ At the timeout the play is also stopped from inside the container (SIGTERM,
 then SIGKILL five minutes later, with the image's `timeout` command), so it
 stops even when the worker that should stop the container is gone.
 Installing a requirements file needs network access to the Galaxy server
-under the flow's egress policy.
+under the flow's egress policy. Galaxy servers (`NAME=https URL` lines)
+replace the configured server list for that install, in order, through
+`ANSIBLE_GALAXY_SERVER_*` variables. Galaxy tokens (`NAME=reference`) are
+kept out of the play's environment: `ansible-galaxy` reads them from a file,
+which stays readable in the container for the whole run. They are redacted.

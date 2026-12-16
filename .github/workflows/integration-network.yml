@@ -1,0 +1,169 @@
+# SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+# SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Integration (network)
+
+# The device steps against real servers. scripts/run_device_integration.py,
+# which `task test:integration:network` and `task test:integration:srlinux`
+# also run, starts throwaway containers, runs the suite and removes them.
+#
+# network: the netcli, napalm, netconf, shell and probe steps and the netmiko,
+# scrapli, napalm and asyncssh transports against a lab container (FRRouting's
+# vtysh behind OpenSSH, snmpd, nginx with a run-made certificate, a SOCKS5
+# proxy, dnsmasq) and a netopeer2 NETCONF server, all on loopback with
+# passwords made for the run. No secrets, a few minutes. It runs on every push to `main`, nightly, by
+# hand, and on a pull request that can affect it
+# (scripts/device_integration_scope.py). The nightly run also tries the newest
+# netopeer2 image.
+#
+# srlinux: netcli and NETCONF against Nokia SR Linux deployed with
+# containerlab, for each SR Linux release we support and the newest. It needs
+# a privileged Docker host and takes minutes to boot, so it runs nightly and by
+# hand only.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "47 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-network-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.14"
+  # uv reads UV_PYTHON; keep it equal to PYTHON_VERSION, as ci.yml does.
+  UV_PYTHON: "3.14"
+
+jobs:
+  # Whether this run tests the network suite: on a pull request, when its
+  # changes can affect it; otherwise always.
+  changes:
+    name: Choose integration jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      network: ${{ steps.scope.outputs.network }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+          # A pull request checks out its merge commit; the first parent is the
+          # base branch, so the two commits give exactly the request's changes.
+          # --no-renames lists both sides of a move.
+          fetch-depth: 2
+
+      - name: Choose the suites
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git diff --name-only --no-renames HEAD^1 HEAD | python3 scripts/device_integration_scope.py >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/device_integration_scope.py --all >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
+  network:
+    name: network
+    needs: changes
+    if: needs.changes.outputs.network == 'true'
+    # GitHub-hosted on purpose, not vars.CI_RUNNER: the job needs Docker, and a
+    # fork's pull request must not run on the self-hosted host (see ci.yml).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@5a095e7a2014a4212f075830d4f7277575a9d098 # v7
+        with:
+          version: "0.9.28"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      # The lab image is built from tests/integration/network/netlab (FRRouting
+      # pinned by digest); netopeer2 is the script's default, pinned by digest.
+      - name: Run integration tests
+        run: uv run python scripts/run_device_integration.py network
+
+  network-latest:
+    name: network (netopeer2 latest)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@5a095e7a2014a4212f075830d4f7277575a9d098 # v7
+        with:
+          version: "0.9.28"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      - name: Run integration tests
+        run: >-
+          uv run python scripts/run_device_integration.py network
+          --netconf-image sysrepo/sysrepo-netopeer2:latest
+
+  srlinux:
+    name: srlinux ${{ matrix.version }}
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Supported SR Linux releases, and the newest. Drop one when Nokia
+        # stops fixing it.
+        version: ["25.10.5", "26.7.2", latest]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@5a095e7a2014a4212f075830d4f7277575a9d098 # v7
+        with:
+          version: "0.9.28"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      # containerlab runs from its release image (pinned in the script).
+      - name: Run integration tests
+        env:
+          IMAGE: ghcr.io/nokia/srlinux:${{ matrix.version }}
+        run: uv run python scripts/run_device_integration.py srlinux --image "$IMAGE"

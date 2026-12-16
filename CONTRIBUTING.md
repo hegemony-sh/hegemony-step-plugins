@@ -104,22 +104,149 @@ request, and a pull request is not merged while CI is red:
   that needs a server starts a local one, as the SSH and HTTP tests do.
 - Tests live under `tests/`, one module per handler or transport
   (`test_<area>.py`); `uv run pytest` runs them all, and CI runs the same
-  command on every pull request to `main` or `develop` and on every push to
-  them.
+  command on every pull request to `main` and on every push to
+  it.
+
+### Device and runner integration tests
+
+The tests under `tests/integration/network`, `tests/integration/runners` and
+`tests/integration/containerlab` drive the steps against real servers in
+throwaway Docker containers. They carry the `integration` marker and skip
+themselves in a plain `uv run pytest`; `scripts/run_device_integration.py`
+starts a suite's containers on loopback (or a Docker network of the run's own),
+with passwords and keys made for the run, runs the suite with pytest and
+removes everything it started, pass or fail:
+
+```bash
+task test:integration:network   # netcli, napalm, netconf, shell, probe steps; the transports
+task test:integration:runners   # container.run, ansible.playbook, tf.plan/tf.apply
+task test:integration:srlinux   # netcli and NETCONF on Nokia SR Linux (containerlab)
+# the same without Task, with pytest arguments after the second --
+uv run python scripts/run_device_integration.py network -- -k netconf
+```
+
+- `network` builds the lab image in `tests/integration/network/netlab`
+  (FRRouting's vtysh behind OpenSSH, a shell user, snmpd, nginx with a
+  certificate made for the run, a Dante SOCKS5 proxy, dnsmasq) and starts a
+  netopeer2 NETCONF server with the YANG module in
+  `tests/integration/network/netconf`. A few probe tests reach the lab
+  container by its own address, which needs a Linux Docker host.
+- `runners` uses the Docker daemon the script runs against (`DOCKER_HOST`) as
+  the steps' sandbox daemon. The tools run in the steps' default images;
+  `--ansible-image` and `--tofu-image` test other ones, and
+  `--build-runner-images` builds both from `images/` first (OpenTofu compiles
+  from source: slow). The steps always pull their image, so the script pushes
+  the built images to a registry on loopback it starts for the run; an image
+  given with `--ansible-image` or `--tofu-image` must be pullable too.
+- `srlinux` runs containerlab from its release image and needs a privileged
+  Docker host with the kernel modules containerlab checks for (a GitHub
+  ubuntu runner has them; most containers and Docker Desktop do not).
+  `--image` picks the SR Linux release.
+
+`--netlab-image` and `--netconf-image` reuse images you already have. CI runs
+the same script in `.github/workflows/integration-network.yml` and
+`.github/workflows/integration-runners.yml`: on a pull request only the suites
+its changes can affect (`scripts/device_integration_scope.py`), all of them on
+every push to `main`, and nightly also with the newest server images, SR Linux
+and the runner images built from `images/`.
+
+### Integration tests of the steps that call outside systems
+
+`tests/integration/external/` runs the steps that reach an outside system
+against a real one, through `BaseHandler.execute` as a worker runs them, and
+checks every write by reading the system back. Only the platform around the
+step is stood in for (`live.py`: secret references, the egress gate, the
+organization's trusted CAs). Each module carries the `integration` marker and
+skips itself until its variables are set, so plain `uv run pytest` stays
+offline. A script starts the server, sets the variables, runs the module and
+removes everything it started; CI runs the same script as the task:
+
+| Step | Real system | Command |
+| --- | --- | --- |
+| `http.request` | go-httpbin on HTTP and on HTTPS with a CA made for the run | `task test:integration:http` |
+| `git.commit` | Gitea over HTTPS; git runs in the step's runner image through the real container runner on the local Docker daemon | `task test:integration:git` |
+| `secret.write` | OpenBao or Vault dev server, standing in for the platform's secret store as `apps/api/services/step_secrets.py` uses it | `task test:integration:openbao`, `task test:integration:vault` |
+| `netbox.*` | NetBox from a source checkout, with PostgreSQL and Redis in Docker | `task test:integration:netbox NETBOX=... NETBOX_PYTHON=...` |
+| `glpi.change.*` | GLPI and MariaDB in Docker | `task test:integration:glpi` |
+| `jira.*` | a Jira Cloud test site | `task test:integration:jira-cloud` |
+| `servicenow.change.*` | a ServiceNow test instance | `task test:integration:servicenow-cloud` |
+
+The Docker servers bind to `127.0.0.1` on ports Docker picks, so the tests let
+the steps reach loopback for that run only. `git.commit` reaches Gitea as
+`gitea.it.test` on a network made for the run, as the platform attaches a step
+to its egress network; the runner image must come from a registry, since the
+runner always pulls. For NetBox, check out a release and install its
+requirements in an interpreter of its own, as
+[hegemony-inventory-plugins](https://github.com/hegemony-sh/hegemony-inventory-plugins)
+does (the NetBox runner and seed are adapted from there):
+
+```bash
+git clone --depth 1 --branch v4.7.7 https://github.com/netbox-community/netbox.git ~/src/netbox
+sed -E -i 's/^psycopg\[c([],])/psycopg[binary\1/' ~/src/netbox/requirements.txt
+uv venv --python 3.12 ~/src/netbox-venv
+VIRTUAL_ENV=~/src/netbox-venv uv pip install -r ~/src/netbox/requirements.txt
+task test:integration:netbox NETBOX=~/src/netbox NETBOX_PYTHON=~/src/netbox-venv/bin/python
+```
+
+`.github/workflows/integration-external.yml` runs the Docker and NetBox jobs
+on GitHub-hosted runners (never `CI_RUNNER`) with the pinned versions on every
+push to `main`, nightly and by hand, and on a pull request only the jobs its
+changes can affect (`scripts/integration_scope_external.py`). NetBox runs
+every minor version hegemony-inventory-plugins tests. The nightly run adds
+each server's newest release; when it passes, pin it.
+
+Jira Cloud and ServiceNow cannot run in a container.
+`.github/workflows/integration-external-saas.yml` runs them nightly and by
+hand from `main` only, in the `integration-saas` environment, and each job
+skips with a notice until its settings exist there:
+
+| Setting | Kind | What |
+| --- | --- | --- |
+| `HEGEMONY_IT_STEPS_JIRA_URL` | variable | the site, such as `https://example.atlassian.net` |
+| `HEGEMONY_IT_STEPS_JIRA_EMAIL` | secret | the test account's email |
+| `HEGEMONY_IT_STEPS_JIRA_API_TOKEN` | secret | its API token |
+| `HEGEMONY_IT_STEPS_JIRA_PROJECT` | variable, optional | the test project's key, `HSTEP` by default |
+| `HEGEMONY_IT_STEPS_JIRA_STATUS` | variable, optional | a status the first status leads to, `In Progress` by default |
+| `HEGEMONY_IT_STEPS_SERVICENOW_URL` | variable | the instance, such as `https://dev12345.service-now.com` |
+| `HEGEMONY_IT_STEPS_SERVICENOW_USERNAME` | secret | the test user |
+| `HEGEMONY_IT_STEPS_SERVICENOW_PASSWORD` | secret | its password |
+
+The Jira account needs a project of its own for these tests, with the `Task`
+issue type and a workflow from the first status to the status above (Jira's
+default workflows have one), and may browse, create, edit, comment on,
+transition and delete issues there. The ServiceNow user needs the `itil` role
+and the right to delete change requests (`admin` on a personal developer
+instance). Each test deletes what it created, pass or fail; an issue or change
+request a crashed run left (labelled `hegemony-it`, or with `[hegemony-it]` in
+its short description) is deleted by the next run. Set the same variables in
+your shell to run the tasks locally.
+
+`inventory.sync` has no test here: it never reaches a source of truth, only
+the platform's `sync_inventory` service, so its unit tests cover it.
 
 ### Fuzzing
 
-The Atheris targets in `fuzz/*_fuzzer.py` exercise HTTP JSON paths, status
-specifications and Dockerfile image discovery. Each input tests both raw
-malformed text and generated valid structures with correctness assertions.
-`fuzz/seed_corpus.py` supplies reproducible seeds, including oversized numbers,
-Unicode digits, overlapping status ranges and multi-stage Dockerfiles.
-Dockerfile and status seeds are plain UTF-8; JSON-path seeds contain a path,
-a newline, then JSON. When a bug is found, add a unit regression and a seed.
+The Atheris targets in `fuzz/*_fuzzer.py` exercise code that reads input a
+flow author or a network peer controls: the NETCONF client's framing, hello
+and reply handling (`netconf_fuzzer`), Dockerfile image discovery
+(`dockerfile_base_images_fuzzer`), the SOCKS5 client's `socks_proxy` setting
+and handshake (`socks_fuzzer`), and the Docker Engine API pull stream
+(`docker_pull_fuzzer`). Each input tests both the raw bytes, which may only
+fail with the module's documented error, and a generated valid exchange,
+Dockerfile, setting or pull whose expected result is asserted. The SOCKS
+target also checks that a password never appears in an error.
+`fuzz/seed_corpus.py` supplies reproducible seeds, including oversized chunk
+sizes, decoy tags in comments and CDATA, oversized numbers, Unicode digits,
+multi-stage Dockerfiles and replies nested deeper than Python's recursion
+limit. Dockerfile seeds are plain UTF-8; NETCONF seeds are the device's byte
+stream: a hello, then the reply to `<get-config>`; SOCKS seeds are a setting,
+a newline, then the proxy's bytes; pull seeds are the daemon's JSON lines.
+When a bug is found, add a unit regression and a seed.
 
-PRs replay every seed in ordinary CI and run ClusterFuzzLite for a 300-second
-budget. The build includes seeds and any restored nightly corpus. PRs only
-read the shared cache. `.github/workflows/fuzz_nightly.yml` runs on the default
+PRs replay every seed in ordinary CI. A PR that changes `fuzz/`,
+`.clusterfuzzlite/`, `.dockerignore` or the workflow also runs ClusterFuzzLite, for one minute
+shared by all targets. The build includes seeds and any restored nightly
+corpus. PRs only read the shared cache. `.github/workflows/fuzz_nightly.yml` runs on the default
 branch daily, spends ten minutes on each target, minimizes the corpus with
 libFuzzer's merge mode, and caches successful results for later runs. Cache
 entries can be evicted; seeds remain available even on a cold start. A crash
@@ -134,11 +261,27 @@ uv sync --frozen --all-packages --group fuzz
 uv run --frozen --group fuzz python fuzz/run_campaign.py --seconds 60
 ```
 
+On Python 3.14 the `fuzz` group installs Atheris 3.1.0, which publishes wheels
+for Linux x86-64 only and no source archive. Below 3.14 it installs Atheris
+3.0.0, which builds from source where no wheel fits (that needs Clang with
+libFuzzer).
+
+On macOS, or on Linux on another processor, fuzz with Python 3.13 instead, with
+Clang and libFuzzer installed (Apple's Clang does not include libFuzzer).
+Atheris does not support Windows.
+
+```bash
+export UV_PYTHON=3.13
+uv sync --frozen --all-packages --group fuzz
+uv run --frozen --group fuzz python fuzz/run_campaign.py --seconds 60
+```
+
 Use `--seconds 0` to replay the corpus without mutation. Read
 `build/fuzz-coverage/html/index.html` to see which branches remain unvisited;
-the report includes the whole HTTP request module, so it is not a project-wide
-coverage target. Keep generators bounded and deterministic, and strengthen
-properties before adding targets just to increase their count. Replay a saved
+the report includes the whole NETCONF client, SOCKS client and pull-stream
+modules, so it is not a project-wide coverage target. Keep generators bounded
+and deterministic, and strengthen properties before adding targets just to
+increase their count. Replay a saved
 crash with `uv run --group fuzz python fuzz/<target>_fuzzer.py <crash-file>`.
 Changing the input encoding requires bumping the workflow corpus cache prefix.
 
@@ -148,12 +291,20 @@ To test the same packaged targets as ClusterFuzzLite:
 docker build -t cflite -f .clusterfuzzlite/Dockerfile .
 docker run --rm -e SANITIZER=address -e FUZZING_LANGUAGE=python \
   -v "$PWD/build/fuzz:/out" cflite compile
-docker run --rm -v "$PWD/build/fuzz:/out" cflite /out/jsonpath_fuzzer -max_total_time=60
+docker run --rm -v "$PWD/build/fuzz:/out" cflite /out/netconf_fuzzer -max_total_time=60
 ```
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/);
 `commitlint.config.mjs` holds the rules, and the pull request's commits are
-linted. The type decides whether a merge releases (see [Releasing](#releasing)).
+linted. The type and the paths a commit touches decide what the next release
+publishes (see [Releasing](#releasing)): a `fix`, `perf` or `feat` commit, or
+a revert, releases each package whose directory it touches, and the other
+types release nothing. A revert counts only when its message carries the
+`This reverts commit <sha>.` line that `git revert` writes. Use `docs`, `ci`,
+`test`, `refactor` and `chore` for changes that must not ship, and `fix` or
+`feat` only for a change to the packages themselves. A breaking change ships
+whatever its type: `chore!:`, `refactor!:` or a `BREAKING CHANGE:` footer
+releases each package the commit touches.
 
 ## Documentation
 
@@ -182,24 +333,77 @@ wheels and asserts one page per registered handler.
 
 ## Releasing
 
-A merge to `main` is a release. The `Release` workflow calls the shared
+A maintainer starts a release with `task release:run` (the `Release` workflow
+on `main`); merges collect on `main` until then. `task release:scope` shows
+beforehand what a release would publish, and why.
+
+The workflow first lists the packages to release (`scripts/release_scope.py`):
+
+- each package with a releasable commit (see the table below) that touches
+  its directory since the last tag; a commit under `images/<name>` counts for
+  the step whose default image it is (`ansible-runner` for
+  `hegemony-steps-ansible`, `opentofu-runner` for `hegemony-steps-tf`,
+  `git-runner` for `hegemony-steps-git`). The paths decide, not the scope: a
+  `fix(ci)` touching only workflows releases nothing, and a commit reverted
+  (by `git revert`) before the release counts for neither side when both
+  are since the last tag and the revert keeps the message `git revert`
+  writes, quoting the original subject and its full hash (the revert of a
+  commit an earlier release published still releases the package, and so
+  does a revert whose subject was edited; git 2.43 and later write a revert
+  of a revert as `Reapply "..."`, which is not a revert and releases
+  nothing, so the original commit and its revert still cancel);
+- the SDK when its own version moved since the last tag (next section),
+  whatever the commit types;
+- every package whose requirement on a released package of this repository
+  moves with it: an exact pin always (the transports and
+  `hegemony-transport-support` on the SDK, the transports on
+  `hegemony-transport-support`, `hegemony-steps-ansible`, `-tf` and `-git` on
+  `hegemony-steps-container`, `hegemony-steps-netbox`, `hegemony-steps-jira`,
+  `hegemony-steps-servicenow` and `hegemony-steps-glpi` on `hegemony-steps-http`), a step's or probe's SDK range only when the range
+  changed, after an SDK minor or major. This repeats until nothing is added;
+- a package the last tag did not have.
+
+When no package qualifies the run stops there. Otherwise it calls the shared
 [`plugin-release.yml`](https://github.com/hegemony-sh/hegemony-github-workflows)
 workflow, which runs [semantic-release](https://semantic-release.gitbook.io/):
 it reads the Conventional Commits since the last tag, derives the next
-version from them, sets it on every package except the SDK and rewrites
-every SDK pin from the SDK's own version (`scripts/set_version.py`),
-refreshes `uv.lock`, builds and smoke-installs the wheels, prepends
-`CHANGELOG.md`, commits `chore(release): X.Y.Z [skip ci]`, tags `vX.Y.Z` and
-publishes the wheels plus `SHA256SUMS` as the GitHub Release. Publishing that
-Release starts the `Images` workflow, which publishes the steps' runner images
-(`ansible-runner`, `opentofu-runner`, `git-runner`) as `X.Y.Z` and `X.Y` from the tag; the
-release commit carries the steps' defaults moved to `X.Y`. There is no manual
-step any more: do not bump the release version or push `v*` tags by hand.
-The one version you do set by hand is the SDK's (next section).
+version from them (at least a patch whenever a package qualifies, so an SDK
+version moved by a `refactor` or a package added by a `chore` still
+releases), sets it on the packages to release except the SDK, pins
+every sibling wheel to that wheel's version and rewrites every SDK pin from
+the SDK's own version (`scripts/set_version.py --since`), refreshes
+`uv.lock`, prepends each released package's own `CHANGELOG.md`
+(`scripts/package_changelog.py`) and the repository's, builds and
+smoke-installs every package together, keeps only the released packages'
+wheels and sdists (`scripts/prune_dist.py`), commits
+`chore(release): X.Y.Z [skip ci]`, tags `vX.Y.Z` and publishes those files
+and `SHA256SUMS` as the GitHub Release. The release notes end with a table of
+every package and its version at the tag, marking the ones the release
+publishes (`scripts/release_scope.py --notes`). A package left out keeps its
+version, so versions can skip numbers (a plugin can go from 0.59.2 to
+0.62.0); the tag names a snapshot of the repository, which the Hegemony
+platform pins, and is always the version of at least one package it
+publishes (an SDK release also releases `hegemony-transport-support`). Once that Release is published, the `pypi` job of `release.yml`
+uploads the same wheels and sdists to PyPI with trusted publishing and PEP 740
+attestations. That job is in this repository's workflow, not the shared one,
+because trusted publishing does not work inside a reusable workflow; it runs
+in the `pypi` environment, which waits for a required reviewer. The SDK's
+wheel and sdist, when the release publishes them, carry the SDK's own
+version. If the job fails (a package
+without a matching trusted publisher, say), fix the cause and re-run the
+failed job; it downloads the files from the published Release, so a re-run
+works for as long as GitHub re-runs the run (30 days), and files PyPI already
+holds are skipped. After that, upload by hand as described below. Publishing the
+Release also starts the `Images` workflow, which publishes the steps' runner
+images (`ansible-runner`, `opentofu-runner`, `git-runner`) as `X.Y.Z` and
+`X.Y` from the tag; the release commit moves the default of each released
+step to its `X.Y`, and a step the release leaves out keeps naming the `X.Y`
+of its own version. Do not bump the release version or push `v*` tags by
+hand. The one version you do set by hand is the SDK's (next section).
 
-| Commits since the last tag | Release |
+| Commits since the last tag (touching a package) | Release |
 |---|---|
-| `fix`, `perf`, `revert` | patch |
+| `fix`, `perf`, a revert with its `This reverts commit <sha>.` line | patch |
 | `feat` | minor |
 | breaking change (any type with `!`, such as `feat!:` or `refactor!:`, or a `BREAKING CHANGE:` footer) | **minor, while the major is 0** |
 | `chore`, `docs`, `ci`, `test`, `refactor`, `build`, `style` | none |
@@ -257,15 +461,69 @@ next run reads the tag as the last release. Publish that tag's assets by hand
 from a checkout of the tag, as the shared workflow's
 [README](https://github.com/hegemony-sh/hegemony-github-workflows#recovering-a-tag-without-a-release)
 describes (`gh release create vX.Y.Z --verify-tag ... dist/*.whl
-dist/SHA256SUMS` after rebuilding the wheels at that tag).
+dist/*.tar.gz dist/SHA256SUMS` after rebuilding the wheels and sdists at that
+tag and keeping only that release's packages with `uv run python
+scripts/prune_dist.py X.Y.Z --since <the tag before it>`, with `SHA256SUMS`
+covering `*.whl *.tar.gz`). The `pypi` job does not run
+for such a tag, so that release reaches PyPI only if its files are uploaded
+separately.
+
+When the `pypi` job cannot do the upload, a maintainer uploads that Release's
+files to PyPI by hand. This covers a tag recovered by hand (the job does not
+run for it), a Release cut while the repository was private (it has no
+attestations, and the job refuses files without one), and a failed `pypi` job
+whose run is older than 30 days (GitHub no longer re-runs it):
+
+```bash
+(
+  set -euo pipefail
+  mkdir pypi-upload
+  cd pypi-upload
+  gh release download vX.Y.Z --repo hegemony-sh/hegemony-step-plugins \
+    --pattern '*.whl' --pattern '*.tar.gz' --pattern SHA256SUMS
+  sha256sum --check --strict SHA256SUMS
+  shopt -s nullglob
+  files=(*.whl *.tar.gz)
+  for file in "${files[@]}"; do
+    awk -v f="$file" '$2 == f {found = 1} END {exit !found}' SHA256SUMS || { echo "${file} is not in SHA256SUMS" >&2; exit 1; }
+  done
+  TWINE_USERNAME=__token__ uvx twine upload --skip-existing "${files[@]}"
+)
+```
+
+The subshell stops at the first failed step, so nothing is uploaded unless
+every file downloaded, matched `SHA256SUMS` and is listed there.
+
+Check the files with `gh attestation verify` first when the Release has
+attestations. A PyPI token scoped to one project can upload only that
+project, and the command above uploads every project in the Release. So
+either create a short-lived account-wide token, paste it when twine asks for
+the password and delete it right after, or keep project tokens and run the
+upload once per project with only that project's files. A hand upload
+carries no PEP 740 attestations.
+
+After the upload, the release workflow's `pypi-verify` job checks what PyPI
+serves, with `pypi-verify.yml` from hegemony-github-workflows: every wheel and
+sdist in the Release's `SHA256SUMS` must be on PyPI under its project and
+version with the same sha256, or the job fails. A file without PEP 740
+provenance is a warning. After a hand upload, run the same check from a
+checkout of
+[hegemony-github-workflows](https://github.com/hegemony-sh/hegemony-github-workflows):
+
+```bash
+gh release download vX.Y.Z --repo hegemony-sh/hegemony-step-plugins \
+  --pattern SHA256SUMS --dir /tmp/vX.Y.Z
+python3 pypi-check/verify_pypi_release.py /tmp/vX.Y.Z/SHA256SUMS
+```
 
 ### The SDK's own version
 
 `hegemony-step-sdk` does not take the release version. Its version changes
 only when the SDK changes, so a new SDK version always means a new contract
-or an SDK fix, and a plugin-only release keeps it. Every release still
-attaches the SDK wheel; an unchanged SDK builds to the same bytes, so the
-same version is always the same wheel.
+or an SDK fix, and a plugin-only release keeps it. The release that follows
+a new SDK version publishes it, whatever the types of the commits that
+changed the SDK, together with the wheels that pin it exactly; its
+`CHANGELOG.md` names that release.
 
 Set it in the pull request that changes anything in `packages/step_sdk`:
 
@@ -302,8 +560,9 @@ bump than it requires. Only one bump per release: a second pull request
 before the next release keeps the version the first one set unless it needs
 a larger bump.
 
-Commit an SDK change with a type that releases (`feat(sdk):`, `fix(sdk):`),
-so the new SDK version is published.
+Commit an SDK change with a type that releases (`feat(sdk):`, `fix(sdk):`)
+when it is one, so the next release happens and its notes say what changed;
+the new SDK version is published by the next release either way.
 
 The shared workflow is pinned by commit in `.github/workflows/release.yml`;
 a change merged to it reaches this repository through a pull request that

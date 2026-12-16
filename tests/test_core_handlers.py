@@ -22,15 +22,18 @@ import hegemony_steps_evidence
 import hegemony_steps_flow
 import hegemony_steps_general
 import hegemony_steps_git
+import hegemony_steps_glpi
 import hegemony_steps_gnmi
 import hegemony_steps_http
 import hegemony_steps_inventory
+import hegemony_steps_jira
 import hegemony_steps_monitor
 import hegemony_steps_netbox
 import hegemony_steps_netcli
 import hegemony_steps_netconf
 import hegemony_steps_probe
 import hegemony_steps_secret
+import hegemony_steps_servicenow
 import hegemony_steps_shell
 from hegemony_step_sdk import BaseHandler, HandlerContext, HandlerServices, ProbeResult, StepKind
 
@@ -58,7 +61,7 @@ WHEELS = [
     (hegemony_steps_evidence, "evidence", {"evidence.assert", "evidence.compare"}),
     (hegemony_steps_container, "container", {"container.run", "container.build"}),
     (hegemony_steps_shell, "shell", {"shell.execute", "shell.file_download", "shell.wait_for"}),
-    (hegemony_steps_flow, "flow", {"flow.run", "flow.notify"}),
+    (hegemony_steps_flow, "flow", {"flow.run", "flow.notify", "flow.approval_watch"}),
     (hegemony_steps_monitor, "monitor", {"monitor.connectivity"}),
     (hegemony_steps_http, "http", {"http.request"}),
     (hegemony_steps_secret, "secret", {"secret.write"}),
@@ -86,9 +89,42 @@ WHEELS = [
             "netbox.render_config",
         },
     ),
+    (
+        hegemony_steps_jira,
+        "jira",
+        {
+            "jira.issue.create",
+            "jira.issue.comment",
+            "jira.issue.transition",
+            "jira.issue.get",
+            "jira.issue.wait",
+        },
+    ),
+    (
+        hegemony_steps_servicenow,
+        "servicenow",
+        {
+            "servicenow.change.create",
+            "servicenow.change.comment",
+            "servicenow.change.update",
+            "servicenow.change.get",
+            "servicenow.change.wait",
+        },
+    ),
+    (
+        hegemony_steps_glpi,
+        "glpi",
+        {
+            "glpi.change.create",
+            "glpi.change.comment",
+            "glpi.change.update",
+            "glpi.change.get",
+            "glpi.change.wait",
+        },
+    ),
 ]
 
-HIDDEN_IDS = {"general.noop"}
+HIDDEN_IDS = {"general.noop", "flow.approval_watch"}
 
 
 class RecordingRegistry:

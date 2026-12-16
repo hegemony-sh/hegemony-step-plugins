@@ -202,6 +202,9 @@ class ContainerJobResult:
     # index's on the containerd store. Content-addressed, so it names one
     # image on that daemon; "" when the daemon did not report it.
     image_local_id: str = ""
+    # The Git sources copied into the container, with the commit the run pinned
+    # each to (``StagedSource.as_output``); empty when the step named none.
+    sources: list[dict[str, Any]] = field(default_factory=list)
 
 
 class ContainerExecutionConfig(BaseModel):
@@ -294,6 +297,23 @@ class ContainerExecutionConfig(BaseModel):
             "x_col_span": 2,
         },
     )
+    sources: list[dict[str, Any]] | None = Field(
+        default=None,
+        title="Sources",
+        description=(
+            "Folders of registered Git repositories and file repositories, copied "
+            "read-only into the container. One entry per folder: kind (git or file), "
+            "repository (its name on the platform), ref (Git only: branch, tag or commit; "
+            "blank for the repository's branch), path (folder, or one file of a file "
+            "repository; blank for the whole tree) and mount (absolute path in the "
+            "container; defaults to /sources/<repository>). A file source with delivery "
+            "link is not copied: the container gets a links.json at the mount with one "
+            "short-lived download link per file, for large files such as software images. "
+            "The run pins each branch to one commit and each file to its checksum when it "
+            "starts, so every step sees the same files."
+        ),
+        json_schema_extra={"x_widget": "git-sources", "x_advanced": True, "x_col_span": 2},
+    )
     # Stored as step-level data (node.mounted_files → ctx.mounted_files), not in
     # params; declared so the schema-driven editor offers the attachment picker.
     mounted_files: list[str] | None = Field(
@@ -317,6 +337,7 @@ CONTAINER_PASSTHROUGH_FIELDS = (
     "egress_allow",
     "egress_deny",
     "cache_image",
+    "sources",
 )
 
 

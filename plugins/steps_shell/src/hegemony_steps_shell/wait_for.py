@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -32,7 +32,15 @@ from hegemony_step_sdk import (
 from hegemony_step_sdk.ssh import SshSecurityConfig
 
 from . import waiting
-from .execute import _open_shell, build_command, command_template_errors
+from .execute import (
+    INTERPRETER_LABELS,
+    Interpreter,
+    _open_shell,
+    build_command,
+    check_cmd_lines,
+    command_template_errors,
+    runs_on_windows,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -62,18 +70,11 @@ class _CommandFields(BaseModel):
             raise ValueError("command must not be blank")
         return command
 
-    shell: Literal["default", "sh", "bash", "pwsh"] = Field(
+    shell: Interpreter = Field(
         default="default",
         title="Interpreter",
         description="How the command is wrapped on the remote host, as in shell.execute",
-        json_schema_extra={
-            "x_option_labels": {
-                "default": "Login shell (as-is)",
-                "sh": "sh -c",
-                "bash": "bash -c",
-                "pwsh": "pwsh -NoProfile -Command",
-            }
-        },
+        json_schema_extra={"x_option_labels": INTERPRETER_LABELS},
     )
 
 
@@ -116,6 +117,18 @@ class _ShellSession:
             self._config.allow_legacy_ssh,
             connect_timeout=self._left(self._config.connect_timeout_seconds),
         )
+        if runs_on_windows(self._transport):
+            try:
+                if self._config.shell == "default":
+                    source = self._ctx.config_source.get("command")
+                    check_cmd_lines([source] if isinstance(source, str) else source, 1)
+                self._remote_command = build_command(
+                    self._config.command, shell=self._config.shell, windows=True
+                )
+            except ValueError:
+                # Every later login would refuse it the same way.
+                await self.close()
+                raise
 
     async def run(self) -> waiting.Poll:
         transport = self._transport
@@ -195,6 +208,8 @@ class ShellWaitForHandler(BaseHandler):
         "stable_polls": 1,
     }
     run_timeout_field = "max_wait_seconds"
+    # The command as written, so a cmd.exe line with a {{ }} value is refused.
+    config_source_keys = frozenset({"command"})
     run_timeout_margin_seconds = waiting.RUN_TIMEOUT_MARGIN_SECONDS
 
     def template_errors(self, config: dict[str, Any]) -> list[str]:

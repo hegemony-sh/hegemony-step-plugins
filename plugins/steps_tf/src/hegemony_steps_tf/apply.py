@@ -69,6 +69,7 @@ from .common import (
     tool_kill_after,
     tool_version,
     tool_version_line,
+    trusted_ca_job,
     workdir_for,
 )
 
@@ -406,10 +407,13 @@ class TfApplyHandler(BaseHandler):
                 env_files = await secret_environment(
                     ctx, config.secret_env, config.state_encryption_key, access
                 )
+                trust_files, job_config = await trusted_ca_job(
+                    ctx, {**ctx.config, "timeout_seconds": timeout}, config.trusted_cas
+                )
                 job = ContainerJob(
                     config={
                         **container_config_from(
-                            {**ctx.config, "timeout_seconds": timeout},
+                            job_config,
                             image=image,
                             command=[f"exec sh {RUN_SCRIPT}"],
                             entrypoint="/bin/sh",
@@ -421,6 +425,7 @@ class TfApplyHandler(BaseHandler):
                     },
                     files=[
                         *env_files,
+                        *trust_files,
                         _script_file(
                             engine,
                             workdir,

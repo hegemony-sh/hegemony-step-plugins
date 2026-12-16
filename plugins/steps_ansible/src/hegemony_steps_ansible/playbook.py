@@ -31,11 +31,15 @@ from pydantic import Field
 from hegemony_step_sdk import (
     BaseHandler,
     DeviceCredentials,
+    GitSource,
     HandlerContext,
     HandlerResult,
     HandlerTargeting,
     OutputField,
+    SourceError,
     StepKind,
+    parse_sources,
+    resolve_under_sources,
 )
 from hegemony_steps_container.run import RunContainerHandler
 from hegemony_steps_container.runner import (
@@ -51,6 +55,7 @@ from hegemony_steps_container.runner import (
     secret_map_errors,
     step_container_timeout,
 )
+from hegemony_steps_container.streams import strip_ansi
 
 from .inventory import (
     DEVICE_ANSIBLE_VARS_ALLOWED,
@@ -79,7 +84,7 @@ from .results import (
 #: network collections. Built from images/ansible-runner in this repository; the
 #: Images workflow publishes it for every release as X.Y.Z and X.Y, and the tag
 #: here names this release's minor version (scripts/set_version.py moves it).
-DEFAULT_IMAGE = "ghcr.io/hegemony-sh/ansible-runner:0.59"
+DEFAULT_IMAGE = "ghcr.io/hegemony-sh/ansible-runner:0.69"
 #: The ansible-core series that image is also published for, as
 #: ``<DEFAULT_IMAGE>-core<series>`` (images/ansible-runner/variants.json;
 #: tests/test_release_versions.py keeps the two equal). "default" is the plain
@@ -133,6 +138,8 @@ SECRETS_FILE = f"{ANSIBLE_ROOT}/secrets.json"
 VAULT_DIR = f"{ANSIBLE_ROOT}/vault"
 KEYS_STAGE_DIR = f"{ANSIBLE_ROOT}/keys"
 RUN_SCRIPT = f"{ANSIBLE_ROOT}/run.sh"
+#: Galaxy tokens, as export lines the run script sources around ansible-galaxy only.
+GALAXY_ENV_FILE = f"{ANSIBLE_ROOT}/galaxy.env"
 # Written by run.sh as the container's own user: OpenSSH ignores a private key
 # that another user could read, and staged files are root-owned 0644.
 PRIVATE_DIR = "/tmp/hegemony-ansible"
@@ -146,6 +153,10 @@ MAX_OUTPUT_HOST_NAMES = 500
 _GROUP_SECRET_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):([A-Za-z_][A-Za-z0-9_]*)$")
 _VAULT_LABEL_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _ANSIBLE_TAG_RE = re.compile(r"^[^\s,]+$")
+#: A Galaxy server name: Ansible reads its settings from
+#: ANSIBLE_GALAXY_SERVER_<NAME>_URL, so only letters, digits and underscores.
+_GALAXY_SERVER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
+_TEMPLATE_RE = re.compile(r"\{\{|\{%")
 # Jump host fields end up in a ProxyCommand that OpenSSH and libssh run through
 # /bin/sh, and they come from device records (an inventory source can set them):
 # only plain host names, IP addresses (is_plain_host) and user names are accepted.
@@ -162,8 +173,9 @@ class AnsiblePlaybookConfig(ContainerExecutionConfig):
         title="Playbook",
         description=(
             "Path of the playbook among the flow attachments, e.g. site.yml or "
-            "ansible/site.yml. It runs from its own folder, so roles/, group_vars/ "
-            "and ansible.cfg next to it are picked up."
+            "ansible/site.yml, or an absolute path inside a Git source, e.g. "
+            "/sources/playbooks/site.yml. It runs from its own folder, so roles/, "
+            "group_vars/ and ansible.cfg next to it are picked up."
         ),
         json_schema_extra={"x_placeholder": "site.yml"},
     )
@@ -185,6 +197,16 @@ class AnsiblePlaybookConfig(ContainerExecutionConfig):
         default=False,
         title="Show differences",
         description="Run with --diff so changed files and configuration show before/after.",
+    )
+    syntax_check: bool = Field(
+        default=False,
+        title="Syntax check only",
+        description=(
+            "Run with --syntax-check: parse the playbook, its roles and included files "
+            "without connecting to any host, as a cheap gate before a real run. The step "
+            "fails when the playbook does not parse."
+        ),
+        json_schema_extra={"x_advanced": True},
     )
     tags: list[str] = Field(
         default_factory=list,
@@ -211,6 +233,21 @@ class AnsiblePlaybookConfig(ContainerExecutionConfig):
             "x_placeholder": "service_name={{ inputs.service_name }}",
             "x_rows": 3,
             "x_col_span": 2,
+        },
+    )
+    extra_vars_files: list[str] = Field(
+        default_factory=list,
+        title="Extra variables files",
+        description=(
+            "YAML or JSON files of variables, one per line, passed as -e @file: attachment "
+            "paths, or absolute paths inside a Git source. Extra variables above win over "
+            "them."
+        ),
+        json_schema_extra={
+            "x_widget": "commands",
+            "x_rows": 2,
+            "x_placeholder": "vars/prod.yml",
+            "x_advanced": True,
         },
     )
     secrets: dict[str, str] = Field(
@@ -303,6 +340,16 @@ class AnsiblePlaybookConfig(ContainerExecutionConfig):
         ),
         json_schema_extra={"x_advanced": True},
     )
+    become_with_login_password: bool = Field(
+        default=False,
+        title="Use the login password for sudo",
+        description=(
+            "Give Ansible each device's login password as its become (sudo) password, for "
+            "servers where the login user may sudo with its own password. The playbook "
+            "still decides where to become. Network devices keep their enable password."
+        ),
+        json_schema_extra={"x_advanced": True},
+    )
     host_key_checking: HostKeyChecking = Field(
         default="accept_new",
         title="Host key checking",
@@ -321,6 +368,38 @@ class AnsiblePlaybookConfig(ContainerExecutionConfig):
             "the play (roles and collections). Needs network access to the Galaxy server."
         ),
         json_schema_extra={"x_placeholder": "requirements.yml", "x_advanced": True},
+    )
+    galaxy_servers: dict[str, str] = Field(
+        default_factory=dict,
+        title="Galaxy servers",
+        description=(
+            "NAME=https URL, one per line, of the Galaxy or Automation Hub servers the "
+            "requirements file installs from, tried in this order instead of the "
+            "configured ones, e.g. hub=https://hub.example.com/api/galaxy/."
+        ),
+        json_schema_extra={
+            "x_widget": "env-vars",
+            "x_placeholder": "hub=https://hub.example.com/api/galaxy/",
+            "x_rows": 2,
+            "x_col_span": 2,
+            "x_advanced": True,
+        },
+    )
+    galaxy_tokens: dict[str, str] = Field(
+        default_factory=dict,
+        title="Galaxy tokens",
+        description=(
+            "NAME=secret reference, one per line: the API token for the Galaxy server of "
+            "that name. Kept out of the play's environment: ansible-galaxy reads it from a "
+            "file, and it is redacted from output."
+        ),
+        json_schema_extra={
+            "x_widget": "env-vars",
+            "x_placeholder": "hub=vault://orgs/acme/secrets/ansible/hub-token",
+            "x_rows": 2,
+            "x_col_span": 2,
+            "x_advanced": True,
+        },
     )
     forks: int | None = Field(
         default=None,
@@ -379,15 +458,60 @@ class AnsiblePlaybookConfig(ContainerExecutionConfig):
     )
 
 
-def _relative_path_error(field_name: str, value: object) -> str | None:
+def _relative_path_error(
+    field_name: str, value: object, sources: list[GitSource] | None = None
+) -> str | None:
+    """Why ``value`` is not a usable file path, or ``None``.
+
+    A relative path names a flow attachment; an absolute one must lie inside
+    the mount of one of the step's Git ``sources``.
+    """
     if not isinstance(value, str) or not value.strip():
         return f"'{field_name}' must be a non-empty relative path"
     path = value.strip()
-    if path.startswith("/") or "\\" in path or "\0" in path:
+    if "\\" in path or "\0" in path:
         return f"'{field_name}' must be a relative path among the flow attachments"
+    if path.startswith("/"):
+        if ".." in path.split("/") or resolve_under_sources(path, sources or []) is None:
+            return (
+                f"'{field_name}' must be a relative path among the flow attachments, "
+                "or an absolute path inside one of the step's Git sources"
+            )
+        return None
     if ".." in path.split("/"):
         return f"'{field_name}' must not contain '..'"
     return None
+
+
+def _galaxy_errors(config: dict[str, Any]) -> list[str]:
+    """Problems with the Galaxy servers and their tokens (empty when there are none)."""
+    errors: list[str] = []
+    servers = config.get("galaxy_servers") or {}
+    tokens = config.get("galaxy_tokens") or {}
+    for name, url in servers.items():
+        if not isinstance(name, str) or not _GALAXY_SERVER_RE.match(name):
+            errors.append(
+                f"'galaxy_servers' name {str(name)[:64]!r} must start with a letter and use "
+                "only letters, digits and '_'"
+            )
+        elif not isinstance(url, str) or not (
+            url.strip().lower().startswith("https://") or _TEMPLATE_RE.search(url)
+        ):
+            errors.append(f"'galaxy_servers.{name}' must be an https:// URL")
+        elif any(char.isspace() or ord(char) < 32 for char in url.strip()):
+            errors.append(f"'galaxy_servers.{name}' must not contain spaces")
+    upper = [str(name).upper() for name in servers]
+    if len(set(upper)) != len(upper):
+        errors.append("'galaxy_servers' names must differ in more than letter case")
+    for name, reference in tokens.items():
+        if name not in servers:
+            errors.append(f"'galaxy_tokens.{name}' names no server in 'galaxy_servers'")
+        elif not isinstance(reference, str) or not reference.strip():
+            errors.append(f"'galaxy_tokens.{name}' must be a secret reference")
+    requirements = config.get("requirements_file")
+    if servers and not (isinstance(requirements, str) and requirements.strip()):
+        errors.append("'galaxy_servers' needs a requirements file to install from them")
+    return errors
 
 
 def _host_key_ssh_args(mode: str) -> list[str]:
@@ -435,6 +559,7 @@ def credential_host_vars(
     credentials: DeviceCredentials | None,
     index: int,
     host_key_checking: str,
+    become_with_login_password: bool = False,
 ) -> tuple[dict[str, Any], list[StagedFile]]:
     """Connection variables for one host, and the key files they point at.
 
@@ -457,6 +582,13 @@ def credential_host_vars(
             variables["ansible_become"] = True
             variables["ansible_become_method"] = "enable"
             variables["ansible_become_password"] = credentials.enable_password
+        elif (
+            become_with_login_password
+            and credentials.password
+            and not host.variables.get("ansible_network_os")
+        ):
+            # Only the password: the playbook decides where to become.
+            variables["ansible_become_password"] = credentials.password
 
         jump = credentials.jump_host
         if jump is not None:
@@ -505,6 +637,34 @@ def _roles_without_devices(devices_by_role: dict[str, list[dict[str, Any]]]) -> 
     return sorted(devices_by_role)
 
 
+#: Step env variables that choose color, so the step does not force it.
+_COLOR_CHOICE_VARS = frozenset({"ANSIBLE_FORCE_COLOR", "ANSIBLE_NOCOLOR", "NO_COLOR"})
+
+
+def _without_escapes(evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The evidence with the container output's color escapes taken out.
+
+    The step forces Ansible's colors for the live log; the stored output is
+    read as text, where they are noise.
+    """
+    cleaned: list[dict[str, Any]] = []
+    for item in evidence:
+        if item.get("kind") == "container_output":
+            item = dict(item)
+            if isinstance(item.get("content_text"), str):
+                item["content_text"] = strip_ansi(item["content_text"])
+            content = item.get("content_json")
+            if isinstance(content, dict):
+                item["content_json"] = {
+                    key: strip_ansi(value)
+                    if key in ("stdout", "stderr") and isinstance(value, str)
+                    else value
+                    for key, value in content.items()
+                }
+        cleaned.append(item)
+    return cleaned
+
+
 def _ansible_env(config: AnsiblePlaybookConfig, user_env: dict[str, str]) -> dict[str, str]:
     """The ANSIBLE_* variables the step needs, and nothing more.
 
@@ -512,8 +672,9 @@ def _ansible_env(config: AnsiblePlaybookConfig, user_env: dict[str, str]) -> dic
     sets only what it cannot work without: where its results callback lives
     (added in front of any path the step's own env gives; the callback needs
     no ``callbacks_enabled`` entry, so the repository's list stands), a
-    private local temp folder, the step's host key checking option, and, with
-    a requirements file, writable collection and role paths.
+    private local temp folder, the step's host key checking option, color
+    output, and, with a requirements file, writable collection and role
+    paths.
     """
     callback_paths = [CALLBACK_DIR]
     user_paths = user_env.get("ANSIBLE_CALLBACK_PLUGINS", "")
@@ -528,6 +689,11 @@ def _ansible_env(config: AnsiblePlaybookConfig, user_env: dict[str, str]) -> dic
     env["ANSIBLE_LIBSSH_HOST_KEY_AUTO_ADD"] = auto_add
     env["ANSIBLE_PARAMIKO_HOST_KEY_AUTO_ADD"] = auto_add
     env["ANSIBLE_HOST_KEY_AUTO_ADD"] = auto_add
+    # Ansible colors its output only on a terminal, and the container has
+    # none; the Logs tab shows the colors. The results come from the callback's
+    # file, never from this output. A step env that sets color either way wins.
+    if not _COLOR_CHOICE_VARS & user_env.keys():
+        env["ANSIBLE_FORCE_COLOR"] = "True"
     if config.requirements_file.strip():
         env["ANSIBLE_COLLECTIONS_PATH"] = (
             f"{PRIVATE_DIR}/collections:~/.ansible/collections:/usr/share/ansible/collections"
@@ -535,6 +701,10 @@ def _ansible_env(config: AnsiblePlaybookConfig, user_env: dict[str, str]) -> dic
         env["ANSIBLE_ROLES_PATH"] = (
             f"{PRIVATE_DIR}/roles:~/.ansible/roles:/usr/share/ansible/roles:/etc/ansible/roles"
         )
+    if config.galaxy_servers:
+        env["ANSIBLE_GALAXY_SERVER_LIST"] = ",".join(config.galaxy_servers)
+        for name, url in config.galaxy_servers.items():
+            env[f"ANSIBLE_GALAXY_SERVER_{name.upper()}_URL"] = url.strip()
     return env
 
 
@@ -545,6 +715,7 @@ def build_run_script(
     has_secrets: bool,
     vault_files: dict[str, str],
     deadline: int | None = None,
+    has_galaxy_tokens: bool = False,
 ) -> str:
     """The container's entry script: key setup, optional Galaxy install, the play.
 
@@ -562,6 +733,8 @@ def build_run_script(
         args += ["--tags", ",".join(tag.strip() for tag in config.tags if tag.strip())]
     if config.skip_tags:
         args += ["--skip-tags", ",".join(tag.strip() for tag in config.skip_tags if tag.strip())]
+    if config.syntax_check:
+        args.append("--syntax-check")
     if config.check_mode:
         args.append("--check")
     if config.diff:
@@ -571,6 +744,10 @@ def build_run_script(
         args += ["--forks", str(config.forks)]
     if config.verbosity:
         args.append("-" + "v" * config.verbosity)
+    # Before the step's own extra variables, which win over them.
+    for path in config.extra_vars_files:
+        if path.strip():
+            args += ["-e", "@" + posixpath.join(ATTACHMENTS_ROOT, path.strip())]
     if has_extra_vars:
         args += ["-e", f"@{EXTRA_VARS_FILE}"]
     if has_secrets:
@@ -609,7 +786,11 @@ def build_run_script(
     if config.requirements_file.strip():
         requirements = posixpath.join(ATTACHMENTS_ROOT, config.requirements_file.strip())
         galaxy = f"ansible-galaxy install -r {shlex.quote(requirements)}"
-        lines.append(galaxy if deadline is None else f"bounded {galaxy}")
+        galaxy = galaxy if deadline is None else f"bounded {galaxy}"
+        if has_galaxy_tokens:
+            # In a subshell: the tokens reach ansible-galaxy, never the play.
+            galaxy = f"( . {GALAXY_ENV_FILE}; {galaxy} )"
+        lines.append(galaxy)
     lines.append(run + " ".join(shlex.quote(arg) for arg in args))
     return "\n".join(lines) + "\n"
 
@@ -709,6 +890,7 @@ _OUTPUT_FIELDS = (
         "string",
     ),
     OutputField("check_mode", "Whether the playbook ran in check mode", "bool"),
+    OutputField("syntax_check", "Whether the step only checked the playbook's syntax", "bool"),
     OutputField("changed", "Whether any host changed (null when the play gave no results)", "bool"),
     OutputField("hosts", "Per-host task counts from the play recap", "object"),
     OutputField("changed_hosts", "Hosts with changes", "list"),
@@ -740,7 +922,9 @@ class AnsiblePlaybookHandler(BaseHandler):
     targeting = HandlerTargeting(roles=True, ips=False, multi_role=True)
     container_backed = True
     # Secret references reach the handler as written (see resolve_secret_values).
-    raw_config_keys = frozenset({"secrets", "group_secrets", "vault_password", "vault_ids"})
+    raw_config_keys = frozenset(
+        {"secrets", "group_secrets", "vault_password", "vault_ids", "galaxy_tokens"}
+    )
     default_timeout_seconds = 1800
     config_model = AnsiblePlaybookConfig
     output_fields = _OUTPUT_FIELDS
@@ -751,17 +935,22 @@ class AnsiblePlaybookHandler(BaseHandler):
         errors = super().validate_config(config)
         if errors:
             return errors
+        try:
+            sources = parse_sources(config.get("sources"))
+        except SourceError as e:
+            errors.append(f"'sources': {e}")
+            sources = []
         for field_name in ("playbook",):
-            error = _relative_path_error(field_name, config.get(field_name))
+            error = _relative_path_error(field_name, config.get(field_name), sources)
             if error:
                 errors.append(error)
         requirements = config.get("requirements_file")
         if isinstance(requirements, str) and requirements.strip():
-            error = _relative_path_error("requirements_file", requirements)
+            error = _relative_path_error("requirements_file", requirements, sources)
             if error:
                 errors.append(error)
         for index, source in enumerate(config.get("extra_inventory") or []):
-            error = _relative_path_error(f"extra_inventory[{index}]", source)
+            error = _relative_path_error(f"extra_inventory[{index}]", source, sources)
             if error:
                 errors.append(error)
         for field_name in ("tags", "skip_tags"):
@@ -777,6 +966,13 @@ class AnsiblePlaybookHandler(BaseHandler):
         for label in config.get("vault_ids") or {}:
             if not isinstance(label, str) or not _VAULT_LABEL_RE.match(label):
                 errors.append(f"'vault_ids' label {label!r} must use letters, digits, '_.-'")
+        for index, path in enumerate(config.get("extra_vars_files") or []):
+            error = _relative_path_error(f"extra_vars_files[{index}]", path, sources)
+            if error:
+                errors.append(error)
+        errors.extend(_galaxy_errors(config))
+        if config.get("syntax_check") is True and config.get("check_mode") is True:
+            errors.append("'syntax_check' and 'check_mode' cannot be combined")
         extra_vars = config.get("extra_vars") or {}
         for name in extra_vars:
             if not isinstance(name, str) or not SECRET_NAME_RE.match(name):
@@ -839,6 +1035,7 @@ class AnsiblePlaybookHandler(BaseHandler):
         )
         outcome = await run_container_job(ctx, job)
         if isinstance(outcome, HandlerResult):
+            outcome.evidence = _without_escapes(outcome.evidence)
             return _explain_default_image_pull_failure(config, outcome)
 
         return self._result(ctx, config, inventory, outcome, left_out)
@@ -878,7 +1075,11 @@ class AnsiblePlaybookHandler(BaseHandler):
                     except ValueError as exc:
                         raise ValueError(f"device {host.name}: {exc}") from exc
                 variables, key_files = credential_host_vars(
-                    host, credentials, index, config.host_key_checking
+                    host,
+                    credentials,
+                    index,
+                    config.host_key_checking,
+                    config.become_with_login_password,
                 )
             except ValueError as exc:
                 if host.roles & targeted_roles:
@@ -918,6 +1119,20 @@ class AnsiblePlaybookHandler(BaseHandler):
             files.append(StagedFile(path, resolved["vault"] + "\n", mode=0o644))
             vault_files[label] = path
 
+        galaxy_tokens = await resolve_secret_values(
+            ctx, config.galaxy_tokens, source="ansible.playbook.galaxy_tokens"
+        )
+        if galaxy_tokens:
+            files.append(
+                StagedFile(
+                    GALAXY_ENV_FILE,
+                    "".join(
+                        f"export ANSIBLE_GALAXY_SERVER_{name.upper()}_TOKEN="
+                        f"{shlex.quote(value.strip())}\n"
+                        for name, value in sorted(galaxy_tokens.items())
+                    ),
+                )
+            )
         if config.extra_vars:
             # Extra variables are data too: by now the platform has rendered
             # their templates, so a value can carry a run input or another
@@ -934,6 +1149,7 @@ class AnsiblePlaybookHandler(BaseHandler):
                     has_extra_vars=bool(config.extra_vars),
                     has_secrets=bool(secrets),
                     vault_files=vault_files,
+                    has_galaxy_tokens=bool(galaxy_tokens),
                     # The runner stops the container at this time too.
                     deadline=int(time.time()) + step_container_timeout(ctx, config.timeout_seconds),
                 ),
@@ -960,7 +1176,7 @@ class AnsiblePlaybookHandler(BaseHandler):
                 f"the results could not be copied out of the container ({collect_error})"
             )
         by_name = inventory.host_by_name()
-        evidence: list[dict[str, Any]] = list(outcome.evidence)
+        evidence = _without_escapes(outcome.evidence)
         evidence.append(
             {
                 "kind": "step_result",
@@ -1046,6 +1262,7 @@ class AnsiblePlaybookHandler(BaseHandler):
             "exit_code": exit_code,
             "ansible_version": ansible_version,
             "check_mode": config.check_mode,
+            "syntax_check": config.syntax_check,
             # Unknown (null), never a guessed "no changes", without the recap: a
             # check-mode gate branching on it must not skip an approval.
             "changed": bool(changed) if results.completed else None,
@@ -1066,6 +1283,9 @@ class AnsiblePlaybookHandler(BaseHandler):
             error = f"ansible-playbook exited with code {exit_code}" + (
                 f": {detail}" if detail else f" ({meaning})"
             )
+        elif config.syntax_check:
+            # No play ran, so there are no results to read: nothing changed.
+            output["changed"] = False
         elif not results.completed:
             error = (
                 "ansible-playbook exited with code 0, but the step has no results from it: "
@@ -1073,7 +1293,9 @@ class AnsiblePlaybookHandler(BaseHandler):
                 "is unknown, so the step fails instead of reporting no changes."
             )
         success = error is None
-        if results.completed:
+        if config.syntax_check:
+            summary = f"{config.playbook}: syntax " + ("OK" if exit_code == 0 else "check failed")
+        elif results.completed:
             summary = (
                 f"{config.playbook}{mode}: {len(results.hosts)} host(s), {len(changed)} changed, "
                 f"{len(failed)} failed, {len(unreachable)} unreachable"
