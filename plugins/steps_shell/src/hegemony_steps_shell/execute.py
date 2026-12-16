@@ -73,6 +73,35 @@ def runs_on_windows(transport: Any) -> bool:
     return getattr(transport, "remote_os", None) == WINDOWS
 
 
+def check_cmd_lines(source: Any, count: int) -> None:
+    """Refuse cmd.exe lines that had a ``{{ }}`` value as the author wrote them.
+
+    ``| quote`` is POSIX quoting, which cmd.exe does not read: a value such as
+    ``x & del *`` would run a second command. The handler gets the rendered
+    lines, so it checks ``source``, the lines as written (``ctx.config_source``,
+    one string per line), which must match the ``count`` rendered lines. A
+    host too old to send them gets a refusal: the lines cannot be checked.
+
+    Raises ``ValueError`` naming the lines.
+    """
+    lines = [line for line in source if isinstance(line, str)] if isinstance(source, list) else []
+    if not isinstance(source, list) or len(source) != count or len(lines) != count:
+        raise ValueError(
+            "the host runs Windows, and this Hegemony version does not show shell steps "
+            "their command lines as written, so cmd.exe lines cannot be checked for "
+            "{{ }} values: upgrade the platform, or set the Interpreter to powershell"
+        )
+    numbers = [str(number) for number, line in enumerate(lines, start=1) if inserts_values(line)]
+    if numbers:
+        where = "the command" if count == 1 else f"commands line {', '.join(numbers)}"
+        raise ValueError(
+            f"{where} has a {{{{ }}}} value, and the host runs Windows: its default shell "
+            "(cmd.exe) ignores the POSIX quoting of | quote, so the value could run as a "
+            "command. Set the Interpreter to powershell and pass the value through "
+            "Environment Variables, read as $env:NAME"
+        )
+
+
 #: An environment variable name: it is written into the command line as is
 #: (``export NAME=...``, ``env NAME=...``), so anything else could be syntax.
 _ENV_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
@@ -262,8 +291,8 @@ class ShellExecuteConfig(SshSecurityConfig):
             "Each line runs as its own exec-channel command with its own exit code. "
             "A {{ }} value must end with | quote and stand outside quotes, e.g. "
             "systemctl restart {{ inputs.service | quote }}, or come in through "
-            "Environment Variables. With pwsh or powershell, values only come in through "
-            "Environment Variables."
+            "Environment Variables. With pwsh or powershell, and with default on a Windows "
+            "host, values only come in through Environment Variables."
         ),
         json_schema_extra={
             "x_widget": "commands",
@@ -371,6 +400,8 @@ class ShellExecuteHandler(BaseHandler):
     config_model = ShellExecuteConfig
     output_fields = _OUTPUT_FIELDS
     default_config = {"shell": "default", "fail_fast": True, "command_timeout_seconds": 60}
+    # The lines as written, so a cmd.exe line with a {{ }} value is refused.
+    config_source_keys = frozenset({"commands"})
 
     def template_errors(self, config: dict[str, Any]) -> list[str]:
         """Refuse command lines whose ``{{ }}`` values would not be single literal words."""
@@ -445,6 +476,8 @@ class ShellExecuteHandler(BaseHandler):
                 if runs_on_windows(transport):
                     # cmd.exe runs the lines: compose them for it (and refuse
                     # what it cannot run) before the first one goes out.
+                    if config.shell == "default":
+                        check_cmd_lines(ctx.config_source.get("commands"), len(commands))
                     lines = [
                         build_command(cmd, shell=config.shell, env=config.env, windows=True)
                         for cmd in commands
