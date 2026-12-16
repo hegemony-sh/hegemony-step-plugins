@@ -87,8 +87,10 @@ def test_the_download_verify_and_move_steps_work(base_url: str, folder: Path) ->
     dest = folder / "file [1].bin"
     part = Path(f"{dest}.0a1b2c3d.part")
 
-    assert _run(HOST.is_directory(str(dest))).returncode == 1
-    assert _run(HOST.is_directory(str(folder))).returncode == 0
+    missing = _run(HOST.is_directory(str(dest)))
+    present = _run(HOST.is_directory(str(folder)))
+    assert missing.returncode == 1
+    assert present.returncode == 0
     fetched = _run(HOST.download(f"{base_url}/dl/token/file.bin", str(part), 60))
     assert fetched.returncode == 0, fetched.stderr
     assert part.read_bytes() == BODY
@@ -97,8 +99,10 @@ def test_the_download_verify_and_move_steps_work(base_url: str, folder: Path) ->
     moved = _run(HOST.move(str(part), str(dest)))
     assert moved.returncode == 0, moved.stderr
     assert dest.read_bytes() == BODY and not part.exists()
-    assert _run(HOST.is_file(str(dest))).returncode == 0
-    assert _run(HOST.is_file(str(folder))).returncode == 1
+    a_file = _run(HOST.is_file(str(dest)))
+    a_directory = _run(HOST.is_file(str(folder)))
+    assert a_file.returncode == 0
+    assert a_directory.returncode == 1
 
 
 def test_the_move_replaces_an_existing_file(folder: Path) -> None:
@@ -154,9 +158,11 @@ def test_removing_the_staging_file_succeeds_whether_or_not_it_is_there(folder: P
     part = folder / "file.bin.1.part"
     part.write_bytes(b"x")
 
-    assert _run(HOST.remove(str(part))).returncode == 0
+    removed = _run(HOST.remove(str(part)))
+    assert removed.returncode == 0
     assert not part.exists()
-    assert _run(HOST.remove(str(part))).returncode == 0
+    removed_again = _run(HOST.remove(str(part)))
+    assert removed_again.returncode == 0
 
 
 def test_a_missing_file_has_no_checksum(folder: Path) -> None:
