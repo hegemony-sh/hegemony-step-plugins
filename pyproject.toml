@@ -50,6 +50,7 @@ members = [
     "plugins/steps_netbox",
     "plugins/steps_jira",
     "plugins/steps_servicenow",
+    "plugins/steps_glpi",
     "plugins/steps_git",
     "plugins/steps_netconf",
     "plugins/steps_napalm",
@@ -79,6 +80,7 @@ hegemony-steps-inventory = { workspace = true }
 hegemony-steps-netbox = { workspace = true }
 hegemony-steps-jira = { workspace = true }
 hegemony-steps-servicenow = { workspace = true }
+hegemony-steps-glpi = { workspace = true }
 hegemony-steps-git = { workspace = true }
 hegemony-steps-netconf = { workspace = true }
 hegemony-steps-napalm = { workspace = true }
@@ -118,6 +120,7 @@ known-first-party = [
     "hegemony_steps_netbox",
     "hegemony_steps_jira",
     "hegemony_steps_servicenow",
+    "hegemony_steps_glpi",
     "hegemony_steps_git",
     "hegemony_steps_netconf",
     "hegemony_steps_napalm",

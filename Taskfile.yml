@@ -100,6 +100,11 @@ tasks:
     cmds:
       - uv run python scripts/run_integration_external.py vault {{if .IMAGE}}--image {{.IMAGE}}{{end}} -- {{.CLI_ARGS}}
 
+  test:integration:glpi:
+    desc: "Run the GLPI steps and approval provider against GLPI and MariaDB in Docker. Usage: task test:integration:glpi [IMAGE=ghcr.io/glpi-project/glpi:11.0.14]"
+    cmds:
+      - uv run python scripts/run_integration_external.py glpi {{if .IMAGE}}--image {{.IMAGE}}{{end}} -- {{.CLI_ARGS}}
+
   test:integration:netbox:
     desc: "Run the NetBox steps against a NetBox source checkout, with PostgreSQL and Redis in Docker. Usage: task test:integration:netbox NETBOX=~/src/netbox NETBOX_PYTHON=~/src/netbox-venv/bin/python"
     requires:
@@ -128,6 +133,7 @@ tasks:
       - task: test:integration:git
       - task: test:integration:openbao
       - task: test:integration:vault
+      - task: test:integration:glpi
   # --- end of external-system integration tests ------------------------------
 
   reuse:lint:

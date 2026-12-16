@@ -47,6 +47,7 @@ EXPECTED_MODULES = (
     "hegemony_steps_netbox",
     "hegemony_steps_jira",
     "hegemony_steps_servicenow",
+    "hegemony_steps_glpi",
     "hegemony_steps_git",
     "hegemony_steps_netconf",
     "hegemony_steps_napalm",
@@ -75,6 +76,7 @@ EXPECTED_ENTRY_POINTS = {
     "netbox",
     "jira",
     "servicenow",
+    "glpi",
     "git",
     "netconf",
     "napalm",
@@ -98,6 +100,7 @@ EXPECTED_TRANSPORT_ENTRY_POINTS = {
 EXPECTED_APPROVAL_PROVIDER_ENTRY_POINTS = {
     "jira",
     "servicenow",
+    "glpi",
 }
 
 

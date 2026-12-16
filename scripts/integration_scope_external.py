@@ -55,6 +55,13 @@ JOBS: dict[str, tuple[str, ...]] = {
         f"{_TESTS}netbox_seed.py",
         "scripts/run_netbox_integration.py",
     ),
+    # The GLPI steps send their requests through http.request's client.
+    "glpi": (
+        "plugins/steps_glpi/",
+        "plugins/steps_http/",
+        f"{_TESTS}test_ext_glpi_integration.py",
+        _RUNNER,
+    ),
 }
 
 # Paths every job depends on.

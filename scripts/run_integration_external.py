@@ -15,6 +15,7 @@ run CI does. Adapted from ``scripts/run_integration.py`` of hegemony-secret-plug
     uv run python scripts/run_integration_external.py git --image gitea/gitea:1.25
     uv run python scripts/run_integration_external.py openbao --image openbao/openbao:2.7
     uv run python scripts/run_integration_external.py vault --image hashicorp/vault:1.21
+    uv run python scripts/run_integration_external.py glpi --image ghcr.io/glpi-project/glpi:11.0.14
 
 - ``http``: two go-httpbin servers for ``http.request``, one on plain HTTP and one
   on HTTPS with a certificate a CA made for the run signed.
@@ -28,6 +29,12 @@ run CI does. Adapted from ``scripts/run_integration.py`` of hegemony-secret-plug
   store services; the tests stand in for the platform with a thin client of the
   server's KV v2 engine, storing as the platform does, and read back from the
   server.
+- ``glpi``: GLPI from its official image, with MariaDB beside it on a network made
+  for the run. Once GLPI has installed itself, the script turns on its REST API,
+  gives the ``glpi`` user an API token and adds an API client with an app token,
+  the way hegemony-inventory-plugins' GLPI runner does: GLPI stores both encrypted
+  with its own key, so they are encrypted inside the container with GLPI's
+  ``GLPIKey`` and written with MariaDB's client.
 
 NetBox runs from a source checkout instead (``scripts/run_netbox_integration.py``).
 Jira Cloud and ServiceNow cannot run in a container; their tests run against a
@@ -67,6 +74,30 @@ DEV_ROOT_TOKEN = "dev-root"
 GITEA_HOST = "gitea.it.test"
 GITEA_PORT = 3000
 GITEA_USER = "hegemony-it"
+#: MariaDB beside GLPI; test use only, on a network that lives for one run.
+GLPI_DB_IMAGE = "mariadb:11.4"
+GLPI_DB_PASSWORD = "glpi-integration"
+#: The id of GLPI's own ``glpi`` super-admin, who signs in, is asked and approves.
+GLPI_USER_ID = "2"
+#: Run inside the GLPI container: print each line of stdin encrypted with GLPI's key,
+#: as GLPI stores API tokens. Stdin, not arguments: a process listing shows arguments.
+#: GLPI 11 and 12 load GLPIKey through Composer; GLPI 10 through its own autoloader.
+GLPI_ENCRYPT_PHP = """<?php
+chdir('/var/www/glpi');
+require 'vendor/autoload.php';
+if (!class_exists('GLPIKey')) {
+    define('GLPI_ROOT', '/var/www/glpi');
+    require_once 'inc/based_config.php';
+    require_once 'inc/autoload.function.php';
+}
+if (!defined('GLPI_CONFIG_DIR')) {
+    define('GLPI_CONFIG_DIR', getenv('GLPI_CONFIG_DIR') ?: '/var/glpi/config');
+}
+$key = new GLPIKey();
+foreach (file('php://stdin', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $value) {
+    echo $key->encrypt($value), "\\n";
+}
+"""
 #: Container and network names start with this, so a run never touches others'.
 PREFIX = "it-steps-ext"
 
@@ -341,6 +372,97 @@ def _start_vault(env_name: str) -> Callable[[Stack, str, argparse.Namespace], di
     return start
 
 
+def _glpi_api_answers(url: str) -> bool:
+    """GLPI has installed itself once its API answers JSON, even to refuse: it starts off."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(f"{url}/apirest.php/", timeout=5) as response:
+            body = response.read()
+    except urllib.error.HTTPError as exc:
+        body = exc.read()
+    except (urllib.error.URLError, ConnectionError, TimeoutError, OSError):
+        return False
+    try:
+        return isinstance(json.loads(body), list | dict)
+    except ValueError:
+        return False
+
+
+def start_glpi(stack: Stack, image: str, args: argparse.Namespace) -> dict[str, str]:
+    network = stack.network()
+    db, _ = stack.run(
+        "glpi-db",
+        args.db_image or GLPI_DB_IMAGE,
+        "--network", network,
+        "-e", f"MARIADB_ROOT_PASSWORD={GLPI_DB_PASSWORD}",
+        "-e", "MARIADB_DATABASE=glpi",
+        "-e", "MARIADB_USER=glpi",
+        "-e", f"MARIADB_PASSWORD={GLPI_DB_PASSWORD}",
+        port=3306,
+    )  # fmt: skip
+    deadline = time.monotonic() + args.startup_timeout
+    ping = ["docker", "exec", db, "mariadb-admin", "ping", "-uroot", f"-p{GLPI_DB_PASSWORD}"]
+    while subprocess.run([*ping, "--silent"], capture_output=True).returncode != 0:
+        if time.monotonic() > deadline:
+            raise RuntimeError("MariaDB did not start")
+        time.sleep(2)
+    print(f"Starting {image}; it installs itself (a few minutes)", flush=True)
+    glpi, port = stack.run(
+        "glpi",
+        image,
+        "--network", network,
+        "-e", f"GLPI_DB_HOST={db}",
+        "-e", "GLPI_DB_PORT=3306",
+        "-e", "GLPI_DB_NAME=glpi",
+        "-e", "GLPI_DB_USER=glpi",
+        "-e", f"GLPI_DB_PASSWORD={GLPI_DB_PASSWORD}",
+        port=80,
+    )  # fmt: skip
+    url = f"http://127.0.0.1:{port}"
+    deadline = time.monotonic() + max(args.startup_timeout, 600.0)
+    while not _glpi_api_answers(url):
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"GLPI did not install itself at {url}")
+        time.sleep(4)
+    user_token, app_token = secrets.token_hex(20), secrets.token_hex(20)
+    script = stack.workdir / "encrypt.php"
+    script.write_text(GLPI_ENCRYPT_PHP)
+    # Readable by the container's own user.
+    script.chmod(0o644)
+    _docker("cp", str(script), f"{glpi}:/tmp/hegemony-encrypt.php")
+    encrypted = subprocess.run(
+        ["docker", "exec", "-i", glpi, "php", "/tmp/hegemony-encrypt.php"],
+        input=f"{user_token}\n{app_token}\n",
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    if len(encrypted) != 2:
+        raise RuntimeError("GLPI did not encrypt the tokens")
+    user_secret, app_secret = encrypted
+    # The values are hex and base64: nothing in them needs quoting beyond the quotes.
+    sql = f"""
+UPDATE glpi_configs SET value='1' WHERE context='core' AND name='enable_api';
+UPDATE glpi_configs SET value='1'
+  WHERE context='core' AND name='enable_api_login_external_token';
+UPDATE glpi_users SET api_token='{user_secret}' WHERE name='glpi';
+INSERT INTO glpi_apiclients (entities_id, is_recursive, name, is_active, app_token, dolog_method)
+  VALUES (0, 1, 'hegemony-integration', 1, '{app_secret}', 0);
+"""
+    subprocess.run(
+        ["docker", "exec", "-i", db, "mariadb", "-uroot", f"-p{GLPI_DB_PASSWORD}", "glpi"],
+        input=sql,
+        text=True,
+        check=True,
+    )
+    return {
+        "HEGEMONY_IT_STEPS_GLPI_URL": url,
+        "HEGEMONY_IT_STEPS_GLPI_USER_TOKEN": user_token,
+        "HEGEMONY_IT_STEPS_GLPI_APP_TOKEN": app_token,
+        "HEGEMONY_IT_STEPS_GLPI_USER_ID": GLPI_USER_ID,
+    }
+
+
 SERVICES: dict[str, Service] = {
     "http": Service(
         default_image="ghcr.io/mccutchen/go-httpbin:latest",
@@ -361,6 +483,11 @@ SERVICES: dict[str, Service] = {
         default_image="hashicorp/vault:latest",
         test_path="tests/integration/external/test_ext_secret_integration.py",
         start=_start_vault("VAULT_DEV_ROOT_TOKEN_ID"),
+    ),
+    "glpi": Service(
+        default_image="ghcr.io/glpi-project/glpi:latest",
+        test_path="tests/integration/external/test_ext_glpi_integration.py",
+        start=start_glpi,
     ),
 }
 
@@ -390,6 +517,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--image", help="server image (default: the service's latest)")
     parser.add_argument(
         "--runner-image", help="git only: the git runner image git.commit runs (default: its own)"
+    )
+    parser.add_argument(
+        "--db-image", help=f"glpi only: the MariaDB image beside GLPI (default: {GLPI_DB_IMAGE})"
     )
     parser.add_argument(
         "--startup-timeout", type=float, default=120.0, help="seconds to wait for the server"

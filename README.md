@@ -88,6 +88,7 @@ entry-point group and the platform discovers them at startup.
   | `plugins/steps_netbox` | [`hegemony-steps-netbox`](https://pypi.org/project/hegemony-steps-netbox/) | `netbox.` | request, ipam.allocate/release, render_config — NetBox objects, IP address management and config rendering (needs `hegemony-steps-http`) |
   | `plugins/steps_jira` | [`hegemony-steps-jira`](https://pypi.org/project/hegemony-steps-jira/) | `jira.` | issue.create, issue.comment, issue.transition, issue.get, issue.wait — Jira issues for change tickets, plus the `jira` approval provider that lets an issue's status decide an approval (needs `hegemony-steps-http`) |
   | `plugins/steps_servicenow` | [`hegemony-steps-servicenow`](https://pypi.org/project/hegemony-steps-servicenow/) | `servicenow.` | change.create, change.comment, change.update, change.get, change.wait — ServiceNow change requests, plus the `servicenow` approval provider that lets a change request's approval or state decide an approval (needs `hegemony-steps-http`) |
+  | `plugins/steps_glpi` | [`hegemony-steps-glpi`](https://pypi.org/project/hegemony-steps-glpi/) | `glpi.` | change.create, change.comment, change.update, change.get, change.wait — GLPI changes and their approval requests, plus the `glpi` approval provider that lets a change's approval or status decide an approval (needs `hegemony-steps-http`) |
 
 Device transports (`transports/`: netmiko, scrapli, asyncssh, and napalm,
 which builds on netmiko and adds NAPALM sessions) and the network
@@ -125,8 +126,9 @@ The wheels that reach outside the worker are limited in different ways:
   NAPALM's SSH drivers are used (IOS, EOS over SSH, NX-OS over SSH). A
   confirmed commit is confirmed only after a new session to the device
   succeeds.
-- `hegemony-steps-http`, `hegemony-steps-netbox`, `hegemony-steps-jira` and
-  `hegemony-steps-servicenow` (which need `hegemony-steps-http`): the flow's
+- `hegemony-steps-http`, `hegemony-steps-netbox`, `hegemony-steps-jira`,
+  `hegemony-steps-servicenow` and `hegemony-steps-glpi` (which need
+  `hegemony-steps-http`): the flow's
   egress policy. A flow without one can
   reach any address the worker can, except loopback, link-local (cloud
   metadata included), unspecified and multicast addresses.

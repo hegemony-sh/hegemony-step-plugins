@@ -22,6 +22,7 @@ import hegemony_steps_evidence
 import hegemony_steps_flow
 import hegemony_steps_general
 import hegemony_steps_git
+import hegemony_steps_glpi
 import hegemony_steps_http
 import hegemony_steps_inventory
 import hegemony_steps_jira
@@ -106,6 +107,17 @@ WHEELS = [
             "servicenow.change.update",
             "servicenow.change.get",
             "servicenow.change.wait",
+        },
+    ),
+    (
+        hegemony_steps_glpi,
+        "glpi",
+        {
+            "glpi.change.create",
+            "glpi.change.comment",
+            "glpi.change.update",
+            "glpi.change.get",
+            "glpi.change.wait",
         },
     ),
 ]
