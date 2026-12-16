@@ -166,9 +166,21 @@ class UpdateChangeHandler(GlpiStepHandler):
             if not reply.ok:
                 return failed(reply)
             output["updated_fields"] = sorted(config.fields)
+            # The status read before the write may be stale by now: without a
+            # fresh one the step cannot tell whether the status is still right.
             reread = await client.get_change(ref)
-            if reread.ok:
-                seen(reread.data)
+            if not reread.ok:
+                return failed(
+                    Reply(
+                        status=reread.status,
+                        error=(
+                            f"updated the fields of change {change_id}, but could not read "
+                            f"it back: {reread.error}"
+                        ),
+                        transient=reread.transient,
+                    )
+                )
+            seen(reread.data)
 
         if wanted is None or output["status_value"] == wanted:
             if wanted is None:

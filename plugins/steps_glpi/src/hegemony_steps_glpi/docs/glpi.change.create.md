@@ -18,7 +18,9 @@ the default, or Basic with the user's login and password), User Token or
 Password, App Token (when GLPI's API client has one), and the advanced
 entity, TLS and timeout settings. Prefer secret references such as
 `vault://orgs/acme/secrets/glpi/user_token` for the tokens and the password.
-GLPI's REST API must be on (Setup, General, API).
+GLPI's REST API must be on (Setup, General, API), with "Enable login with
+external token" on for the API token and "Enable login with credentials" on
+for Basic.
 
 Title is required, one line of at most 255 characters. Description is plain
 text. Urgency and Impact go from 1 (very low) to 5 (very high), 3 by

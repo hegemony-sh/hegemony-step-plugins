@@ -39,8 +39,10 @@ Every step and the provider take the same connection settings:
   the user's default entity.
 - `allow_insecure_auth`, `verify_tls`, `ca_bundle`, `request_timeout_seconds`.
 
-GLPI's REST API must be on (Setup, General, API), with login by external
-token for `user_token`. Each step opens a GLPI session (`initSession`),
+GLPI's REST API must be on (Setup, General, API), with "Enable login with
+external token" on for `user_token` and "Enable login with credentials" on
+for `basic`; GLPI refuses the other mode before it checks the credentials.
+A user with two-factor authentication cannot sign in with `basic`. Each step opens a GLPI session (`initSession`),
 works under it, and closes it (`killSession`); a wait opens a new one when
 GLPI has expired the old. The user's profile needs to read, create and
 update changes, add followups, and, for the create step's Approvers, create

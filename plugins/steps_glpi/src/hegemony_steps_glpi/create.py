@@ -176,14 +176,24 @@ def _is_marked(records: Any, marker: str) -> bool:
 
 
 def validation_target(row: Any) -> int | None:
-    """The user an approval request asks: GLPI 11 names a target, GLPI 10 a validator."""
+    """The user an approval request asks: GLPI 11 names a target, GLPI 10 a validator.
+
+    A request to a group (or another target) asks no one user, even when a
+    member has answered it.
+    """
     if not isinstance(row, dict):
         return None
-    if str(row.get("itemtype_target") or "") == "User":
-        target = as_int(row.get("items_id_target"))
-        if target:
-            return target
+    itemtype = str(row.get("itemtype_target") or "")
+    if itemtype:
+        return as_int(row.get("items_id_target")) or None if itemtype == "User" else None
     return as_int(row.get("users_id_validate")) or None
+
+
+def validation_answerer(row: Any) -> int | None:
+    """The user who answered an approval request: a substitute may answer for the target."""
+    if not isinstance(row, dict):
+        return None
+    return as_int(row.get("users_id_validate")) or validation_target(row)
 
 
 class CreateChangeHandler(GlpiStepHandler):
@@ -305,15 +315,14 @@ class CreateChangeHandler(GlpiStepHandler):
         client: GlpiClient, change_id: int, config: CreateChangeConfig, output: dict[str, Any]
     ) -> str | None:
         """Ask each approver that has no request yet; the error, or None."""
-        reply = await client.call(
-            "GET",
-            f"{CHANGE}/{change_id}/{VALIDATION}",
-            query={"get_hateoas": "false", "range": "0-999"},
-            expected_status="200-206",
+        # The whole list, or nothing is sent: a request missed on a later page, or
+        # in an answer that is not a list, would be sent a second time.
+        reply = await client.list_rows(
+            f"{CHANGE}/{change_id}/{VALIDATION}", "the change's approval requests"
         )
         if not reply.ok:
-            return f"could not read the change's approval requests: {reply.error}"
-        rows = reply.data if isinstance(reply.data, list) else []
+            return reply.error
+        rows = reply.data
         asked = {
             validation_target(row)
             for row in rows
@@ -375,5 +384,6 @@ __all__ = [
     "CreateChangeHandler",
     "correlation_marker",
     "fields_errors",
+    "validation_answerer",
     "validation_target",
 ]

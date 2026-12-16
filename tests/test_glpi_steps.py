@@ -16,6 +16,7 @@ steps against a real GLPI.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -59,6 +60,9 @@ TOKEN_REF = "vault://orgs/acme/secrets/glpi/user_token"
 APP_REF = "vault://orgs/acme/secrets/glpi/app_token"
 TOKEN = "invented-glpi-user-token-for-tests"
 APP_TOKEN = "invented-glpi-app-token-for-tests"
+PASSWORD_REF = "vault://orgs/acme/secrets/glpi/password"
+PASSWORD = "  invented password with spaces  "
+PIN_REF = "vault://orgs/acme/secrets/glpi/pin"
 GLPI = "https://glpi.example.test"
 API = "/apirest.php"
 
@@ -92,6 +96,8 @@ class FakeServices:
         return {
             "{{ secret('" + TOKEN_REF + "') }}": TOKEN,
             "{{ secret('" + APP_REF + "') }}": APP_TOKEN,
+            "{{ secret('" + PASSWORD_REF + "') }}": PASSWORD,
+            "{{ secret('" + PIN_REF + "') }}": "4821",
         }.get(ref or "", "")
 
     async def enforce_egress(
@@ -239,7 +245,12 @@ class FakeGlpi:
                 change.update(fields)
                 return _json([{str(change_id): True, "message": ""}])
             if parts[3] == "ChangeValidation":
-                return _json([v for v in self.validations.values() if v["changes_id"] == change_id])
+                rows = [v for v in self.validations.values() if v["changes_id"] == change_id]
+                first, _, last = params.get("range", "0-999").partition("-")
+                page = rows[int(first) : int(last) + 1]
+                if int(last) + 1 >= len(rows):
+                    return _json(page)
+                return _json(page, 206, **{"content-range": f"{first}-{last}/{len(rows)}"})
             if parts[3] == "ITILFollowup" and method == "POST":
                 followup_id = len(self.followups) + 1
                 self.followups[followup_id] = body["input"]
@@ -459,6 +470,35 @@ async def test_basic_signs_in_with_login_and_password():
     assert glpi.requests[0].headers["authorization"].startswith("Basic ")
 
 
+async def test_basic_sends_the_password_with_its_spaces():
+    glpi = FakeGlpi()
+    glpi.override[("GET", "/initSession")] = _json(
+        {"session_token": "session-basic-abcdefghijklmnop"}
+    )
+    glpi.sessions.add("session-basic-abcdefghijklmnop")
+    change = glpi.add_change()
+    config = _config(change=str(change), auth_type="basic", username="hegemony")
+    config["password"] = "{{ secret('" + PASSWORD_REF + "') }}"
+    result = await _run(GetChangeHandler, glpi, config)
+    assert result.success, result.error
+    sent = glpi.requests[0].headers["authorization"].removeprefix("Basic ")
+    assert base64.b64decode(sent).decode() == f"hegemony:{PASSWORD}"
+
+
+async def test_a_change_id_holding_a_numeric_password_is_still_read():
+    glpi = FakeGlpi()
+    glpi.override[("GET", "/initSession")] = _json(
+        {"session_token": "session-basic-abcdefghijklmnop"}
+    )
+    glpi.sessions.add("session-basic-abcdefghijklmnop")
+    glpi.changes[48213] = {**glpi.changes[glpi.add_change()], "id": 48213}
+    config = _config(change="48213", auth_type="basic", username="hegemony")
+    config["password"] = "{{ secret('" + PIN_REF + "') }}"
+    result = await _run(GetChangeHandler, glpi, config)
+    assert result.success, result.error
+    assert result.output["id"] == 48213
+
+
 async def test_an_entity_is_made_active_first():
     glpi = FakeGlpi()
     change = glpi.add_change()
@@ -642,6 +682,42 @@ async def test_create_creates_nothing_when_the_search_fails():
     assert "POST /Change" not in glpi.calls
 
 
+async def test_create_asks_nobody_when_the_approval_list_is_not_a_list():
+    glpi = FakeGlpi()
+    marker = correlation_marker("run-1", "sr-1")
+    change = glpi.add_change(content=f"x\n\nHegemony reference: {marker}")
+    glpi.override[("GET", f"/Change/{change}/ChangeValidation")] = _json({"unexpected": 1})
+    result = await _run(CreateChangeHandler, glpi, _config(name="Upgrade", approvers=[7]))
+    assert result.success is False
+    assert "not a list" in (result.error or "")
+    assert "POST /ChangeValidation" not in glpi.calls
+
+
+async def test_create_reads_every_page_of_approval_requests_before_asking():
+    glpi = FakeGlpi()
+    marker = correlation_marker("run-1", "sr-1")
+    change = glpi.add_change(content=f"x\n\nHegemony reference: {marker}")
+    for _ in range(1000):
+        glpi.add_validation(change, 99)
+    glpi.add_validation(change, 7)
+    result = await _run(CreateChangeHandler, glpi, _config(name="Upgrade", approvers=[7]))
+    assert result.success, result.error
+    assert result.output["approvers_requested"] == []
+    assert "POST /ChangeValidation" not in glpi.calls
+    ranges = [r.url.params.get("range") for r in glpi.requests if "ChangeValidation" in r.url.path]
+    assert ranges == ["0-999", "1000-1999"]
+
+
+async def test_create_asks_a_user_who_only_answered_a_group_request():
+    glpi = FakeGlpi()
+    marker = correlation_marker("run-1", "sr-1")
+    change = glpi.add_change(content=f"x\n\nHegemony reference: {marker}")
+    glpi.add_validation(change, 4, status=3, itemtype_target="Group", users_id_validate=7)
+    result = await _run(CreateChangeHandler, glpi, _config(name="Upgrade", approvers=[7]))
+    assert result.success, result.error
+    assert result.output["approvers_requested"] == [7]
+
+
 async def test_a_failed_approval_request_names_the_change_it_created():
     glpi = FakeGlpi()
     glpi.override[("POST", "/ChangeValidation")] = _json(["ERROR_RIGHT_MISSING", "no right"], 403)
@@ -739,6 +815,29 @@ async def test_update_writes_other_fields_before_the_status():
     assert result.success, result.error
     puts = [b for r, b in zip(glpi.requests, glpi.bodies, strict=True) if r.method == "PUT"]
     assert puts == [{"input": {"rolloutplancontent": "Done"}}, {"input": {"status": 11}}]
+    assert result.output["updated_fields"] == ["rolloutplancontent"]
+
+
+async def test_update_fails_when_the_change_cannot_be_read_after_its_fields():
+    glpi = FakeGlpi()
+    change = glpi.add_change(status=7)
+    reads = []
+
+    def reads_after_the_first_fail(request, path):
+        if request.method == "GET" and path == f"/Change/{change}":
+            reads.append(path)
+            if len(reads) > 1:
+                return _json(["ERROR", "maintenance"], 503)
+        return None
+
+    glpi.intercept = reads_after_the_first_fail
+    result = await _run(
+        UpdateChangeHandler,
+        glpi,
+        _config(change=str(change), status="Accepted", fields={"rolloutplancontent": "Done"}),
+    )
+    assert result.success is False
+    assert "could not read it back" in (result.error or "")
     assert result.output["updated_fields"] == ["rolloutplancontent"]
 
 
@@ -986,6 +1085,18 @@ async def test_an_accepted_change_approves_with_its_approver_time_and_comment():
     assert verdict.comment == "Go ahead"
     # GLPI's clock runs an hour ahead of UTC.
     assert verdict.decided_at == datetime(2026, 12, 16, 9, 30, tzinfo=UTC)
+
+
+async def test_the_actor_is_the_user_who_answered_not_the_one_asked():
+    glpi = FakeGlpi()
+    glpi.users[34] = {"id": 34, "name": "sub", "firstname": "Sam", "realname": "Stand-in"}
+    change = glpi.add_change(global_validation=3)
+    glpi.add_validation(
+        change, 7, status=3, users_id_validate=34, validation_date="2026-12-16 10:00:00"
+    )
+    verdict = await _check(glpi, change=str(change))
+    assert verdict.state is ApprovalVerdictState.APPROVED
+    assert verdict.actor == "Sam Stand-in (sub)"
 
 
 async def test_a_refused_change_rejects():

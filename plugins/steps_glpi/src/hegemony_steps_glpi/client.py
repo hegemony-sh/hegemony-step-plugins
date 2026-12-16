@@ -527,6 +527,11 @@ class _Totals:
             self.failures_dropped += 1
 
 
+#: Rows asked for in one page of a list, and the most pages read.
+PAGE_SIZE = 1000
+MAX_PAGES = 20
+
+
 class GlpiClient:
     """Calls GLPI's REST API for one step, under a session it opens and closes."""
 
@@ -564,7 +569,12 @@ class GlpiClient:
 
     async def prepare(self) -> None:
         """Resolve the token or password and the app token. Raises ``ValueError``."""
-        self._secret = await self._resolve(self.connection.password, "password")
+        # A password is sent as typed, spaces included: GLPI checks it byte for byte.
+        self._secret = await self._resolve(
+            self.connection.password,
+            "password",
+            strip=self.connection.auth_type != "basic",
+        )
         if self.connection.app_token.strip():
             self._app_token = await self._resolve(self.connection.app_token, "app_token")
         self._secrets = [self._secret, f"user_token {self._secret}"]
@@ -577,11 +587,12 @@ class GlpiClient:
             self._secrets += [basic, f"Basic {basic}"]
         self.scrub = Scrubber(self._secrets)
 
-    async def _resolve(self, value: str, name: str) -> str:
+    async def _resolve(self, value: str, name: str, *, strip: bool = True) -> str:
         secret = await resolve_secret_text(
             self.services, value, field=name, source=f"{self.handler_id}.{name}"
         )
-        secret = secret.strip()
+        if strip or not secret.strip():
+            secret = secret.strip()
         if len(secret) < MIN_SCRUB_LENGTH:
             raise ValueError(f"{name} resolved to a value too short to be a token or password")
         if is_bare_secret_ref(secret) or is_templated(secret):
@@ -777,7 +788,7 @@ class GlpiClient:
                 Reply(status=status, error=error, transient=transient, headers=headers),
                 (_BACKOFF if transient else None),
             )
-        data = self.scrub.tree(response.data)
+        data = _scrub_text(self.scrub, response.data)
         if status is not None and status_matches(status, parse_status_spec(expected_status)):
             return Reply(status=status, data=data, headers=headers, raw=response.data), None
         self.totals.keep_failure(result.evidence)
@@ -856,6 +867,47 @@ class GlpiClient:
             return Reply(status=404, error=f"GLPI change {ref} is in the trash")
         return Reply(status=reply.status, data=record, headers=reply.headers)
 
+    async def list_rows(self, path: str, what: str) -> Reply:
+        """Every row of a GLPI list (``Change/1/ChangeValidation``), page by page.
+
+        GLPI answers 206 while rows remain past the page; a reply that is not a
+        list, or a list that ends short of the count GLPI gave, is an error, so
+        that no caller takes a partial list for the whole.
+        """
+        rows: list[Any] = []
+        start = 0
+        while True:
+            reply = await self.call(
+                "GET",
+                path,
+                query={"get_hateoas": "false", "range": f"{start}-{start + PAGE_SIZE - 1}"},
+                expected_status="200-206",
+            )
+            if not reply.ok:
+                return Reply(
+                    status=reply.status,
+                    error=f"could not read {what}: {reply.error}",
+                    transient=reply.transient,
+                    code=reply.code,
+                )
+            if not isinstance(reply.data, list):
+                return Reply(
+                    status=reply.status,
+                    error=f"could not read {what}: GLPI's answer is not a list",
+                    transient=True,
+                )
+            rows.extend(reply.data)
+            total = _range_total(reply.headers)
+            if reply.status != 206 or (total is not None and len(rows) >= total):
+                return Reply(status=reply.status, data=rows, headers=reply.headers)
+            if not reply.data or start // PAGE_SIZE >= MAX_PAGES - 1:
+                return Reply(
+                    status=reply.status,
+                    error=f"could not read all of {what}: GLPI stopped short of its count",
+                    transient=True,
+                )
+            start += PAGE_SIZE
+
     async def clock(self) -> GlpiClock | None:
         """GLPI's time zone offset, from its session; None when it cannot be read."""
         try:
@@ -899,8 +951,29 @@ class GlpiClient:
             metrics=self.scrub.tree(all_metrics),
             evidence=self.scrub.tree(evidence),
             error=self.scrub.text(error) if error else None,
-            output=self.scrub.tree(output),
+            output=_scrub_text(self.scrub, output),
         )
+
+
+def _scrub_text(scrub: Scrubber, value: Any) -> Any:
+    """``value`` with the credentials taken out of its text; numbers are kept.
+
+    GLPI never sends a credential back as a JSON number, while the scrubber
+    would replace an id that merely contains a short numeric password.
+    """
+    if isinstance(value, str):
+        return scrub.text(value)
+    if isinstance(value, dict):
+        return {_scrub_text(scrub, k): _scrub_text(scrub, v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_scrub_text(scrub, item) for item in value]
+    return value
+
+
+def _range_total(headers: dict[str, str]) -> int | None:
+    """The row count of a ``Content-Range: 0-999/1500`` header, or None."""
+    _, _, total = headers.get("content-range", "").partition("/")
+    return int(total) if total.strip().isdigit() else None
 
 
 def _retry_after(headers: dict[str, str]) -> float:

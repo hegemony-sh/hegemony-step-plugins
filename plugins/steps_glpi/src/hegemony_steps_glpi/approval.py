@@ -64,7 +64,7 @@ from .client import (
     text_of,
 )
 from .common import describe
-from .create import validation_target
+from .create import validation_answerer
 
 PROVIDER_ID = "glpi"
 #: The key under which the host passes its view of the approval.
@@ -398,11 +398,8 @@ class GlpiApprovalProvider(BaseApprovalProvider):
         if wanted != approval or wanted not in {ACCEPTED, REFUSED} or not change_id:
             return None, None, None
         try:
-            reply = await client.call(
-                "GET",
-                f"{CHANGE}/{change_id}/{VALIDATION}",
-                query={"get_hateoas": "false", "range": "0-999"},
-                expected_status="200-206",
+            reply = await client.list_rows(
+                f"{CHANGE}/{change_id}/{VALIDATION}", "the change's approval requests"
             )
             if not reply.ok:
                 return None, None, None
@@ -410,7 +407,7 @@ class GlpiApprovalProvider(BaseApprovalProvider):
             if row is None:
                 return None, None, None
             actor = None
-            user = validation_target(row)
+            user = validation_answerer(row)
             if user:
                 read = await client.call(
                     "GET", f"User/{user}", query={"get_hateoas": "false"}, expected_status="200"

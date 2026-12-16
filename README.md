@@ -64,7 +64,8 @@ entry-point group and the platform discovers them at startup.
 - Handler wheels, one namespace prefix each (see `CONVENTIONS.md` for the
   naming/grouping rules — the entry-point name is the claimed prefix).
   Every wheel in the table is installed in the platform's api and worker
-  images; see below for how each one is limited and how a deployment leaves
+  images, except `hegemony-steps-servicenow` and `hegemony-steps-glpi`,
+  which the platform does not pin yet; see below for how each one is limited and how a deployment leaves
   one out:
 
   | Wheel | PyPI package | Namespace | Handlers |
