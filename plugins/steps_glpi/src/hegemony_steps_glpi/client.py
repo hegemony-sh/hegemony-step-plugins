@@ -636,13 +636,18 @@ class GlpiClient:
         if changed.ok and changed.data is not True:
             # GLPI answers false, with a 200, for an entity it has not got or the
             # user may not see; going on would act in the user's default entity.
-            return Reply(
+            changed = Reply(
                 status=changed.status,
                 error=(
                     f"GLPI would not make entity {entity} active: it does not exist, or the "
                     "user has no profile in it"
                 ),
             )
+        if not changed.ok:
+            # A session left open here would serve the next request, or the next
+            # poll, in the user's default entity: drop it, so that the entity is
+            # made active again before anything else is sent.
+            await self.close()
         return changed
 
     async def close(self) -> None:

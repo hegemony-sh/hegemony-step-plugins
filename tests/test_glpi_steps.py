@@ -477,6 +477,25 @@ async def test_an_entity_glpi_will_not_activate_stops_the_step():
     assert f"GET /Change/{change}" not in glpi.calls
 
 
+async def test_an_entity_left_inactive_is_made_active_before_the_retry(no_waiting):
+    glpi = FakeGlpi()
+    change = glpi.add_change()
+    busy = iter([_json(["ERROR", "maintenance"], 503)])
+
+    def busy_once(request, path):
+        if path == "/changeActiveEntities":
+            return next(busy, None)
+        return None
+
+    glpi.intercept = busy_once
+    result = await _run(GetChangeHandler, glpi, _config(change=str(change), entity_id=3))
+    assert result.success, result.error
+    read = glpi.calls.index(f"GET /Change/{change}")
+    assert glpi.calls[:read].count("POST /changeActiveEntities") == 2
+    assert glpi.calls[read - 1] == "POST /changeActiveEntities"
+    assert glpi.active_entity == 3
+
+
 async def test_an_expired_session_is_opened_again_once():
     glpi = FakeGlpi()
     change = glpi.add_change()
