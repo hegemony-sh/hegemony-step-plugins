@@ -1039,7 +1039,10 @@ async def test_a_linux_host_refuses_a_windows_destination():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", ["a:stream.bin", "app?.zip", "trailing.", "a\\b.bin"])
+@pytest.mark.parametrize(
+    "name",
+    ["a:stream.bin", "app?.zip", "trailing.", "a\\b.bin", "NUL", "con.txt", "Com1.log", "lpt9"],
+)
 async def test_a_windows_host_refuses_a_name_windows_does_not_allow(name):
     services = FakeWindowsServices(filename=name)
 
@@ -1050,6 +1053,18 @@ async def test_a_windows_host_refuses_a_name_windows_does_not_allow(name):
     assert result.success is False
     assert "character Windows does not allow" in (result.error or "")
     assert not any("download" in event for event in services.events)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["console.txt", "nullable.bin", "com10.log", "aux-1.zip"])
+async def test_a_windows_host_takes_names_that_only_start_like_a_device(name):
+    services = FakeWindowsServices(filename=name)
+
+    result, _ = await _run(
+        services, {"file_ids": [FILE_ID], "dest_dir": WIN_DIR}, [_windows_device()]
+    )
+
+    assert result.success is True, result.error
 
 
 @pytest.mark.asyncio

@@ -287,6 +287,18 @@ def download_command(url: str, partial_path: str, timeout_seconds: int) -> str:
 _WINDOWS_ABSOLUTE_RE = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)")
 #: Characters Windows does not allow in a file name (``:`` would name a stream).
 _WINDOWS_NAME_FORBIDDEN = frozenset('<>:"/\\|?*')
+#: Device names Windows reserves. A name such as ``nul.txt`` opens the device
+#: too, so the part before the first dot is what counts, in any case.
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{number}" for number in range(1, 10)),
+        *(f"LPT{number}" for number in range(1, 10)),
+    }
+)
 
 
 def _is_windows_absolute(value: str) -> bool:
@@ -384,12 +396,14 @@ class _WindowsHost:
 
     def is_plain_name(self, name: str) -> bool:
         # Windows drops a trailing dot or space, so the file would get
-        # another name than the one the step reports.
+        # another name than the one the step reports; a reserved device name
+        # would send the download to the device.
         return (
             bool(name)
             and name not in (".", "..")
             and not name.endswith((".", " "))
             and not any(character in _WINDOWS_NAME_FORBIDDEN for character in name)
+            and name.split(".", 1)[0].rstrip(" ").upper() not in _WINDOWS_RESERVED_NAMES
         )
 
     def is_directory(self, path: str) -> str:

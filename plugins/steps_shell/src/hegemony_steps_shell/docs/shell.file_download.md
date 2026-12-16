@@ -80,8 +80,8 @@ its own syntax:
    moves it into a directory of that name.
 5. `Test-Path -PathType Leaf`: the file must be there as a regular file.
 
-A file name Windows does not allow (with `< > : " / \ | ? *`, or ending in a
-dot or a space) is refused; set **Destination Filename** for such a stored
+A file name Windows does not allow (with `< > : " / \ | ? *`, ending in a
+dot or a space, or a device name such as `NUL` or `con.txt`) is refused; set **Destination Filename** for such a stored
 file. The host checks the platform's certificate against its own Windows
 certificate store, and uses the system's proxy settings.
 
