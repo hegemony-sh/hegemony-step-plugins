@@ -86,9 +86,13 @@ def _write_error(reply: Reply, change_id: int) -> Reply:
     """``reply`` as a failure when GLPI answered the update with false."""
     if not reply.ok:
         return reply
-    answer = reply.data[0] if isinstance(reply.data, list) and reply.data else reply.data
-    if isinstance(answer, dict) and answer.get(str(change_id)) is True:
+    # GLPI keys its answer by the change id, as text: read the unscrubbed answer,
+    # where a short numeric password cannot have replaced the key.
+    raw = reply.raw if reply.raw is not None else reply.data
+    accepted = raw[0] if isinstance(raw, list) and raw else raw
+    if isinstance(accepted, dict) and accepted.get(str(change_id)) is True:
         return reply
+    answer = reply.data[0] if isinstance(reply.data, list) and reply.data else reply.data
     message = answer.get("message") if isinstance(answer, dict) else None
     return Reply(
         status=reply.status,

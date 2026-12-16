@@ -499,6 +499,25 @@ async def test_a_change_id_holding_a_numeric_password_is_still_read():
     assert result.output["id"] == 48213
 
 
+async def test_an_update_keyed_by_an_id_holding_a_numeric_password_succeeds():
+    glpi = FakeGlpi()
+    glpi.override[("GET", "/initSession")] = _json(
+        {"session_token": "session-basic-abcdefghijklmnop"}
+    )
+    glpi.sessions.add("session-basic-abcdefghijklmnop")
+    glpi.changes[48213] = {**glpi.changes[glpi.add_change()], "id": 48213}
+    config = _config(
+        change="48213",
+        auth_type="basic",
+        username="hegemony",
+        fields={"rolloutplancontent": "Done"},
+    )
+    config["password"] = "{{ secret('" + PIN_REF + "') }}"
+    result = await _run(UpdateChangeHandler, glpi, config)
+    assert result.success, result.error
+    assert result.output["updated_fields"] == ["rolloutplancontent"]
+
+
 async def test_an_entity_is_made_active_first():
     glpi = FakeGlpi()
     change = glpi.add_change()

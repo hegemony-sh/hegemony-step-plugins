@@ -497,7 +497,8 @@ class Reply:
     headers: dict[str, str] = field(default_factory=dict)
     #: GLPI's error code (``ERROR_ITEM_NOT_FOUND``), when it sent one.
     code: str | None = None
-    #: The parsed JSON before scrubbing, for reading a new session token only.
+    #: The parsed JSON before scrubbing: only for checks that must see GLPI's own
+    #: values (a new session token, an update keyed by the change id), never output.
     raw: Any = field(default=None, repr=False)
 
     @property
