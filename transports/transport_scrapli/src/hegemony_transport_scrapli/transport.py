@@ -247,6 +247,13 @@ class ScrapliResult:
     disconnected: bool = False
 
 
+#: The size of the terminal the session asks for (columns, rows): netmiko's,
+#: so both CLI transports present the same terminal. scrapli's asyncssh plugin
+#: asks for a terminal of no size, and a device that needs one probes it with
+#: a cursor-position request and waits for the answer before it prints a
+#: prompt: Nokia SR Linux's CLI never shows its prompt to such a session.
+TERMINAL_SIZE = (511, 1000)
+
 # Map inventory platform strings to scrapli core platform names.
 PLATFORM_TO_SCRAPLI = {
     "ios-xe": "cisco_iosxe",
@@ -875,6 +882,9 @@ class ScrapliTransport:
             asyncssh_options: dict[str, Any] = asyncssh_security_options(
                 asyncssh, keys, device_legacy
             )
+            # scrapli opens the shell with no term_size, so asyncssh takes this
+            # connection-wide default for its terminal (TERMINAL_SIZE).
+            asyncssh_options["term_size"] = TERMINAL_SIZE
             if tunnel is not None:
                 asyncssh_options["tunnel"] = tunnel
         except BaseException:

@@ -191,6 +191,10 @@ async def _session(process: asyncssh.SSHServerProcess) -> None:
         process.exit(0)
 
 
+#: The device's default session, for a test's own session to fall back to.
+router_shell = _session
+
+
 @dataclass
 class Seen:
     """What the servers saw: connections, passwords tried, channels forwarded."""
@@ -210,7 +214,8 @@ class Servers:
     async def device(self, *host_keys: asyncssh.SSHKey, port: int = 0, **options: Any) -> int:
         """A device presenting ``host_keys``; returns its port.
 
-        ``options`` go to ``asyncssh.create_server``, e.g. ``kex_algs``.
+        ``options`` go to ``asyncssh.create_server``, e.g. ``kex_algs``;
+        ``process_factory`` replaces the router-like shell.
         """
         return await self._listen(_Device, PASSWORD, host_keys, port, options)
 
@@ -226,13 +231,14 @@ class Servers:
         port: int,
         options: dict[str, Any] | None = None,
     ) -> int:
+        options = dict(options or {})
         server = await asyncssh.create_server(
             lambda: factory(self.seen, password),
             "127.0.0.1",
             port,
             server_host_keys=list(host_keys),
-            process_factory=_session,
-            **(options or {}),
+            process_factory=options.pop("process_factory", _session),
+            **options,
         )
         self._servers.append(server)
         return server.sockets[0].getsockname()[1]

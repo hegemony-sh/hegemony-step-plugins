@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import asyncssh
 import pytest
 from scrapli.exceptions import ScrapliAuthenticationFailed, ScrapliTimeout
 
@@ -1107,3 +1109,48 @@ async def test_a_prompted_command_after_a_config_block_returns_to_the_exec_promp
 
     assert results[-1].exit_code == 0, results[-1].error
     assert order[:2] == ["acquire privilege_exec", "write 'delete flash:a.bin\\n'"]
+
+
+# --- the terminal the session asks for -------------------------------------------------
+
+
+async def test_a_device_that_needs_a_terminal_size_gets_one():
+    """Nokia SR Linux's CLI: on a terminal of no size it asks for one and waits.
+
+    The device writes a cursor-position request and shows no prompt until it
+    is answered, so a session without a terminal size times out getting the
+    prompt. scrapli asks for none on its own; the transport asks for netmiko's.
+    """
+    from hegemony_transport_scrapli.transport import ScrapliTransport
+    from tests.ssh_fakes import PASSWORD, USERNAME, router_shell, ssh_servers
+
+    sizes: list[tuple[int, int]] = []
+
+    async def size_probing_shell(process: Any) -> None:
+        width, height = process.term_size[:2]
+        sizes.append((width, height))
+        if not (width and height):
+            process.stdout.write("\x1b7\x1b[r\x1b[999;999H\x1b[6n\x1b8")
+            await asyncio.Event().wait()  # the answer scrapli never sends
+        await router_shell(process)
+
+    async with ssh_servers() as servers:
+        port = await servers.device(
+            asyncssh.generate_private_key("ssh-ed25519"), process_factory=size_probing_shell
+        )
+        spec = DeviceConnectionSpec(
+            host="127.0.0.1",
+            port=port,
+            username=USERNAME,
+            password=PASSWORD,
+            platform="srlinux",
+            connect_timeout=5.0,
+            command_timeout=5.0,
+        )
+        [result] = await ScrapliTransport(spec, host_key_verifier=checks_off()).execute_commands(
+            ["show version"]
+        )
+
+    assert result.exit_code == 0, result.error
+    assert "output of show version" in result.output
+    assert sizes == [(511, 1000)]  # netmiko's terminal
