@@ -23,6 +23,7 @@ import hegemony_steps_flow
 import hegemony_steps_general
 import hegemony_steps_git
 import hegemony_steps_glpi
+import hegemony_steps_gnmi
 import hegemony_steps_http
 import hegemony_steps_inventory
 import hegemony_steps_jira
@@ -76,6 +77,11 @@ WHEELS = [
             "netconf.cancel_commit",
             "netconf.rpc",
         },
+    ),
+    (
+        hegemony_steps_gnmi,
+        "gnmi",
+        {"gnmi.get", "gnmi.set", "gnmi.commit", "gnmi.cancel_commit"},
     ),
     (
         hegemony_steps_netbox,

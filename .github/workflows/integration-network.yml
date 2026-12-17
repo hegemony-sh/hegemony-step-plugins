@@ -18,7 +18,7 @@ name: Integration (network)
 # (scripts/device_integration_scope.py). The nightly run also tries the newest
 # netopeer2 image.
 #
-# srlinux: netcli and NETCONF against Nokia SR Linux deployed with
+# srlinux: netcli, NETCONF and gNMI against Nokia SR Linux deployed with
 # containerlab, for each SR Linux release we support and the newest. It needs
 # a privileged Docker host and takes minutes to boot, so it runs nightly and by
 # hand only.

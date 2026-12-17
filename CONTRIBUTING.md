@@ -120,7 +120,7 @@ removes everything it started, pass or fail:
 ```bash
 task test:integration:network   # netcli, napalm, netconf, shell, probe steps; the transports
 task test:integration:runners   # container.run, ansible.playbook, tf.plan/tf.apply
-task test:integration:srlinux   # netcli and NETCONF on Nokia SR Linux (containerlab)
+task test:integration:srlinux   # netcli, NETCONF and gNMI on Nokia SR Linux (containerlab)
 # the same without Task, with pytest arguments after the second --
 uv run python scripts/run_device_integration.py network -- -k netconf
 ```
@@ -141,7 +141,9 @@ uv run python scripts/run_device_integration.py network -- -k netconf
 - `srlinux` runs containerlab from its release image and needs a privileged
   Docker host with the kernel modules containerlab checks for (a GitHub
   ubuntu runner has them; most containers and Docker Desktop do not).
-  `--image` picks the SR Linux release.
+  `--image` picks the SR Linux release. The gNMI tests use the node's TLS
+  server (port 57400), trusting the CA containerlab made for the lab, and
+  its plaintext one (57401).
 
 `--netlab-image` and `--netconf-image` reuse images you already have. CI runs
 the same script in `.github/workflows/integration-network.yml` and

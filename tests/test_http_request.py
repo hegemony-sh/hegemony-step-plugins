@@ -781,6 +781,12 @@ async def test_internal_destinations_are_refused_before_any_connection(url, reas
         ("fe80::1%eth0", True),
         ("100.100.100.200", True),
         ("100.64.0.1", False),
+        # IPv6 forms that reach an IPv4 address: NAT64 and 6to4 too.
+        ("64:ff9b::a9fe:a9fe", True),
+        ("2002:a9fe:a9fe::", True),
+        ("2002:7f00:1::1", True),
+        ("64:ff9b::808:808", False),
+        ("2002:808:808::", False),
     ],
 )
 def test_blocked_address_reason(address, blocked):

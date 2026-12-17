@@ -53,6 +53,7 @@ members = [
     "plugins/steps_glpi",
     "plugins/steps_git",
     "plugins/steps_netconf",
+    "plugins/steps_gnmi",
     "plugins/steps_napalm",
     "probes/probe_net",
     "transports/transport_netmiko",
@@ -83,6 +84,7 @@ hegemony-steps-servicenow = { workspace = true }
 hegemony-steps-glpi = { workspace = true }
 hegemony-steps-git = { workspace = true }
 hegemony-steps-netconf = { workspace = true }
+hegemony-steps-gnmi = { workspace = true }
 hegemony-steps-napalm = { workspace = true }
 hegemony-probe-net = { workspace = true }
 hegemony-transport-netmiko = { workspace = true }
@@ -123,6 +125,7 @@ known-first-party = [
     "hegemony_steps_glpi",
     "hegemony_steps_git",
     "hegemony_steps_netconf",
+    "hegemony_steps_gnmi",
     "hegemony_steps_napalm",
     "hegemony_probe_net",
     "hegemony_transport_netmiko",
