@@ -50,6 +50,7 @@ EXPECTED_MODULES = (
     "hegemony_steps_glpi",
     "hegemony_steps_git",
     "hegemony_steps_netconf",
+    "hegemony_steps_gnmi",
     "hegemony_steps_napalm",
     "hegemony_probe_net",
     "hegemony_transport_netmiko",
@@ -79,6 +80,7 @@ EXPECTED_ENTRY_POINTS = {
     "glpi",
     "git",
     "netconf",
+    "gnmi",
     "napalm",
 }
 

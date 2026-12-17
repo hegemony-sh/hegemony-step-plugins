@@ -32,6 +32,7 @@ PACKAGE_DIRS = (
     ROOT / "plugins" / "steps_glpi",
     ROOT / "plugins" / "steps_git",
     ROOT / "plugins" / "steps_netconf",
+    ROOT / "plugins" / "steps_gnmi",
     ROOT / "plugins" / "steps_napalm",
     ROOT / "probes" / "probe_net",
     ROOT / "transports" / "transport_netmiko",

@@ -72,7 +72,7 @@ tasks:
       - uv run python scripts/run_device_integration.py runners {{.CLI_ARGS}}
 
   test:integration:srlinux:
-    desc: Run netcli and NETCONF against Nokia SR Linux in containerlab (privileged Docker)
+    desc: Run netcli, NETCONF and gNMI against Nokia SR Linux in containerlab (privileged Docker)
     cmds:
       - uv run python scripts/run_device_integration.py srlinux {{.CLI_ARGS}}
   # ── end device and runner integration tests ─────────────────────────────
