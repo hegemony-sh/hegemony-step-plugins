@@ -36,11 +36,17 @@ def encode_value(value: Any, encoding: str) -> Any:
     return typed
 
 
+def _json_float(text: str) -> float | str:
+    number = float(text)
+    return number if math.isfinite(number) else text
+
+
 def decode_value(typed: Any) -> Any:
     """A received ``gnmi.TypedValue`` as a JSON-ready value.
 
     JSON is parsed; bytes become base64 text; a decimal becomes a number;
-    a float that JSON cannot hold (NaN, infinity) becomes its text.
+    a number JSON cannot hold (NaN, infinity, 1e400), at any depth, becomes its
+    text.
     """
     kind = typed.WhichOneof("value")
     if kind is None:
@@ -50,7 +56,11 @@ def decode_value(typed: Any) -> Any:
         if not raw:
             return None
         try:
-            return json.loads(raw.decode("utf-8"))
+            # A number JSON cannot hold (1e400, NaN) is kept as its text, as
+            # for float_val, so the value stays valid JSON in the evidence.
+            return json.loads(
+                raw.decode("utf-8"), parse_float=_json_float, parse_constant=lambda text: text
+            )
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise GnmiValueError(f"the device sent {kind} that is not JSON: {exc}") from None
     if kind in ("string_val", "ascii_val"):

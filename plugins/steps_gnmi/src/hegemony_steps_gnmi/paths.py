@@ -187,6 +187,9 @@ def _escape_name(name: str) -> str:
 
 
 def _escape_value(value: str) -> str:
+    if value.startswith('"'):
+        # Unquoted, the parser would read a leading quote as a JSON string.
+        return json.dumps(value, ensure_ascii=False)
     return value.replace("\\", "\\\\").replace("]", "\\]")
 
 
@@ -220,41 +223,91 @@ def path_from_proto(path: object, *, prefix: object | None = None) -> str:
     return format_path(GnmiPath(origin=origin, elems=tuple(elems)))
 
 
-def split_assignment(line: str) -> tuple[str, str]:
-    """Split ``PATH = VALUE`` at the first ``=`` outside the path's keys.
+def _template_end(text: str, position: int) -> int:
+    """The position after the ``{{ ... }}`` template starting at ``position``."""
+    end = text.find("}}", position + 2)
+    return len(text) if end < 0 else end + 2
 
-    A ``=`` inside ``[...]``, inside a quoted key value, inside a ``{{ }}``
-    template or after a backslash belongs to the path. Raises
-    :class:`PathError` when the line has no such ``=``.
+
+def scan_path(text: str, *, stop_at_equals: bool = False) -> tuple[list[tuple[int, int]], int]:
+    """Where :func:`parse_path` would find each key value in ``text``, as written.
+
+    Follows the parser's rules (escapes, a quoted JSON value, an unquoted
+    value up to the first unescaped ``]``), with each ``{{ ... }}`` template
+    read as one opaque token, since its text is replaced before parsing.
+    Returns the ``(start, end)`` span of every key value, and with
+    ``stop_at_equals`` the position of the first ``=`` outside the keys (else
+    ``-1``). A path the parser would refuse is scanned as far as it goes.
     """
-    depth = 0
+    spans: list[tuple[int, int]] = []
     position = 0
-    length = len(line)
+    length = len(text)
     while position < length:
-        if line.startswith("{{", position):
-            end = line.find("}}", position + 2)
-            position = length if end < 0 else end + 2
+        if text.startswith("{{", position):
+            position = _template_end(text, position)
             continue
-        ch = line[position]
+        ch = text[position]
         if ch == "\\":
             position += 2
             continue
-        if depth and ch == '"':
-            try:
-                _, position = _JSON.raw_decode(line, position)
-            except json.JSONDecodeError:
-                position += 1
+        if ch == "=" and stop_at_equals:
+            return spans, position
+        if ch != "[":
+            position += 1
             continue
-        if ch == "[":
-            depth += 1
-        elif ch == "]" and depth:
-            depth -= 1
-        elif ch == "=" and not depth:
-            path, value = line[:position].strip(), line[position + 1 :].strip()
-            if not path:
-                raise PathError("a line has a value but no path before '='")
-            if not value:
-                raise PathError(f"{path}: no value after '='")
-            return path, value
+        # A key: its name up to "=", then its value.
         position += 1
-    raise PathError("a line has no '= value' after its path")
+        while position < length and text[position] not in "=[]/":
+            position += 1
+        if position >= length or text[position] != "=":
+            continue
+        position += 1
+        start = position
+        if text.startswith("{{", position):
+            position = _template_end(text, position)
+        elif position < length and text[position] == '"':
+            try:
+                _, position = _JSON.raw_decode(text, position)
+            except json.JSONDecodeError:
+                position = _unquoted_value_end(text, position)
+        else:
+            position = _unquoted_value_end(text, position)
+        spans.append((start, position))
+        if position < length and text[position] == "]":
+            position += 1
+    return spans, -1
+
+
+def _unquoted_value_end(text: str, position: int) -> int:
+    """The position of the ``]`` that ends an unquoted key value (or the end)."""
+    while position < len(text):
+        if text.startswith("{{", position):
+            position = _template_end(text, position)
+            continue
+        ch = text[position]
+        if ch == "\\":
+            position += 2
+            continue
+        if ch == "]":
+            return position
+        position += 1
+    return position
+
+
+def split_assignment(line: str) -> tuple[str, str]:
+    """Split ``PATH = VALUE`` at the first ``=`` outside the path's keys.
+
+    The keys are found as :func:`parse_path` reads them (:func:`scan_path`):
+    a ``=`` inside a key, inside a ``{{ }}`` template or after a backslash
+    belongs to the path, and so does a ``[`` inside an unquoted key value.
+    Raises :class:`PathError` when the line has no such ``=``.
+    """
+    _, position = scan_path(line, stop_at_equals=True)
+    if position < 0:
+        raise PathError("a line has no '= value' after its path")
+    path, value = line[:position].strip(), line[position + 1 :].strip()
+    if not path:
+        raise PathError("a line has a value but no path before '='")
+    if not value:
+        raise PathError(f"{path}: no value after '='")
+    return path, value

@@ -99,11 +99,15 @@ Any other template in these lists is refused before the step runs.
 The summary reads `gnmi set applied: N/M devices`, or `gnmi set dry run:
 N/M devices`. Each device adds `cli_output` evidence records:
 `<device>:gnmi set before` and `<device>:gnmi set after` (the values read, as
-indented JSON, which `evidence.compare` can diff), and `<device>:gnmi set
-request` (the operations sent).
+indented JSON), and `<device>:gnmi set request` (the operations sent). The
+step compares before and after itself (`changed`). Both records belong to
+this one step, so `evidence.compare` cannot put one against the other; to
+compare with it, read the paths with a `gnmi.get` step before and another
+after this one.
 
 - `steps.NODE_ID.output.devices`: each device's result by name: `ok`,
-  `error`, `applied` (whether the change was sent and accepted),
+  `error`, `applied` (whether the change was sent and accepted; `null` when
+  the device's answer was lost, so it may have been applied),
   `operations` (each `op`, `path` and `value`), `encoding`, `before` and
   `after` (each path read and its configuration), `missing` (paths the
   device did not have before), `changed` (paths whose value differs after),
@@ -115,8 +119,10 @@ request` (the operations sent).
   commit may be pending).
 - `steps.NODE_ID.output.dry_run`: true when the step only read.
 - `steps.NODE_ID.output.truncated`: values cut short in the output, as
-  `<device>.before`. A device's part is cut at 16 KiB and the whole step's
-  at 64 KiB; the evidence keeps all of it.
+  `<device>.before`. Each field of a device (`operations`, `before`,
+  `after`) gets at most 16 Ki characters, and all fields of the step share
+  64 Ki characters. A field over its allowance becomes `null`; it is not
+  shortened. The evidence keeps all of it.
 
 ## When It Fails
 
@@ -125,7 +131,10 @@ set, when a line does not parse (a path, or a value that is not JSON), and
 for the reasons `gnmi.get` gives. A device fails when it cannot be reached
 or refuses the login, when reading before fails (nothing is sent then), and
 when it refuses the change: its gRPC status and text are in the error, and
-the device has applied none of it. When the change was applied but reading
+the device has applied none of it. When the device's answer is lost (the
+request timed out or the connection dropped), the device may have applied
+the change: `applied` is `null` and the error says to read the paths before
+running the step again. When the change was applied but reading
 it back failed, the device fails with `applied` true and an error that says
 so. With Confirm in this step, a device fails when the second connection or
 the confirmation fails; `cancelled` true says the device restored the

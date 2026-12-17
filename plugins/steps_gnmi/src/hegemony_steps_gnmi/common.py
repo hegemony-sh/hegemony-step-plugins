@@ -455,14 +455,15 @@ async def gnmi_session(
             ) from None
         await log(f"connecting failed: {exc}")
         raise
-    capabilities = session.capabilities
-    encodings = ", ".join(sorted(session.supported_encodings())) or "none listed"
-    await log(
-        f"gNMI {capabilities.gNMI_version or '?'} on {session.address} after "
-        f"{time.monotonic() - started:.1f} s ({len(capabilities.supported_models)} models; "
-        f"encodings: {encodings})"
-    )
     try:
+        # Inside the try: a cancellation during the log still closes the channel.
+        capabilities = session.capabilities
+        encodings = ", ".join(sorted(session.supported_encodings())) or "none listed"
+        await log(
+            f"gNMI {capabilities.gNMI_version or '?'} on {session.address} after "
+            f"{time.monotonic() - started:.1f} s ({len(capabilities.supported_models)} models; "
+            f"encodings: {encodings})"
+        )
         yield session
     finally:
         await session.close()
@@ -559,9 +560,12 @@ async def run_per_device(
 
 
 def _cap(text: str, limit: int) -> tuple[str, bool]:
+    """``text`` within ``limit`` characters, the note included when it is cut."""
     if len(text) <= limit:
         return text, False
-    return text[:limit] + TRUNCATED_NOTE, True
+    if limit <= len(TRUNCATED_NOTE):
+        return "", True
+    return text[: limit - len(TRUNCATED_NOTE)] + TRUNCATED_NOTE, True
 
 
 def build_result(
@@ -601,8 +605,9 @@ def build_result(
             if not isinstance(text, str):
                 continue
             room = max(0, min(MAX_OUTPUT_TEXT_CHARS, MAX_OUTPUT_TOTAL_CHARS - used))
-            entry[text_key], cut = _cap(text, room)
-            used += min(len(text), room)
+            capped, cut = _cap(text, room)
+            entry[text_key] = capped
+            used += len(capped)
             if cut:
                 truncated.append(f"{key}.{text_key}")
         devices[key] = entry

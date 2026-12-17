@@ -113,6 +113,28 @@ class Login:
         return (("username", self.username), ("password", self.password))
 
 
+#: NAT64's well-known prefix (RFC 6052): the last 32 bits are an IPv4 address.
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def _embedded_ipv4(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> Any:
+    """The IPv4 address an IPv6 address carries, else ``ip``.
+
+    An IPv4-mapped (``::ffff:a.b.c.d``), NAT64 (``64:ff9b::a.b.c.d``) or 6to4
+    (``2002:aabb:ccdd::``) address reaches that IPv4 address, through a
+    gateway for the last two, so it is checked as that address.
+    """
+    if not isinstance(ip, ipaddress.IPv6Address):
+        return ip
+    if ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped
+    if ip in _NAT64:
+        return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    if ip.sixtofour is not None:
+        return ip.sixtofour
+    return ip
+
+
 def blocked_address_reason(address: str) -> str | None:
     """Why the step refuses to dial the IP ``address``, or None when it may.
 
@@ -124,8 +146,7 @@ def blocked_address_reason(address: str) -> str | None:
         ip = ipaddress.ip_address(address)
     except ValueError:
         return None
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
+    ip = _embedded_ipv4(ip)
     if isinstance(ip, ipaddress.IPv6Address) and ip.scope_id:
         ip = ipaddress.IPv6Address(str(ip).split("%", 1)[0])
     if ip in _METADATA_ADDRESSES:
@@ -340,11 +361,31 @@ async def open_session(
     Every address ``host`` resolves to is checked first; they are then tried
     in order until one answers. Capabilities is the first call: it proves
     the TLS handshake and the login, and tells the steps which encodings the
-    device speaks. Raises :class:`GnmiError`, or the egress policy's denial.
+    device speaks. ``connect_timeout`` bounds all of it: resolving the name
+    and every address tried share one deadline. Raises :class:`GnmiError`
+    (``DEADLINE_EXCEEDED`` when the deadline passes), or the egress policy's
+    denial.
     """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + connect_timeout
+
+    def remaining() -> float:
+        left = deadline - loop.time()
+        if left <= 0:
+            raise GnmiError(
+                f"no answer within {connect_timeout:g} s", code=grpc.StatusCode.DEADLINE_EXCEEDED
+            )
+        return left
+
     if not is_ip_literal(host):
         await enforce(host, port, proto="tcp", kind="gnmi")
-    addresses = await resolve_addresses(host, port)
+    try:
+        addresses = await asyncio.wait_for(resolve_addresses(host, port), timeout=remaining())
+    except TimeoutError:
+        raise GnmiError(
+            f"resolving {host} took longer than {connect_timeout:g} s",
+            code=grpc.StatusCode.DEADLINE_EXCEEDED,
+        ) from None
     for address in addresses:
         reason = blocked_address_reason(address)
         if reason:
@@ -355,10 +396,13 @@ async def open_session(
         await enforce(address, port, proto="tcp", kind="gnmi")
     failures: list[tuple[str, str]] = []
     for address in addresses:
+        if failures and deadline - loop.time() <= 0:
+            break  # the deadline passed on an earlier address
+        timeout = remaining()
         channel = _make_channel(address, port, host, tls)
         session = GnmiSession(channel, address=address, login=login, timeout=rpc_timeout, log=log)
         try:
-            await session.fetch_capabilities(timeout=connect_timeout)
+            await session.fetch_capabilities(timeout=timeout)
         except GnmiError as exc:
             await session.close()
             failures.append((address, str(exc)))
@@ -369,9 +413,11 @@ async def open_session(
             await session.close()
             raise
         return session
+    timed_out = deadline - loop.time() <= 0
+    code = grpc.StatusCode.DEADLINE_EXCEEDED if timed_out else grpc.StatusCode.UNAVAILABLE
     if len(failures) == 1:
-        raise GnmiError(failures[0][1], code=grpc.StatusCode.UNAVAILABLE)
+        raise GnmiError(failures[0][1], code=code)
     raise GnmiError(
         "no address answered: " + "; ".join(f"{address}: {text}" for address, text in failures),
-        code=grpc.StatusCode.UNAVAILABLE,
+        code=code,
     )

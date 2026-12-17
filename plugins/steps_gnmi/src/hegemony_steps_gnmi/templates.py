@@ -21,7 +21,10 @@ value lands in a path or a JSON value as text. These rules keep it data
 
 from __future__ import annotations
 
+import json
 import re
+
+from .paths import scan_path
 
 _EXPR_RE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 _TOJSON_END_RE = re.compile(r"\|\s*tojson\s*(?:\(\s*\))?\s*$")
@@ -47,12 +50,12 @@ def path_template_errors(text: str, where: str) -> list[str]:
     if _BLOCK_RE.search(text):
         return [f"{where}: {{% %}} blocks and {{# #}} comments are not allowed in a path"]
     errors: list[str] = []
+    # The key values as the path parser reads them: a template counts only
+    # when it is one of them exactly, so rendered text can never end a key
+    # or add elements, whatever comes before the template.
+    values = set(scan_path(text)[0])
     for start, end, inner in _spans(text):
-        before = text[:start]
-        opened = before.rfind("[")
-        closed = before.rfind("]")
-        in_key = opened > closed and "=" in before[opened:]
-        whole_value = in_key and before.endswith("=") and text[end : end + 1] == "]"
+        whole_value = (start, end) in values and text[end : end + 1] == "]"
         if not whole_value or not _TOJSON_END_RE.search(inner):
             errors.append(f"{where}: a template in a path must be a whole key value; {PATH_RULE}")
     if not errors and "{{" in _EXPR_RE.sub("", text):
@@ -86,4 +89,26 @@ def value_template_errors(text: str, where: str) -> list[str]:
         if ch == '"':
             in_string = not in_string
         position += 1
+    if not errors and not _whole_json_values(text, spans):
+        errors.append(f"{where}: a template in a value must be a whole JSON value; {VALUE_RULE}")
     return errors
+
+
+def _whole_json_values(text: str, spans: list[tuple[int, int, str]]) -> bool:
+    """Whether the value is JSON with each template standing for one whole value.
+
+    Each template is replaced by ``null``: ``1{{ x | tojson }}`` becomes
+    ``1null`` and is refused, so a rendered value cannot join the text next to
+    it into another value.
+    """
+    pieces: list[str] = []
+    position = 0
+    for start, end, _ in spans:
+        pieces += [text[position:start], " null "]
+        position = end
+    pieces.append(text[position:])
+    try:
+        json.loads("".join(pieces))
+    except ValueError:
+        return False
+    return True

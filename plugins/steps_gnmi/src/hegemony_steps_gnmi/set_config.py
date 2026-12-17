@@ -7,8 +7,8 @@
 
 A gNMI Set applies its deletes, then its replaces, then its updates, and the
 device applies all of them or none (gNMI specification 3.4.3). The step reads
-the touched paths before and after, so the change is visible and comparable
-(``evidence.compare``); a dry run reads them and sends nothing. With a Commit
+the touched paths before and after and reports which changed (``changed``),
+so the change is visible; a dry run reads them and sends nothing. With a Commit
 mode other than direct, the Set is a confirmed commit (``commit``): confirmed
 by this step once a second gNMI connection shows the device is still
 manageable, or left pending for ``gnmi.commit``.
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -91,12 +92,29 @@ def parse_assignment(line: str) -> Assignment:
         raise ValueError(f"{path_text}: the value is longer than {MAX_VALUE_CHARS} characters")
     path = parse_path(path_text)
     try:
-        value = json.loads(value_text)
+        value = json.loads(value_text, parse_float=_finite_float, parse_constant=_no_constant)
     except json.JSONDecodeError as exc:
         raise ValueError(
             f"{path_text}: the value is not JSON ({exc.msg}); write text in double quotes"
         ) from None
+    except _NotFinite as exc:
+        raise ValueError(f"{path_text}: {exc}") from None
     return Assignment(path=path, value=value)
+
+
+class _NotFinite(Exception):
+    pass
+
+
+def _finite_float(text: str) -> float:
+    number = float(text)
+    if not math.isfinite(number):
+        raise _NotFinite(f"the number {text} is too large for JSON")
+    return number
+
+
+def _no_constant(text: str) -> Any:
+    raise _NotFinite(f"{text} is not JSON; write a number, or text in double quotes")
 
 
 def _lines(values: list[str]) -> list[str]:
@@ -299,7 +317,28 @@ async def read_paths(
 
 
 def changed_paths(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
-    return sorted(path for path in {*before, *after} if before.get(path) != after.get(path))
+    """Paths whose JSON value differs, a path present on one side only included.
+
+    JSON types count: ``true`` and ``1`` differ (Python's ``True == 1`` does
+    not), at any depth; the order of an object's keys does not.
+    """
+    return sorted(
+        path
+        for path in {*before, *after}
+        if (path in before) != (path in after) or not _same_json(before[path], after[path])
+    )
+
+
+def _same_json(left: Any, right: Any) -> bool:
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is type(right) and left == right
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(_same_json(left[k], right[k]) for k in left)
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(map(_same_json, left, right))
+    if isinstance(left, (dict, list)) or isinstance(right, (dict, list)):
+        return False
+    return left == right
 
 
 async def _confirm_from_a_new_connection(
@@ -361,7 +400,8 @@ class GnmiSetHandler(BaseHandler):
     output_fields = (
         OutputField(
             "devices",
-            "Each device's result by name: ok, error, applied, operations, before and after "
+            "Each device's result by name: ok, error, applied (null when the device's answer "
+            "was lost, so the change may have been applied), operations, before and after "
             "(each path's configuration), changed (the paths whose value changed), missing "
             "(paths that did not exist before), and for a confirmed commit commit_id, "
             "confirmed, pending (left for gnmi.commit) and commit_uncertain (the answer was "
@@ -468,7 +508,17 @@ class GnmiSetHandler(BaseHandler):
                         extensions=extensions,
                     )
                 except GnmiError as exc:
+                    if exc.code in UNCERTAIN_CODES:
+                        # The answer was lost, not the request: the device may
+                        # have applied the change (gRPC allows DEADLINE_EXCEEDED
+                        # after a state change), so the outcome is unknown.
+                        outcome.output["applied"] = None
                     if not confirmed:
+                        if exc.code in UNCERTAIN_CODES:
+                            raise GnmiError(
+                                f"{exc}; the device may have applied the change anyway: read "
+                                "the paths (gnmi.get) before running the step again"
+                            ) from None
                         raise
                     if exc.code in UNCERTAIN_CODES:
                         outcome.output["commit_uncertain"] = True

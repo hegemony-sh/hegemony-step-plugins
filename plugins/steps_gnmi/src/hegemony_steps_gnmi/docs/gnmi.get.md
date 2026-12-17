@@ -116,8 +116,11 @@ values as indented JSON, so `evidence.assert`, `evidence.compare` and
   `{"/system/config/hostname": "r1"}`), `data` (the same as JSON text),
   `data_type` and `encoding`.
 - `steps.NODE_ID.output.truncated`: values and texts cut short in the
-  output, as `<device>.values` or `<device>.data`. A device's part is cut at
-  16 KiB and the whole step's at 64 KiB; the evidence keeps all of it.
+  output, as `<device>.values` or `<device>.data`. Each field of a device
+  gets at most 16 Ki characters, and all fields of the step share 64 Ki
+  characters. A text over its allowance is cut, with a note; a structured
+  value over it (`values`) becomes `null`, not shortened. The evidence keeps
+  all of it.
 
 ## When It Fails
 

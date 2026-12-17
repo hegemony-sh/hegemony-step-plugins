@@ -11,6 +11,7 @@ TLS included), the login metadata, Capabilities, Get and Set, gRPC statuses.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -23,7 +24,7 @@ import pytest
 
 from hegemony_step_sdk import DeviceCredentials, HandlerContext, HandlerServices
 from hegemony_step_sdk.docs import load_docs_bundle
-from hegemony_steps_gnmi import ALL_HANDLERS, _descriptors, client, messages
+from hegemony_steps_gnmi import ALL_HANDLERS, _descriptors, client, common, messages, set_config
 from hegemony_steps_gnmi.commit import GnmiCancelCommitHandler, GnmiCommitHandler, commit_id_for
 from hegemony_steps_gnmi.get import GnmiGetConfig, GnmiGetHandler
 from hegemony_steps_gnmi.paths import (
@@ -34,6 +35,7 @@ from hegemony_steps_gnmi.paths import (
     split_assignment,
 )
 from hegemony_steps_gnmi.set_config import GnmiSetConfig, GnmiSetHandler
+from hegemony_steps_gnmi.templates import path_template_errors, value_template_errors
 from hegemony_steps_gnmi.values import decode_value, encode_value
 from tests.gnmi_fakes import FakeGnmiDevice, FakeGnmiServer, FakeServices, Pki
 
@@ -175,6 +177,41 @@ def test_assignments_split_at_the_first_equals_outside_keys():
         split_assignment("/i/d =")
 
 
+def test_a_bracket_inside_an_unquoted_key_value_stays_in_the_path():
+    assert parse_path("/a[k=x[y]").elems == (("a", (("k", "x[y"),)),)
+    assert split_assignment("/a[k=x[y] = 1") == ("/a[k=x[y]", "1")
+
+
+def test_a_key_value_starting_with_a_quote_formats_back_to_itself():
+    path = parse_path('/a[k="\\"edge\\""]')
+    assert path.elems == (("a", (("k", '"edge"'),)),)
+    assert parse_path(format_path(path)) == path
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", "1e400", '{"a": [1e999]}'])
+def test_values_json_cannot_hold_are_refused_before_connecting(value):
+    with pytest.raises(ValueError, match="not JSON|too large for JSON"):
+        GnmiSetConfig(updates=[f"/system/config/x = {value}"])
+
+
+def test_a_received_number_json_cannot_hold_is_kept_as_text():
+    typed = messages.TypedValue(json_val=b'{"v": 1e400, "w": [NaN], "x": 1.5}')
+    assert decode_value(typed) == {"v": "1e400", "w": ["NaN"], "x": 1.5}
+
+
+def test_changed_paths_tell_json_types_and_absent_paths_apart():
+    before = {"/a": True, "/b": [True], "/c": None, "/d": {"x": 1, "y": 2}}
+    after = {"/a": 1, "/b": [1], "/d": {"y": 2, "x": 1}, "/e": None}
+    assert set_config.changed_paths(before, after) == ["/a", "/b", "/c", "/e"]
+
+
+def test_cut_text_fits_its_allowance_note_included():
+    text, cut = common._cap("x" * 20000, 16384)
+    assert cut and len(text) == 16384 and text.endswith(common.TRUNCATED_NOTE)
+    assert common._cap("x" * 100, 5) == ("", True)
+    assert common._cap("short", 16384) == ("short", False)
+
+
 def test_values_decode_from_every_kind():
     typed = messages.TypedValue
     assert decode_value(typed(json_ietf_val=b'{"a": 1}')) == {"a": 1}
@@ -215,13 +252,35 @@ def test_blocked_addresses_are_the_http_steps_ones():
         "0.0.0.0",
         "224.0.0.1",
         "::ffff:127.0.0.1",
+        "64:ff9b::a9fe:a9fe",  # NAT64 (RFC 6052) of 169.254.169.254
+        "2002:a9fe:a9fe::",  # 6to4 of 169.254.169.254
+        "2002:7f00:1::1",  # 6to4 of 127.0.0.1
     ):
         assert client.blocked_address_reason(address), address
-    for address in ("192.0.2.1", "10.0.0.1", "2001:db8::1"):
+    for address in ("192.0.2.1", "10.0.0.1", "2001:db8::1", "64:ff9b::808:808"):
         assert client.blocked_address_reason(address) is None, address
 
 
 # --- Templates --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        # The template sits inside the unquoted value of an earlier key.
+        "/interfaces/interface[name=prefix[other={{ inputs.name | tojson }}]/config",
+        "/a[k=[x={{ inputs.x | tojson }}]/config",
+    ],
+)
+def test_a_template_that_is_only_part_of_a_key_value_is_refused(path):
+    assert path_template_errors(path, "paths line 1")
+
+
+def test_a_template_must_be_a_whole_json_value():
+    assert value_template_errors("1{{ inputs.x | tojson }}", "u")
+    assert value_template_errors("{{ inputs.x | tojson }}{{ inputs.y | tojson }}", "u")
+    assert not value_template_errors('{"mtu": {{ inputs.x | tojson }}}', "u")
+    assert not value_template_errors("[{{ inputs.a | tojson }}, {{ inputs.b | tojson }}]", "u")
 
 
 def test_get_paths_take_templates_only_as_tojson_key_values():
@@ -530,6 +589,70 @@ async def test_a_device_port_that_is_no_port_fails_that_device(device, pki, port
     assert "access_config.gnmi.port must be a port number" in str(devices["r1"]["error"])
     assert devices["r2"]["ok"], devices["r2"]["error"]
     assert device.device.requests[0][0] == "Capabilities"
+
+
+async def test_every_address_shares_one_connect_deadline(monkeypatch, allow_loopback):
+    async def two_addresses(host: str, port: int) -> list[str]:
+        return ["192.0.2.1", "192.0.2.2"]
+
+    async def silent(self: Any, *, timeout: float | None = None) -> Any:
+        await asyncio.sleep(timeout or 0)
+        raise client.GnmiError("no answer", code=grpc.StatusCode.DEADLINE_EXCEEDED)
+
+    monkeypatch.setattr(client, "resolve_addresses", two_addresses)
+    monkeypatch.setattr(client.GnmiSession, "fetch_capabilities", silent)
+
+    async def allow(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    with pytest.raises(client.GnmiError) as caught:
+        await client.open_session(
+            "device.test",
+            9339,
+            tls=client.TlsSettings(use_tls=False),
+            login=client.Login(),
+            connect_timeout=0.6,
+            rpc_timeout=5,
+            enforce=allow,
+        )
+    # One 0.6 s budget for both addresses, not 0.6 s each.
+    assert loop.time() - started < 0.9
+    assert caught.value.code == grpc.StatusCode.DEADLINE_EXCEEDED
+
+
+async def test_a_cancellation_after_connecting_still_closes_the_channel(monkeypatch, device, pki):
+    closed: list[str] = []
+    real_close = client.GnmiSession.close
+
+    async def close(self: Any) -> None:
+        closed.append(self.address)
+        await real_close(self)
+
+    monkeypatch.setattr(client.GnmiSession, "close", close)
+    services = FakeServices(org_ca_pem=pki.ca_pem)
+    ctx = _ctx(_config(device, paths=["/system"]), services)
+
+    async def emit(message: str, device_id: Any, attrs: Any) -> bool:
+        if message.startswith("gNMI "):  # the line right after Capabilities answered
+            raise asyncio.CancelledError
+        return True
+
+    ctx._emit_progress = emit
+    with pytest.raises(asyncio.CancelledError):
+        await GnmiGetHandler().execute(ctx)
+    assert closed == ["127.0.0.1"]
+
+
+async def test_a_lost_set_answer_leaves_the_outcome_unknown(device, pki):
+    device.device.fail_set = (grpc.StatusCode.DEADLINE_EXCEEDED, "deadline exceeded")
+    services = FakeServices(org_ca_pem=pki.ca_pem)
+    config = _config(device, updates=[f'/interfaces/{ETH1}/config/description = "x"'])
+    result = await GnmiSetHandler().execute(_ctx(config, services))
+    entry = result.output["devices"]["r1"]
+    assert entry["applied"] is None
+    assert "may have applied the change anyway" in entry["error"]
 
 
 async def test_plaintext_needs_the_explicit_opt_in(allow_loopback):
