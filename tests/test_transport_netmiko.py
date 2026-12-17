@@ -1089,3 +1089,26 @@ def test_agent_and_default_keys_are_used_when_no_key_is_configured():
     assert kwargs["pkey"] is None
     assert kwargs["allow_agent"] is True
     assert kwargs["look_for_keys"] is True
+
+
+def test_an_sr_linux_parsing_error_fails_the_command():
+    # Nokia SR Linux refuses a line with "Parsing error:", which no Cisco
+    # pattern matches, so the step reported success.
+    connection = MagicMock()
+    connection.send_command.return_value = (
+        "Parsing error: Unknown token 'llocation'. Options are ['location']"
+    )
+    transport = _make_transport()
+    transport.platform = "srlinux"
+    with (
+        patch.object(
+            hegemony_transport_netmiko.transport, "ConnectHandler", return_value=connection
+        ),
+        patch.object(hegemony_transport_netmiko.transport, "_safe_disconnect"),
+    ):
+        [result] = transport._execute_commands_sync(["set / system information llocation x"])
+
+    assert (result.exit_code, result.error) == (
+        1,
+        "Parsing error: Unknown token 'llocation'. Options are ['location']",
+    )

@@ -1228,3 +1228,50 @@ async def test_a_command_and_its_enter_reach_the_device_in_one_write():
     assert result.exit_code == 0, result.error
     assert "output of show system information location" in result.output
     assert "show system information location\n" in writes
+
+
+async def test_an_sr_linux_parsing_error_fails_the_command():
+    """Nokia SR Linux refuses a line with ``Parsing error:``.
+
+    No Cisco pattern matches it, so the step reported success and went on to
+    commit nothing. On an SR Linux device it now fails the command.
+    """
+    from hegemony_transport_scrapli.transport import ScrapliTransport
+    from tests.ssh_fakes import PASSWORD, PROMPT, USERNAME, ssh_servers
+
+    async def srlinux_shell(process: Any) -> None:
+        process.stdout.write(PROMPT)
+        while True:
+            try:
+                line = await process.stdin.readline()
+            except asyncssh.TerminalSizeChanged:
+                continue
+            except (asyncssh.BreakReceived, asyncssh.SignalReceived, asyncssh.DisconnectError):
+                break
+            if not line:
+                break
+            command = line.strip()
+            if command.startswith("set "):
+                process.stdout.write(
+                    "\x1b[0;31mParsing error: Unknown token 'llocation'.\x1b[0m\r\n"
+                )
+            process.stdout.write(PROMPT)
+
+    async with ssh_servers() as servers:
+        port = await servers.device(
+            asyncssh.generate_private_key("ssh-ed25519"), process_factory=srlinux_shell
+        )
+        spec = DeviceConnectionSpec(
+            host="127.0.0.1",
+            port=port,
+            username=USERNAME,
+            password=PASSWORD,
+            platform="srlinux",
+            connect_timeout=5.0,
+            command_timeout=5.0,
+        )
+        [result] = await ScrapliTransport(spec, host_key_verifier=checks_off()).execute_commands(
+            ["set / system information llocation x"]
+        )
+
+    assert (result.exit_code, result.error) == (1, "Parsing error: Unknown token 'llocation'.")
