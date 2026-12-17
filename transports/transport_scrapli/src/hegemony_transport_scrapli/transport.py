@@ -66,9 +66,12 @@ try:
         ScrapliAuthenticationFailed,
         ScrapliTimeout,
     )
+
+    from hegemony_transport_scrapli.channel import OneWriteChannel
 except ImportError:
     # Scrapli unavailable - provide stubs for type checking
     AsyncScrapli: Any = None
+    OneWriteChannel: Any = None
     ScrapliAuthenticationFailed: type[Exception] = Exception
     ScrapliTimeout: type[Exception] = Exception
 
@@ -246,6 +249,13 @@ class ScrapliResult:
     #: The device closed the session while this command ran (a reload).
     disconnected: bool = False
 
+
+#: The size of the terminal the session asks for (columns, rows): netmiko's,
+#: so both CLI transports present the same terminal. scrapli's asyncssh plugin
+#: asks for a terminal of no size, and a device that needs one probes it with
+#: a cursor-position request and waits for the answer before it prints a
+#: prompt: Nokia SR Linux's CLI never shows its prompt to such a session.
+TERMINAL_SIZE = (511, 1000)
 
 # Map inventory platform strings to scrapli core platform names.
 PLATFORM_TO_SCRAPLI = {
@@ -875,6 +885,9 @@ class ScrapliTransport:
             asyncssh_options: dict[str, Any] = asyncssh_security_options(
                 asyncssh, keys, device_legacy
             )
+            # scrapli opens the shell with no term_size, so asyncssh takes this
+            # connection-wide default for its terminal (TERMINAL_SIZE).
+            asyncssh_options["term_size"] = TERMINAL_SIZE
             if tunnel is not None:
                 asyncssh_options["tunnel"] = tunnel
         except BaseException:
@@ -886,6 +899,8 @@ class ScrapliTransport:
         if asyncssh_options:
             params["transport_options"] = {"asyncssh": asyncssh_options}
         connection = AsyncScrapli(**params)
+        # Send each command and its Enter in one write (see channel.py).
+        connection.channel.__class__ = OneWriteChannel
         logger.info(f"Connecting to {self.host}:{self.port} as {self.username}")
         connect_start = time.perf_counter()
         try:
