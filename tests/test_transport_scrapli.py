@@ -1154,3 +1154,77 @@ async def test_a_device_that_needs_a_terminal_size_gets_one():
     assert result.exit_code == 0, result.error
     assert "output of show version" in result.output
     assert sizes == [(511, 1000)]  # netmiko's terminal
+
+
+# --- how a command is typed ------------------------------------------------------------
+
+
+async def test_a_command_and_its_enter_reach_the_device_in_one_write():
+    """Nokia SR Linux's CLI redraws the line while it is typed.
+
+    When Enter arrives in a write of its own, the CLI can still be redrawing,
+    and runs a garbled line: SR Linux turned ``location`` into ``llocation``.
+    scrapli on its own types the command, waits for the echo, then sends
+    Enter; the transport sends both at once, as netmiko does. The fake device
+    garbles a line whose Enter comes alone, and answers echo, output and the
+    next prompt in one write, so the read to the prompt must look at what the
+    echo's read already brought.
+    """
+    from hegemony_transport_scrapli.transport import ScrapliTransport
+    from tests.ssh_fakes import PASSWORD, PROMPT, USERNAME, ssh_servers
+
+    writes: list[str] = []
+
+    async def redrawing_shell(process: Any) -> None:
+        process.stdout.write(PROMPT)
+        line = ""
+        while True:
+            try:
+                chunk = await process.stdin.read(4096)
+            except asyncssh.TerminalSizeChanged:
+                continue
+            except (asyncssh.BreakReceived, asyncssh.SignalReceived, asyncssh.DisconnectError):
+                break
+            if not chunk:
+                break
+            writes.append(chunk)
+            chunk = chunk.replace("\r\n", "\n").replace("\r", "\n")
+            while chunk:
+                typed, enter, chunk = chunk.partition("\n")
+                if not enter:
+                    line += typed
+                    process.stdout.write(typed)
+                    break
+                if line and not typed:
+                    # Enter alone, mid-redraw: the last word's first letter doubles.
+                    head, _, word = line.rpartition(" ")
+                    line = f"{head} {word[:1]}{word}".lstrip()
+                command = (line + typed).strip()
+                line = ""
+                reply = f"{typed}\r\n"
+                if command and not command.startswith("terminal"):
+                    reply += f"output of {command}\r\n"
+                process.stdout.write(reply + PROMPT)
+
+    async with ssh_servers() as servers:
+        port = await servers.device(
+            asyncssh.generate_private_key("ssh-ed25519"),
+            process_factory=redrawing_shell,
+            line_editor=False,
+        )
+        spec = DeviceConnectionSpec(
+            host="127.0.0.1",
+            port=port,
+            username=USERNAME,
+            password=PASSWORD,
+            platform="srlinux",
+            connect_timeout=5.0,
+            command_timeout=5.0,
+        )
+        [result] = await ScrapliTransport(spec, host_key_verifier=checks_off()).execute_commands(
+            ["show system information location"]
+        )
+
+    assert result.exit_code == 0, result.error
+    assert "output of show system information location" in result.output
+    assert "show system information location\n" in writes

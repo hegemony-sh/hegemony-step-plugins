@@ -66,9 +66,12 @@ try:
         ScrapliAuthenticationFailed,
         ScrapliTimeout,
     )
+
+    from hegemony_transport_scrapli.channel import OneWriteChannel
 except ImportError:
     # Scrapli unavailable - provide stubs for type checking
     AsyncScrapli: Any = None
+    OneWriteChannel: Any = None
     ScrapliAuthenticationFailed: type[Exception] = Exception
     ScrapliTimeout: type[Exception] = Exception
 
@@ -896,6 +899,8 @@ class ScrapliTransport:
         if asyncssh_options:
             params["transport_options"] = {"asyncssh": asyncssh_options}
         connection = AsyncScrapli(**params)
+        # Send each command and its Enter in one write (see channel.py).
+        connection.channel.__class__ = OneWriteChannel
         logger.info(f"Connecting to {self.host}:{self.port} as {self.username}")
         connect_start = time.perf_counter()
         try:
