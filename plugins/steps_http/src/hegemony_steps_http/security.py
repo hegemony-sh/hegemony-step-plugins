@@ -137,20 +137,41 @@ async def resolve_secret_text(
     return value
 
 
+#: NAT64's well-known prefix (RFC 6052): the last 32 bits are an IPv4 address.
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def _embedded_ipv4(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> Any:
+    """The IPv4 address an IPv6 address carries, else ``ip``.
+
+    An IPv4-mapped (``::ffff:a.b.c.d``), NAT64 (``64:ff9b::a.b.c.d``) or 6to4
+    (``2002:aabb:ccdd::``) address reaches that IPv4 address, through a
+    gateway for the last two, so it is checked as that address.
+    """
+    if not isinstance(ip, ipaddress.IPv6Address):
+        return ip
+    if ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped
+    if ip in _NAT64:
+        return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    if ip.sixtofour is not None:
+        return ip.sixtofour
+    return ip
+
+
 def blocked_address_reason(address: str) -> str | None:
     """Why the step refuses to connect to the IP ``address``, or None when it may.
 
     Refused: loopback, link-local (cloud instance metadata included),
     unspecified (``0.0.0.0/8``, ``::``), multicast and the IPv4 broadcast
-    address, IPv4-mapped IPv6 forms included. Private (RFC 1918, ULA)
+    address, IPv4-mapped, NAT64 and 6to4 IPv6 forms included. Private (RFC 1918, ULA)
     addresses are allowed: the flow's egress policy decides those.
     """
     try:
         ip = ipaddress.ip_address(address)
     except ValueError:
         return None
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
+    ip = _embedded_ipv4(ip)
     if isinstance(ip, ipaddress.IPv6Address) and ip.scope_id:
         ip = ipaddress.IPv6Address(str(ip).split("%", 1)[0])
     if ip in _METADATA_ADDRESSES:
