@@ -97,6 +97,7 @@ from .image_cache import (
     RegistryDenied,
     RegistryUnavailable,
     cache_key_tag,
+    is_loopback_registry,
     login_for,
     parse_reference,
     pin_reference,
@@ -1632,6 +1633,7 @@ class BuildImageHandler(BaseHandler):
             login_for(reference.host, env),
             trust_env=True,
             transport=_run._registry_transport(upstream_url),
+            plain_http_fallback=is_loopback_registry(reference.host),
         )
         upstream_digest = reference.digest
         if upstream_digest is None:

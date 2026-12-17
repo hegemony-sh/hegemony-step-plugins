@@ -24,6 +24,7 @@ from hegemony_steps_container.image_cache import (
     RegistryDenied,
     RegistryUnavailable,
     cache_key_tag,
+    is_loopback_registry,
     login_for,
     parse_reference,
     pin_reference,
@@ -149,6 +150,16 @@ def test_upstream_api_url_special_cases_docker_hub() -> None:
     assert upstream_api_url("registry.example.com:5000") == "https://registry.example.com:5000"
 
 
+def test_is_loopback_registry() -> None:
+    assert is_loopback_registry("127.0.0.1:32772")
+    assert is_loopback_registry("localhost")
+    assert is_loopback_registry("LOCALHOST:5000")
+    assert is_loopback_registry("[::1]")
+    assert not is_loopback_registry("ghcr.io")
+    assert not is_loopback_registry("192.168.1.10:5000")
+    assert not is_loopback_registry("[2001:db8::1]:5000")
+
+
 def test_login_for_reads_docker_hub_under_its_legacy_key(tmp_path: Path) -> None:
     (tmp_path / "config.json").write_text(
         json.dumps(
@@ -190,6 +201,84 @@ async def test_anonymous_head_returns_the_digest_header() -> None:
     assert seen[0].method == "HEAD"
     assert str(seen[0].url) == "https://ghcr.io/v2/x/y/manifests/1.2"
     assert seen[0].headers["accept"] == MANIFEST_ACCEPT
+
+
+def _plain_http_only(seen: list[str]):
+    """A loopback registry that serves plain HTTP: HTTPS fails its handshake."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if request.url.scheme == "https":
+            raise httpx.ConnectError("[SSL: WRONG_VERSION_NUMBER] wrong version number")
+        return httpx.Response(200, headers={"Docker-Content-Digest": DIGEST})
+
+    return handler
+
+
+async def test_a_loopback_registry_without_tls_is_read_over_plain_http() -> None:
+    # Docker tries HTTPS on an insecure (loopback) registry, then plain HTTP.
+    seen: list[str] = []
+    client = RegistryClient(
+        "https://127.0.0.1:5000",
+        None,
+        trust_env=False,
+        transport=httpx.MockTransport(_plain_http_only(seen)),
+        plain_http_fallback=True,
+    )
+    assert await client.manifest_digest("x/y", "1") == DIGEST
+    assert await client.manifest_digest("x/y", "2") == DIGEST
+    # HTTPS is tried once; the client then stays on plain HTTP.
+    assert seen == [
+        "https://127.0.0.1:5000/v2/x/y/manifests/1",
+        "http://127.0.0.1:5000/v2/x/y/manifests/1",
+        "http://127.0.0.1:5000/v2/x/y/manifests/2",
+    ]
+
+
+async def test_a_loopback_registry_with_tls_stays_on_https() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, headers={"Docker-Content-Digest": DIGEST})
+
+    client = RegistryClient(
+        "https://127.0.0.1:5000",
+        None,
+        trust_env=False,
+        transport=httpx.MockTransport(handler),
+        plain_http_fallback=True,
+    )
+    assert await client.manifest_digest("x/y", "1") == DIGEST
+    assert seen == ["https://127.0.0.1:5000/v2/x/y/manifests/1"]
+
+
+async def test_a_loopback_registry_skips_the_proxy_but_its_token_service_keeps_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example.com:3128")
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.example.com:3128")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    # Real transports (a given transport turns proxies off); nothing is sent.
+    loopback = RegistryClient(
+        "https://127.0.0.1:5000", None, trust_env=True, plain_http_fallback=True
+    )
+    async with loopback._client() as client:
+        direct = client._transport
+        for url in ("https://127.0.0.1:5000/v2/", "http://127.0.0.1:5000/v2/"):
+            assert client._transport_for_url(httpx.URL(url)) is direct
+        assert client._transport_for_url(httpx.URL("https://auth.example.com/t")) is not direct
+    remote = RegistryClient("https://ghcr.io", None, trust_env=True)
+    async with remote._client() as client:
+        assert client._transport_for_url(httpx.URL("https://ghcr.io/v2/")) is not client._transport
+
+
+async def test_plain_http_is_never_tried_without_the_fallback() -> None:
+    seen: list[str] = []
+    with pytest.raises(RegistryUnavailable):
+        await _client(_plain_http_only(seen)).manifest_digest("x/y", "1")
+    assert seen == ["https://ghcr.io/v2/x/y/manifests/1"]
 
 
 async def test_bearer_challenge_is_answered_with_a_token_from_the_realm() -> None:

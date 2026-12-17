@@ -56,6 +56,7 @@ from .image_cache import (
     RegistryDenied,
     RegistryUnavailable,
     cache_key_tag,
+    is_loopback_registry,
     login_for,
     parse_reference,
     pin_reference,
@@ -132,7 +133,7 @@ def _registry_client(
 
     The platform registry (``cache``'s) is reached directly on the compose
     network, never through a proxy; any other registry through the worker's
-    proxy settings.
+    proxy settings (a loopback registry itself directly, see RegistryClient).
     """
     if cache is not None and host == cache.registry:
         return RegistryClient(
@@ -143,7 +144,11 @@ def _registry_client(
         )
     url = upstream_api_url(host)
     return RegistryClient(
-        url, login_for(host, docker_env), trust_env=True, transport=_registry_transport(url)
+        url,
+        login_for(host, docker_env),
+        trust_env=True,
+        transport=_registry_transport(url),
+        plain_http_fallback=is_loopback_registry(host),
     )
 
 
