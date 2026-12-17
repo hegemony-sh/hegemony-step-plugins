@@ -33,8 +33,9 @@ import base64
 import hashlib
 import ipaddress
 import re
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from typing import TypeVar
 
 import httpx
 
@@ -60,6 +61,7 @@ MANIFEST_ACCEPT = ", ".join(
 _HTTP_TIMEOUT = httpx.Timeout(connect=5.0, read=20.0, write=10.0, pool=5.0)
 _CHALLENGE_PARAM = re.compile(r'(\w+)="([^"]*)"')
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
+_T = TypeVar("_T")
 
 
 class RegistryUnavailable(Exception):
@@ -230,10 +232,11 @@ def plan_cache(image: str, cache: ImageCache) -> CachePlan | None:
 def is_loopback_registry(host: str) -> bool:
     """Whether ``host`` (port allowed) is a registry on the loopback interface.
 
-    Docker trusts such a registry over plain HTTP without configuration (its
-    default insecure registry range is 127.0.0.0/8), so the daemon pulls from
-    it over HTTP and the step's own lookups must too. ``localhost`` counts, as
-    the daemon resolves it to 127.0.0.1; so does ``[::1]``.
+    Docker treats such a registry as insecure without configuration (its
+    default insecure registry range is 127.0.0.0/8): it tries HTTPS and falls
+    back to plain HTTP, and the step's own lookups must reach it the same way
+    (:class:`RegistryClient`'s ``plain_http_fallback``). ``localhost`` counts,
+    as the daemon resolves it to 127.0.0.1; so does ``[::1]``.
     """
     name = host[1:].partition("]")[0] if host.startswith("[") else host.partition(":")[0]
     if name == "localhost":
@@ -245,15 +248,9 @@ def is_loopback_registry(host: str) -> bool:
 
 
 def upstream_api_url(host: str) -> str:
-    """Base URL of the registry API for ``host``.
-
-    Docker Hub has its own; a loopback registry speaks plain HTTP, as the
-    daemon reaches it (see :func:`is_loopback_registry`).
-    """
+    """Base URL of the registry API for ``host`` (Docker Hub has its own)."""
     if host == DOCKER_HUB_HOST:
         return DOCKER_HUB_API_URL
-    if is_loopback_registry(host):
-        return f"http://{host}"
     return f"https://{host}"
 
 
@@ -267,7 +264,11 @@ class RegistryClient:
 
     ``trust_env`` is True for upstream registries, which a worker may only
     reach through its proxy settings, and False for the platform registry on
-    the compose network, which a proxy must never intercept. ``transport`` is
+    the compose network, which a proxy must never intercept. With
+    ``plain_http_fallback`` (a loopback registry, see
+    :func:`is_loopback_registry`), an HTTPS base URL that cannot be connected
+    to, TLS handshake included, is tried again over plain HTTP, as the daemon
+    reaches such a registry; the client then stays on HTTP. ``transport`` is
     the test seam.
     """
 
@@ -278,11 +279,27 @@ class RegistryClient:
         *,
         trust_env: bool,
         transport: httpx.AsyncBaseTransport | None = None,
+        plain_http_fallback: bool = False,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._login = login
         self._trust_env = trust_env
         self._transport = transport
+        self._plain_http_fallback = plain_http_fallback
+
+    async def _with_fallback(self, call: Callable[[], Awaitable[_T]]) -> _T:
+        """``call()``, once more over plain HTTP if HTTPS cannot connect (see class doc)."""
+        try:
+            return await call()
+        except RegistryUnavailable as exc:
+            if not (
+                self._plain_http_fallback
+                and self._base_url.startswith("https://")
+                and isinstance(exc.__cause__, httpx.ConnectError)
+            ):
+                raise
+        self._base_url = "http://" + self._base_url.removeprefix("https://")
+        return await call()
 
     async def manifest_digest(self, repo: str, reference: str) -> str | None:
         """Digest of ``repo:reference`` as the registry serves it, None when absent.
@@ -295,6 +312,9 @@ class RegistryClient:
         registry cannot be used and :class:`RegistryDenied` when it refuses
         the login it was offered.
         """
+        return await self._with_fallback(lambda: self._manifest_digest(repo, reference))
+
+    async def _manifest_digest(self, repo: str, reference: str) -> str | None:
         url = f"{self._base_url}/v2/{repo}/manifests/{reference}"
         headers = {"Accept": MANIFEST_ACCEPT}
         try:
@@ -356,6 +376,11 @@ class RegistryClient:
         manifest is checked against the digest it was asked by. None, and the
         errors raised, as for :meth:`config_digest`.
         """
+        return await self._with_fallback(lambda: self._platform_image(repo, digest, platform))
+
+    async def _platform_image(
+        self, repo: str, digest: str, platform: str
+    ) -> tuple[str, str] | None:
         headers: dict[str, str] = {"Accept": MANIFEST_ACCEPT}
         try:
             async with httpx.AsyncClient(

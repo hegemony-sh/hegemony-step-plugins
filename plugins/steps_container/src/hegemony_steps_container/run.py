@@ -148,6 +148,7 @@ def _registry_client(
         login_for(host, docker_env),
         trust_env=not is_loopback_registry(host),
         transport=_registry_transport(url),
+        plain_http_fallback=is_loopback_registry(host),
     )
 
 
