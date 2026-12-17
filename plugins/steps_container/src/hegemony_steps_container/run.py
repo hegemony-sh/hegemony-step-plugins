@@ -133,7 +133,7 @@ def _registry_client(
 
     The platform registry (``cache``'s) is reached directly on the compose
     network, never through a proxy; any other registry through the worker's
-    proxy settings, except one on loopback, which a proxy cannot reach.
+    proxy settings (a loopback registry itself directly, see RegistryClient).
     """
     if cache is not None and host == cache.registry:
         return RegistryClient(
@@ -146,7 +146,7 @@ def _registry_client(
     return RegistryClient(
         url,
         login_for(host, docker_env),
-        trust_env=not is_loopback_registry(host),
+        trust_env=True,
         transport=_registry_transport(url),
         plain_http_fallback=is_loopback_registry(host),
     )

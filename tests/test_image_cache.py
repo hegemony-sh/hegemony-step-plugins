@@ -153,6 +153,7 @@ def test_upstream_api_url_special_cases_docker_hub() -> None:
 def test_is_loopback_registry() -> None:
     assert is_loopback_registry("127.0.0.1:32772")
     assert is_loopback_registry("localhost")
+    assert is_loopback_registry("LOCALHOST:5000")
     assert is_loopback_registry("[::1]")
     assert not is_loopback_registry("ghcr.io")
     assert not is_loopback_registry("192.168.1.10:5000")
@@ -250,6 +251,27 @@ async def test_a_loopback_registry_with_tls_stays_on_https() -> None:
     )
     assert await client.manifest_digest("x/y", "1") == DIGEST
     assert seen == ["https://127.0.0.1:5000/v2/x/y/manifests/1"]
+
+
+async def test_a_loopback_registry_skips_the_proxy_but_its_token_service_keeps_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example.com:3128")
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.example.com:3128")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    # Real transports (a given transport turns proxies off); nothing is sent.
+    loopback = RegistryClient(
+        "https://127.0.0.1:5000", None, trust_env=True, plain_http_fallback=True
+    )
+    async with loopback._client() as client:
+        direct = client._transport
+        for url in ("https://127.0.0.1:5000/v2/", "http://127.0.0.1:5000/v2/"):
+            assert client._transport_for_url(httpx.URL(url)) is direct
+        assert client._transport_for_url(httpx.URL("https://auth.example.com/t")) is not direct
+    remote = RegistryClient("https://ghcr.io", None, trust_env=True)
+    async with remote._client() as client:
+        assert client._transport_for_url(httpx.URL("https://ghcr.io/v2/")) is not client._transport
 
 
 async def test_plain_http_is_never_tried_without_the_fallback() -> None:

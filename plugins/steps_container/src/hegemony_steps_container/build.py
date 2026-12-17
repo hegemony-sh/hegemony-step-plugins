@@ -1631,7 +1631,7 @@ class BuildImageHandler(BaseHandler):
         upstream = RegistryClient(
             upstream_url,
             login_for(reference.host, env),
-            trust_env=not is_loopback_registry(reference.host),
+            trust_env=True,
             transport=_run._registry_transport(upstream_url),
             plain_http_fallback=is_loopback_registry(reference.host),
         )

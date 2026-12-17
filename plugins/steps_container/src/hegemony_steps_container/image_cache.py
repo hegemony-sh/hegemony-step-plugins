@@ -239,7 +239,7 @@ def is_loopback_registry(host: str) -> bool:
     as the daemon resolves it to 127.0.0.1; so does ``[::1]``.
     """
     name = host[1:].partition("]")[0] if host.startswith("[") else host.partition(":")[0]
-    if name == "localhost":
+    if name.lower() == "localhost":
         return True
     try:
         return ipaddress.ip_address(name).is_loopback
@@ -268,7 +268,8 @@ class RegistryClient:
     ``plain_http_fallback`` (a loopback registry, see
     :func:`is_loopback_registry`), an HTTPS base URL that cannot be connected
     to, TLS handshake included, is tried again over plain HTTP, as the daemon
-    reaches such a registry; the client then stays on HTTP. ``transport`` is
+    reaches such a registry; the client then stays on HTTP. Such a registry is
+    also reached without a proxy, whatever ``trust_env`` says. ``transport`` is
     the test seam.
     """
 
@@ -286,6 +287,22 @@ class RegistryClient:
         self._trust_env = trust_env
         self._transport = transport
         self._plain_http_fallback = plain_http_fallback
+
+    def _client(self) -> httpx.AsyncClient:
+        """An HTTP client for one lookup (see the class doc for the loopback case)."""
+        # A loopback registry is reached directly, never through a proxy; a
+        # token service it names elsewhere keeps the environment's settings.
+        direct = (
+            {f"all://{httpx.URL(self._base_url).netloc.decode()}": None}
+            if self._plain_http_fallback
+            else None
+        )
+        return httpx.AsyncClient(
+            timeout=_HTTP_TIMEOUT,
+            trust_env=self._trust_env,
+            transport=self._transport,
+            mounts=direct,
+        )
 
     async def _with_fallback(self, call: Callable[[], Awaitable[_T]]) -> _T:
         """``call()``, once more over plain HTTP if HTTPS cannot connect (see class doc)."""
@@ -318,9 +335,7 @@ class RegistryClient:
         url = f"{self._base_url}/v2/{repo}/manifests/{reference}"
         headers = {"Accept": MANIFEST_ACCEPT}
         try:
-            async with httpx.AsyncClient(
-                timeout=_HTTP_TIMEOUT, trust_env=self._trust_env, transport=self._transport
-            ) as client:
+            async with self._client() as client:
                 response = await client.head(url, headers=headers)
                 if response.status_code == 401:
                     authorization = await self._authorize(
@@ -383,9 +398,7 @@ class RegistryClient:
     ) -> tuple[str, str] | None:
         headers: dict[str, str] = {"Accept": MANIFEST_ACCEPT}
         try:
-            async with httpx.AsyncClient(
-                timeout=_HTTP_TIMEOUT, trust_env=self._trust_env, transport=self._transport
-            ) as client:
+            async with self._client() as client:
                 manifest = await self._manifest(client, repo, digest, headers)
                 if manifest is None:
                     return None
