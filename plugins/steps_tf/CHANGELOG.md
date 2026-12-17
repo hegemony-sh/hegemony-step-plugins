@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.72.0 (2026-12-17)
+
+### Bug fixes
+
+- raise golang.org/x/mod to v0.42.0 for x/text v0.44.0 (f43fe74a)
+- raise golang.org/x/crypto and x/text for x/net v0.64.0 (ab29a51a)
+- build OpenTofu with Go 1.26.12/1.27.5 and golang.org/x/net v0.64.0 (3fe78293)
+
+### Dependencies
+
+- hegemony-steps-container 0.72.0
+
+
 ## 0.69.1 (2026-12-16)
 
 ### Bug fixes

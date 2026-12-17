@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.72.0 (2026-12-17)
+
+### Bug fixes
+
+- keep proxy settings for a loopback registry's token service (346a9a90)
+- try HTTPS first on a loopback registry, then plain HTTP (f81b0205)
+- read image IDs from a loopback registry over plain HTTP (b545265e)
+
+
 ## 0.69.1 (2026-12-16)
 
 ### Bug fixes

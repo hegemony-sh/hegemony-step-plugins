@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.72.0 (2026-12-17)
+
+### Bug fixes
+
+- refuse NAT64 and 6to4 forms of blocked IPv4 addresses (97799fb6)
+
+
 ## 0.69.1 (2026-12-16)
 
 ### Bug fixes

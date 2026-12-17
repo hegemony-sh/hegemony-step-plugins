@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.72.0 (2026-12-17)
+
+### Bug fixes
+
+- fail a command that Nokia SR Linux refuses (2ce5c650)
+- send each command and its Enter in one write (37589645)
+- ask for a terminal size, so SR Linux shows its prompt (149bb2fd)
+
+### Dependencies
+
+- hegemony-transport-support 0.72.0
+
+
 ## 0.69.1 (2026-12-16)
 
 ### Bug fixes

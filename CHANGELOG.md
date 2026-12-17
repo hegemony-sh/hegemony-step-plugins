@@ -1,3 +1,59 @@
+## [0.72.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.71.0...v0.72.0) (2026-12-17)
+
+### Features
+
+* **gnmi:** add a per-device port and confirmed commits ([eef4f99](https://github.com/hegemony-sh/hegemony-step-plugins/commit/eef4f9925d86ed877e7638bcf70c1e42064f912a))
+* **gnmi:** add the gnmi steps: get and set ([76dfab1](https://github.com/hegemony-sh/hegemony-step-plugins/commit/76dfab18b42aee32a5452ca4e0416fd5ecb9bbdb))
+
+### Bug Fixes
+
+* **container:** keep proxy settings for a loopback registry's token service ([346a9a9](https://github.com/hegemony-sh/hegemony-step-plugins/commit/346a9a905901d7ef6bc6628d1f302a969ea83b97))
+* **container:** read image IDs from a loopback registry over plain HTTP ([b545265](https://github.com/hegemony-sh/hegemony-step-plugins/commit/b545265e929b459b034133ca746f96e72d60ad0d))
+* **container:** try HTTPS first on a loopback registry, then plain HTTP ([f81b020](https://github.com/hegemony-sh/hegemony-step-plugins/commit/f81b02053fa2979b64a11bc298ef8056f5b46c0a))
+* **gnmi:** address the review findings on paths, values and sessions ([1b673ad](https://github.com/hegemony-sh/hegemony-step-plugins/commit/1b673ada84b73624284851cacae2779ccbe6a43f))
+* **gnmi:** require grpcio 1.76 and protobuf 6.33.5 at least ([9a62033](https://github.com/hegemony-sh/hegemony-step-plugins/commit/9a620332cdfc454059aead4f451bcc9a7d64955f))
+* **http:** refuse NAT64 and 6to4 forms of blocked IPv4 addresses ([97799fb](https://github.com/hegemony-sh/hegemony-step-plugins/commit/97799fb6ba1cc0a51a486a2f9335dc6e416dd2c4))
+* **images:** build OpenTofu with Go 1.26.12/1.27.5 and golang.org/x/net v0.64.0 ([3fe7829](https://github.com/hegemony-sh/hegemony-step-plugins/commit/3fe78293d404a4a4274e6f74a1453ac0b347bd5d))
+* **images:** raise golang.org/x/crypto and x/text for x/net v0.64.0 ([ab29a51](https://github.com/hegemony-sh/hegemony-step-plugins/commit/ab29a51a7f77852c8441c3585814b311925b525d))
+* **images:** raise golang.org/x/mod to v0.42.0 for x/text v0.44.0 ([f43fe74](https://github.com/hegemony-sh/hegemony-step-plugins/commit/f43fe74acc4d013a3b190846871ab583b5a59bd0))
+* **netcli:** fail a command that Nokia SR Linux refuses ([2ce5c65](https://github.com/hegemony-sh/hegemony-step-plugins/commit/2ce5c650406667b468e13255196d9354cc079f8a))
+* **scrapli:** ask for a terminal size, so SR Linux shows its prompt ([149bb2f](https://github.com/hegemony-sh/hegemony-step-plugins/commit/149bb2fd9f7492c5f3b0c7180307f3c5cdeb63ff))
+* **scrapli:** send each command and its Enter in one write ([3758964](https://github.com/hegemony-sh/hegemony-step-plugins/commit/375896456c081b42fc752eacf9732a91c6d407f9))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.6.0 |  |
+| `hegemony-transport-support` | 0.72.0 | yes |
+| `hegemony-steps-general` | 0.69.1 |  |
+| `hegemony-steps-probe` | 0.69.1 |  |
+| `hegemony-steps-netcli` | 0.69.1 |  |
+| `hegemony-steps-evidence` | 0.69.1 |  |
+| `hegemony-steps-container` | 0.72.0 | yes |
+| `hegemony-steps-flow` | 0.69.1 |  |
+| `hegemony-steps-shell` | 0.71.0 |  |
+| `hegemony-steps-monitor` | 0.69.1 |  |
+| `hegemony-steps-ansible` | 0.72.0 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-tf` | 0.72.0 | yes |
+| `hegemony-steps-http` | 0.72.0 | yes |
+| `hegemony-steps-secret` | 0.69.1 |  |
+| `hegemony-steps-inventory` | 0.69.1 |  |
+| `hegemony-steps-netbox` | 0.72.0 | yes, for the new `hegemony-steps-http` version |
+| `hegemony-steps-jira` | 0.72.0 | yes, for the new `hegemony-steps-http` version |
+| `hegemony-steps-servicenow` | 0.72.0 | yes, for the new `hegemony-steps-http` version |
+| `hegemony-steps-glpi` | 0.72.0 | yes, for the new `hegemony-steps-http` version |
+| `hegemony-steps-git` | 0.72.0 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-netconf` | 0.69.1 |  |
+| `hegemony-steps-gnmi` | 0.72.0 | yes |
+| `hegemony-steps-napalm` | 0.69.1 |  |
+| `hegemony-probe-net` | 0.69.1 |  |
+| `hegemony-transport-netmiko` | 0.72.0 | yes |
+| `hegemony-transport-scrapli` | 0.72.0 | yes |
+| `hegemony-transport-asyncssh` | 0.72.0 | yes, for the new `hegemony-transport-support` version |
+| `hegemony-transport-napalm` | 0.72.0 | yes, for the new `hegemony-transport-netmiko` version |
+
 ## [0.71.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.70.0...v0.71.0) (2026-12-16)
 
 ### Features

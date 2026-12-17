@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.72.0 (2026-12-17)
+
+### Bug fixes
+
+- fail a command that Nokia SR Linux refuses (2ce5c650)
+
+### Dependencies
+
+- hegemony-transport-support 0.72.0
+
+
 ## 0.69.1 (2026-12-16)
 
 ### Bug fixes

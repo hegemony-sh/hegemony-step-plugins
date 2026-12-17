@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.72.0 (2026-12-17)
+
+### Dependencies
+
+- hegemony-steps-http 0.72.0
+
+
 ## 0.70.0 (2026-12-16)
 
 ### Features
