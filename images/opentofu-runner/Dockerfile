@@ -76,7 +76,7 @@ ARG OPENTOFU_VERSION
 ARG OPENTOFU_COMMIT=4e626d547ec0c2a145dc15603bb34bf94e5c6f55
 # First fixed versions of the modules the scan flags (THIRD-PARTY-NOTICES.md);
 # the modules they need move with them.
-ARG GO_MODULE_RAISES="github.com/go-jose/go-jose/v4@v4.1.6 github.com/klauspost/compress@v1.20.2 go.opentelemetry.io/otel/sdk@v1.44.0 golang.org/x/crypto@v0.60.0 golang.org/x/mod@v0.41.0 golang.org/x/net@v0.64.0 golang.org/x/text@v0.44.0 google.golang.org/grpc@v1.83.2 oras.land/oras-go/v2@v2.6.2"
+ARG GO_MODULE_RAISES="github.com/go-jose/go-jose/v4@v4.1.6 github.com/klauspost/compress@v1.20.2 go.opentelemetry.io/otel/sdk@v1.44.0 golang.org/x/crypto@v0.60.0 golang.org/x/mod@v0.42.0 golang.org/x/net@v0.64.0 golang.org/x/text@v0.44.0 google.golang.org/grpc@v1.83.2 oras.land/oras-go/v2@v2.6.2"
 
 RUN git clone --quiet --depth 1 --branch "v${OPENTOFU_VERSION}" \
         https://github.com/opentofu/opentofu.git /src \
