@@ -54,6 +54,7 @@ from hegemony_step_sdk.ssh import (
     is_weak_ssh_public_key,
     validate_ssh_public_key,
 )
+from hegemony_transport_support.cli_errors import detect_cli_error
 from hegemony_transport_support.ssh import (
     asyncssh_algorithm_lists,
     asyncssh_algorithms,
@@ -181,46 +182,6 @@ async def _presented_key(
         timeout=timeout,
     )
     return _openssh_line(key) if key is not None else None
-
-
-# Common Cisco IOS-XE error patterns in command output (same vocabulary as the
-# netmiko transport, so handlers see identical error surfacing either way).
-CISCO_ERROR_PATTERNS = [
-    "% Invalid input detected",
-    "% Incomplete command",
-    "% Ambiguous command",
-    "% Unknown command",
-    "% Bad IP address",
-    "% Invalid range",
-    "% Permission denied",
-    "% Access denied",
-    "% Authorization failed",
-    "% This command is not authorized",
-    "% Error in authentication",
-    "% Interface does not exist",
-    "Command rejected",
-    "Command authorization failed",
-    "Invalid input:",
-    "Translating",  # DNS lookup for invalid command
-]
-
-
-def _detect_cli_error(output: str) -> str | None:
-    """Detect CLI error patterns in command output.
-
-    Returns the error message if an error pattern is found, None otherwise.
-    """
-    if not output:
-        return None
-
-    for pattern in CISCO_ERROR_PATTERNS:
-        if pattern in output:
-            # Extract a meaningful error snippet (first line with the pattern)
-            for line in output.splitlines():
-                if pattern in line:
-                    return line.strip()
-            return pattern
-    return None
 
 
 async def _safe_close(connection) -> None:
@@ -422,14 +383,14 @@ def _session_open(connection: Any) -> bool:
         return True
 
 
-def _closed_result(command: str, output: str) -> ScrapliResult:
+def _closed_result(command: str, output: str, platform: str | None) -> ScrapliResult:
     """The result of a command during which the device closed the session.
 
     ``disconnected`` stops the commands after it either way. A device error
     in what it printed first keeps it a failed command (exit code 1), which
     the step never accepts as an allowed disconnect; otherwise exit code -1.
     """
-    cli_error = _detect_cli_error(output) if command.strip() else None
+    cli_error = detect_cli_error(output, platform) if command.strip() else None
     return ScrapliResult(
         command=command,
         output=output,
@@ -956,14 +917,12 @@ class ScrapliTransport:
             return _CANCELLED_ERROR
         return _SKIPPED_ERROR
 
-    @staticmethod
-    def _result_from_response(command: str, response: Any) -> ScrapliResult:
+    def _result_from_response(self, command: str, response: Any) -> ScrapliResult:
         """Map one scrapli ``Response`` onto the SDK result shape."""
-        return ScrapliTransport._result_from_responses(command, [response])
+        return self._result_from_responses(command, [response])
 
-    @staticmethod
     def _result_from_responses(
-        command: str, responses: list[Any], output: str | None = None
+        self, command: str, responses: list[Any], output: str | None = None
     ) -> ScrapliResult:
         """Map the scrapli ``Response``s of one command onto the SDK result shape.
 
@@ -972,7 +931,7 @@ class ScrapliTransport:
         if output is None:
             output = "\n".join(r.result for r in responses if r.result)
         latency_ms = sum(float(getattr(r, "elapsed_time", 0.0) or 0.0) for r in responses) * 1000
-        cli_error = _detect_cli_error(output)
+        cli_error = detect_cli_error(output, self.platform)
         if any(r.failed for r in responses) or cli_error:
             return ScrapliResult(
                 command=command,
@@ -1020,7 +979,7 @@ class ScrapliTransport:
             closed = self._command_sent and isinstance(e, _SessionClosed)
             if closed and not self._cancellation_registry.is_cancelled(self.step_run_id):
                 logger.warning(f"{self.host} closed the session during a command")
-                return _closed_result(command, getattr(e, "output", ""))
+                return _closed_result(command, getattr(e, "output", ""), self.platform)
             logger.error(f"Command on {self.host} failed: {type(e).__name__}")
             error = str(e)
             if isinstance(e, (ScrapliTimeout, CliPromptError)):
@@ -1107,7 +1066,7 @@ class ScrapliTransport:
             lines.pop()
         text = "\n".join(lines)
         latency_ms = (time.perf_counter() - started) * 1000
-        cli_error = _detect_cli_error(text)
+        cli_error = detect_cli_error(text, self.platform)
         return ScrapliResult(
             command=command,
             output=text,
@@ -1508,7 +1467,7 @@ class ScrapliTransport:
 
             elapsed_ms = (time.perf_counter() - start_time) * 1000
 
-            cli_error = _detect_cli_error(combined_output)
+            cli_error = detect_cli_error(combined_output, self.platform)
             if cli_error:
                 return ScrapliResult(
                     command=command,

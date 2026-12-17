@@ -150,6 +150,48 @@ async def test_a_candidate_commit_changes_the_running_configuration(transport):
     assert location in _location(), result.output["stdout"]
 
 
+@TRANSPORTS
+async def test_a_line_the_cli_refuses_fails_the_step(transport):
+    # SR Linux answers "Parsing error:" for a word it does not know; the step
+    # used to report success and commit nothing.
+    before = _location()
+    config = {
+        "commands": [
+            "enter candidate private",
+            f"set / system information locationx {marker('bad')}",
+            "commit now",
+        ]
+    }
+
+    result = await ExecuteCLIActionHandler().execute(
+        context(config, _cli(transport), devices=[ROUTER])
+    )
+
+    assert not result.success, result.output["stdout"]
+    assert "Parsing error:" in (result.error or ""), result.error
+    assert _location() == before
+
+
+@TRANSPORTS
+async def test_a_commit_the_device_refuses_fails_the_step(transport):
+    # A VLAN on a subinterface of a port without VLAN tagging parses, but the
+    # device refuses it when it commits.
+    config = {
+        "commands": [
+            "enter candidate private",
+            "set / interface ethernet-1/1 subinterface 7 vlan encap single-tagged vlan-id 7",
+            "commit now",
+        ]
+    }
+
+    result = await ExecuteCLIActionHandler().execute(
+        context(config, _cli(transport), devices=[ROUTER])
+    )
+
+    assert not result.success, result.output["stdout"]
+    assert "Error:" in (result.error or ""), (result.error, result.output["stdout"])
+
+
 async def test_netconf_get_reads_what_the_cli_configured():
     location = marker("get")
     # -e: in a candidate, -c: commit at the end.

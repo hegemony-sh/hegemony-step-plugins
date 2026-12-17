@@ -50,6 +50,7 @@ from hegemony_step_sdk.ssh import (
     negotiation_failure_detail,
     validate_ssh_public_key,
 )
+from hegemony_transport_support.cli_errors import detect_cli_error
 from hegemony_transport_support.ssh import (
     configure_paramiko,
     paramiko_algorithm_lists,
@@ -459,44 +460,6 @@ class _NullCancellationRegistry:
 
 _NULL_CANCELLATION = _NullCancellationRegistry()
 
-# Common Cisco IOS-XE error patterns in command output
-CISCO_ERROR_PATTERNS = [
-    "% Invalid input detected",
-    "% Incomplete command",
-    "% Ambiguous command",
-    "% Unknown command",
-    "% Bad IP address",
-    "% Invalid range",
-    "% Permission denied",
-    "% Access denied",
-    "% Authorization failed",
-    "% This command is not authorized",
-    "% Error in authentication",
-    "% Interface does not exist",
-    "Command rejected",
-    "Command authorization failed",
-    "Invalid input:",
-    "Translating",  # DNS lookup for invalid command
-]
-
-
-def _detect_cli_error(output: str) -> str | None:
-    """Detect CLI error patterns in command output.
-
-    Returns the error message if an error pattern is found, None otherwise.
-    """
-    if not output:
-        return None
-
-    for pattern in CISCO_ERROR_PATTERNS:
-        if pattern in output:
-            # Extract a meaningful error snippet (first line with the pattern)
-            for line in output.splitlines():
-                if pattern in line:
-                    return line.strip()
-            return pattern
-    return None
-
 
 #: Attribute under which the bastion client rides its device connection, so
 #: every existing disconnect path tears the hop down with the session.
@@ -750,14 +713,14 @@ def _session_open(connection: Any) -> bool:
     return True
 
 
-def _closed_result(command: str, output: str, latency_ms: float) -> SSHResult:
+def _closed_result(command: str, output: str, latency_ms: float, platform: str | None) -> SSHResult:
     """The result of a command during which the device closed the session.
 
     ``disconnected`` stops the commands after it either way. A device error
     in what it printed first keeps it a failed command (exit code 1), which
     the step never accepts as an allowed disconnect; otherwise exit code -1.
     """
-    cli_error = _detect_cli_error(output) if command.strip() else None
+    cli_error = detect_cli_error(output, platform) if command.strip() else None
     return SSHResult(
         command=command,
         output=output,
@@ -1396,7 +1359,7 @@ class SSHTransport:
             # Cancelling the run closes the session too; that is no reload.
             if closed and not self._cancellation_registry.is_cancelled(self.step_run_id):
                 logger.warning(f"{self.host} closed the session during a command")
-                return _closed_result(command, getattr(e, "output", ""), latency_ms)
+                return _closed_result(command, getattr(e, "output", ""), latency_ms, self.platform)
             logger.error(f"Command on {self.host} failed: {type(e).__name__}")
             error = self._exception_error(e)
             if isinstance(e, (ReadTimeout, CliPromptError)):
@@ -1423,7 +1386,7 @@ class SSHTransport:
             output = str(raw_output)
 
         # Check for CLI error patterns in output
-        cli_error = None if not command.strip() else _detect_cli_error(output)
+        cli_error = None if not command.strip() else detect_cli_error(output, self.platform)
         if cli_error:
             logger.warning(f"Command on {self.host} returned a CLI error")
             return SSHResult(
@@ -1602,7 +1565,7 @@ class SSHTransport:
             latency_ms = (time.perf_counter() - start) * 1000
             output = "" if output is None else str(output)
             transcript += output
-            config_error = _detect_cli_error(output)
+            config_error = detect_cli_error(output, self.platform)
             last_run = SSHResult(
                 command=cmd,
                 output="",
@@ -2293,7 +2256,7 @@ class SSHTransport:
             elapsed_ms = (time.perf_counter() - start_time) * 1000
 
             # Check for CLI error patterns
-            cli_error = _detect_cli_error(combined_output)
+            cli_error = detect_cli_error(combined_output, self.platform)
             if cli_error:
                 return SSHResult(
                     command=command,
