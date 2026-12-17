@@ -66,8 +66,8 @@ ARG GO=1.26
 # them, and a build pulls only the one GO names. All base images are pinned by
 # digest, so a build uses exactly the reviewed image; Renovate proposes the
 # new digest when a tag moves (.github/renovate.json).
-FROM golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 AS go-1.26
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS go-1.27
+FROM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS go-1.26
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS go-1.27
 
 FROM go-${GO} AS tofu
 
@@ -76,7 +76,7 @@ ARG OPENTOFU_VERSION
 ARG OPENTOFU_COMMIT=4e626d547ec0c2a145dc15603bb34bf94e5c6f55
 # First fixed versions of the modules the scan flags (THIRD-PARTY-NOTICES.md);
 # the modules they need move with them.
-ARG GO_MODULE_RAISES="github.com/go-jose/go-jose/v4@v4.1.6 github.com/klauspost/compress@v1.20.2 go.opentelemetry.io/otel/sdk@v1.44.0 golang.org/x/crypto@v0.58.0 golang.org/x/mod@v0.41.0 golang.org/x/net@v0.62.0 golang.org/x/text@v0.43.0 google.golang.org/grpc@v1.83.2 oras.land/oras-go/v2@v2.6.2"
+ARG GO_MODULE_RAISES="github.com/go-jose/go-jose/v4@v4.1.6 github.com/klauspost/compress@v1.20.2 go.opentelemetry.io/otel/sdk@v1.44.0 golang.org/x/crypto@v0.60.0 golang.org/x/mod@v0.42.0 golang.org/x/net@v0.64.0 golang.org/x/text@v0.44.0 google.golang.org/grpc@v1.83.2 oras.land/oras-go/v2@v2.6.2"
 
 RUN git clone --quiet --depth 1 --branch "v${OPENTOFU_VERSION}" \
         https://github.com/opentofu/opentofu.git /src \
