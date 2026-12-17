@@ -24,6 +24,7 @@ from hegemony_steps_container.image_cache import (
     RegistryDenied,
     RegistryUnavailable,
     cache_key_tag,
+    is_loopback_registry,
     login_for,
     parse_reference,
     pin_reference,
@@ -147,6 +148,26 @@ def test_upstream_api_url_special_cases_docker_hub() -> None:
     assert upstream_api_url("docker.io") == "https://registry-1.docker.io"
     assert upstream_api_url("ghcr.io") == "https://ghcr.io"
     assert upstream_api_url("registry.example.com:5000") == "https://registry.example.com:5000"
+
+
+def test_upstream_api_url_speaks_plain_http_to_a_loopback_registry() -> None:
+    # Docker pulls from 127.0.0.0/8 over HTTP by default; the lookups must
+    # match, or a locally pushed image's configuration digest cannot be read.
+    assert upstream_api_url("127.0.0.1:5000") == "http://127.0.0.1:5000"
+    assert upstream_api_url("127.8.9.10") == "http://127.8.9.10"
+    assert upstream_api_url("localhost:5000") == "http://localhost:5000"
+    assert upstream_api_url("[::1]:5000") == "http://[::1]:5000"
+    assert upstream_api_url("10.0.0.1:5000") == "https://10.0.0.1:5000"
+    assert upstream_api_url("localhost.example.com") == "https://localhost.example.com"
+
+
+def test_is_loopback_registry() -> None:
+    assert is_loopback_registry("127.0.0.1:32772")
+    assert is_loopback_registry("localhost")
+    assert is_loopback_registry("[::1]")
+    assert not is_loopback_registry("ghcr.io")
+    assert not is_loopback_registry("192.168.1.10:5000")
+    assert not is_loopback_registry("[2001:db8::1]:5000")
 
 
 def test_login_for_reads_docker_hub_under_its_legacy_key(tmp_path: Path) -> None:

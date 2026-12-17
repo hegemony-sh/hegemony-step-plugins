@@ -97,6 +97,7 @@ from .image_cache import (
     RegistryDenied,
     RegistryUnavailable,
     cache_key_tag,
+    is_loopback_registry,
     login_for,
     parse_reference,
     pin_reference,
@@ -1630,7 +1631,7 @@ class BuildImageHandler(BaseHandler):
         upstream = RegistryClient(
             upstream_url,
             login_for(reference.host, env),
-            trust_env=True,
+            trust_env=not is_loopback_registry(reference.host),
             transport=_run._registry_transport(upstream_url),
         )
         upstream_digest = reference.digest

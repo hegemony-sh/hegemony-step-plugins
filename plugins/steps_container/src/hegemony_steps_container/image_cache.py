@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -226,10 +227,33 @@ def plan_cache(image: str, cache: ImageCache) -> CachePlan | None:
     )
 
 
+def is_loopback_registry(host: str) -> bool:
+    """Whether ``host`` (port allowed) is a registry on the loopback interface.
+
+    Docker trusts such a registry over plain HTTP without configuration (its
+    default insecure registry range is 127.0.0.0/8), so the daemon pulls from
+    it over HTTP and the step's own lookups must too. ``localhost`` counts, as
+    the daemon resolves it to 127.0.0.1; so does ``[::1]``.
+    """
+    name = host[1:].partition("]")[0] if host.startswith("[") else host.partition(":")[0]
+    if name == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
 def upstream_api_url(host: str) -> str:
-    """Base URL of the registry API for ``host`` (Docker Hub has its own)."""
+    """Base URL of the registry API for ``host``.
+
+    Docker Hub has its own; a loopback registry speaks plain HTTP, as the
+    daemon reaches it (see :func:`is_loopback_registry`).
+    """
     if host == DOCKER_HUB_HOST:
         return DOCKER_HUB_API_URL
+    if is_loopback_registry(host):
+        return f"http://{host}"
     return f"https://{host}"
 
 
@@ -488,6 +512,7 @@ __all__ = [
     "RegistryDenied",
     "RegistryUnavailable",
     "cache_key_tag",
+    "is_loopback_registry",
     "login_for",
     "parse_reference",
     "plan_cache",
