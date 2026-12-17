@@ -64,8 +64,8 @@ entry-point group and the platform discovers them at startup.
 - Handler wheels, one namespace prefix each (see `CONVENTIONS.md` for the
   naming/grouping rules — the entry-point name is the claimed prefix).
   Every wheel in the table is installed in the platform's api and worker
-  images, except `hegemony-steps-servicenow` and `hegemony-steps-glpi`,
-  which the platform does not pin yet; see below for how each one is limited and how a deployment leaves
+  images, except `hegemony-steps-servicenow`, `hegemony-steps-glpi` and
+  `hegemony-steps-gnmi`, which the platform does not pin yet; see below for how each one is limited and how a deployment leaves
   one out:
 
   | Wheel | PyPI package | Namespace | Handlers |
@@ -85,6 +85,7 @@ entry-point group and the platform discovers them at startup.
   | `plugins/steps_inventory` | [`hegemony-steps-inventory`](https://pypi.org/project/hegemony-steps-inventory/) | `inventory.` | sync — sync an inventory provider of the run's organization now |
   | `plugins/steps_git` | [`hegemony-steps-git`](https://pypi.org/project/hegemony-steps-git/) | `git.` | commit — commit an earlier step's evidence (configuration backups) to a Git repository over HTTPS, only when it changed (built on `container.run`'s runner) |
   | `plugins/steps_netconf` | [`hegemony-steps-netconf`](https://pypi.org/project/hegemony-steps-netconf/) | `netconf.` | get, edit_config, commit, cancel_commit, rpc — NETCONF (RFC 6241): read, change as one transaction (candidate, diff, validate, dry run, confirmed commit), settle a pending commit, any other operation |
+  | `plugins/steps_gnmi` | [`hegemony-steps-gnmi`](https://pypi.org/project/hegemony-steps-gnmi/) | `gnmi.` | get, set, commit, cancel_commit — gNMI (gRPC Network Management Interface): read paths, change configuration as one transaction (delete, replace, update) with a dry run, the values before and after, and an optional confirmed commit |
   | `plugins/steps_napalm` | [`hegemony-steps-napalm`](https://pypi.org/project/hegemony-steps-napalm/) | `napalm.` | get, config, rollback — NAPALM on Cisco IOS and IOS XE, Arista EOS and Cisco NX-OS: vendor-neutral getters, merge or replace with diff, dry run and confirmed commit, rollback (needs `hegemony-transport-napalm` on the platform) |
   | `plugins/steps_netbox` | [`hegemony-steps-netbox`](https://pypi.org/project/hegemony-steps-netbox/) | `netbox.` | request, ipam.allocate/release, render_config — NetBox objects, IP address management and config rendering (needs `hegemony-steps-http`) |
   | `plugins/steps_jira` | [`hegemony-steps-jira`](https://pypi.org/project/hegemony-steps-jira/) | `jira.` | issue.create, issue.comment, issue.transition, issue.get, issue.wait — Jira issues for change tickets, plus the `jira` approval provider that lets an issue's status decide an approval (needs `hegemony-steps-http`) |
@@ -121,6 +122,12 @@ The wheels that reach outside the worker are limited in different ways:
   commit by default. A device without one (`netconf.edit_config` Target
   `auto`) gets the change on running at once: no dry run and no confirmed
   commit.
+- `hegemony-steps-gnmi`: the flow's egress policy for the device's name and
+  every address it resolves to, and the same address refusals as
+  `hegemony-steps-http`. It dials the device itself over gRPC with TLS,
+  verified against the system store and the organization's trusted CAs
+  (plaintext only on an explicit opt-in), and logs in with the device's SSH
+  username and password. Devices behind a jump host are refused.
 - `hegemony-steps-napalm`: the same as netcli steps: the device's SSH
   credentials, the organization's trusted host keys, the jump host and the
   flow's egress policy, through the platform's NAPALM transport. Only
