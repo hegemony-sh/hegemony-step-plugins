@@ -66,7 +66,7 @@ jobs:
       glpi: ${{ steps.scope.outputs.glpi }}
       netbox-versions: ${{ steps.netbox.outputs.matrix }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           # A pull request checks out its merge commit; the first parent is the
@@ -152,7 +152,7 @@ jobs:
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         if: steps.needed.outputs.run == 'true'
         with:
           persist-credentials: false
@@ -222,12 +222,12 @@ jobs:
       REDIS_HOST: localhost
       REDIS_PORT: "6379"
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
 
       - name: Check out NetBox ${{ matrix.netbox }}
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: netbox-community/netbox
           ref: ${{ matrix.netbox }}
