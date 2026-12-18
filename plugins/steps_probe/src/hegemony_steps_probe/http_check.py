@@ -106,7 +106,10 @@ class HttpProbeConfig(BaseModel):
             "Whether the request uses plain HTTP or TLS-protected HTTPS. Also "
             "selects the default port (80 or 443) when Port is left empty."
         ),
-        json_schema_extra={"x_option_labels": {"http": "HTTP", "https": "HTTPS"}},
+        json_schema_extra={
+            "x_group": "Request",
+            "x_option_labels": {"http": "HTTP", "https": "HTTPS"},
+        },
     )
     port: int | None = Field(
         default=None,
@@ -114,6 +117,7 @@ class HttpProbeConfig(BaseModel):
         le=65535,
         title="Port",
         description="Defaults to 80/443 by scheme",
+        json_schema_extra={"x_group": "Request"},
     )
     path: str = Field(
         default="/",
@@ -123,7 +127,7 @@ class HttpProbeConfig(BaseModel):
             "slash is added automatically, and an empty value requests the "
             "root path /."
         ),
-        json_schema_extra={"x_placeholder": "/health"},
+        json_schema_extra={"x_group": "Request", "x_placeholder": "/health"},
     )
     method: Literal["GET", "HEAD", "POST"] = Field(
         default="GET",
@@ -132,17 +136,19 @@ class HttpProbeConfig(BaseModel):
             "HTTP request method to send. Defaults to GET; note that a HEAD "
             "response has no body for the Body Contains assertion to match."
         ),
+        json_schema_extra={"x_group": "Request"},
     )
     expected_status: str = Field(
         default="200-399",
         title="Expected Status",
         description="Comma-separated status codes and ranges, e.g. 200-299,301",
+        json_schema_extra={"x_group": "Response"},
     )
     body_contains: str = Field(
         default="",
         title="Body Contains (optional)",
         description="Fail unless the response body contains this text",
-        json_schema_extra={"x_col_span": 2},
+        json_schema_extra={"x_group": "Response", "x_col_span": 2},
     )
     verify_tls: bool = Field(
         default=True,
@@ -153,7 +159,10 @@ class HttpProbeConfig(BaseModel):
             "(Settings, Trusted CAs); turn off for devices with self-signed "
             "certificates. Enabled by default and ignored by plain HTTP checks."
         ),
-        json_schema_extra={"x_show_when": {"field": "scheme", "value": "https"}},
+        json_schema_extra={
+            "x_group": "Response",
+            "x_show_when": {"field": "scheme", "value": "https"},
+        },
     )
     follow_redirects: bool = Field(
         default=True,
@@ -163,6 +172,7 @@ class HttpProbeConfig(BaseModel):
             "disabled, the redirect response itself is what Expected Status "
             "and Body Contains see. Enabled by default."
         ),
+        json_schema_extra={"x_group": "Response"},
     )
     attempt_timeout_seconds: int = Field(
         default=10,
@@ -174,10 +184,15 @@ class HttpProbeConfig(BaseModel):
             "Time limit for each request attempt, in seconds, covering "
             "connection setup and the response. Defaults to 10."
         ),
-        json_schema_extra={"x_legacy_keys": ["timeout_sec"]},
+        json_schema_extra={"x_group": "Timing", "x_legacy_keys": ["timeout_sec"]},
     )
     attempts: int = Field(
-        default=1, ge=1, le=10, title="Attempts", description="Number of attempts (1-10)"
+        default=1,
+        ge=1,
+        le=10,
+        title="Attempts",
+        description="Number of attempts (1-10)",
+        json_schema_extra={"x_group": "Timing"},
     )
     max_parallel_devices: int = Field(
         default=DEFAULT_MAX_PARALLEL_TARGETS,

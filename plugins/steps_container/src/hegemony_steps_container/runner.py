@@ -225,7 +225,7 @@ class ContainerExecutionConfig(BaseModel):
             "Maximum run time of the container, including the image pull. Empty: "
             "the step's timeout. A longer time raises the step's timeout to fit."
         ),
-        json_schema_extra={"x_advanced": True},
+        json_schema_extra={"x_empty_text": "The step's timeout", "x_advanced": True},
     )
     memory: str = Field(
         default="",

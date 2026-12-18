@@ -59,7 +59,7 @@ class WaitIssueConfig(JiraConnection, IssueKeyField):
         description=(
             "Statuses that end the wait with success, case ignored, such as Approved or Done."
         ),
-        json_schema_extra={"x_placeholder": "Approved"},
+        json_schema_extra={"x_group": "Wait until", "x_placeholder": "Approved"},
     )
     fail_statuses: list[str] = Field(
         default_factory=list,
@@ -68,7 +68,11 @@ class WaitIssueConfig(JiraConnection, IssueKeyField):
             "Statuses that end the wait with failure at once, case ignored, such as "
             "Rejected. Empty waits until Until Statuses or Max Wait."
         ),
-        json_schema_extra={"x_placeholder": "Rejected"},
+        json_schema_extra={
+            "x_group": "Wait until",
+            "x_empty_text": "Only Max Wait fails the step",
+            "x_placeholder": "Rejected",
+        },
     )
     poll_interval_seconds: int = Field(
         default=60,
@@ -79,6 +83,7 @@ class WaitIssueConfig(JiraConnection, IssueKeyField):
             "Seconds from the start of one read of the issue to the start of the next. "
             "Defaults to 60; at least 15, to spare Jira's rate limits."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
     max_wait_seconds: int = Field(
         default=3600,
@@ -90,6 +95,7 @@ class WaitIssueConfig(JiraConnection, IssueKeyField):
             "has not reached Until Statuses by then. Defaults to 3600; at most 86400 "
             "(24 hours). The step's timeout is raised to cover it."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
 
 

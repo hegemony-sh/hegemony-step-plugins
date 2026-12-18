@@ -29,7 +29,7 @@ class CommentConfig(ServiceNowConnection, ChangeField):
         description=(
             "The text to add, as plain text. May use templates such as Run {{ run_id }} finished."
         ),
-        json_schema_extra={"x_rows": 4, "x_col_span": 2},
+        json_schema_extra={"x_group": "Change", "x_rows": 4, "x_col_span": 2},
     )
     journal_field: Literal["work_notes", "comments"] = Field(
         default="work_notes",
@@ -40,10 +40,11 @@ class CommentConfig(ServiceNowConnection, ChangeField):
             "sees too."
         ),
         json_schema_extra={
+            "x_group": "Change",
             "x_option_labels": {
                 "work_notes": "Work note",
                 "comments": "Additional comment",
-            }
+            },
         },
     )
 

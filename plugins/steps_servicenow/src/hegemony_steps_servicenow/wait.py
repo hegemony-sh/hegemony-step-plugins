@@ -61,7 +61,7 @@ class WaitChangeConfig(ServiceNowConnection, ChangeField):
             "as -2 (Scheduled) or -1 (Implement). Names follow the account's language; "
             "values do not."
         ),
-        json_schema_extra={"x_placeholder": "-2"},
+        json_schema_extra={"x_group": "Wait until", "x_placeholder": "-2"},
     )
     until_approvals: list[str] = Field(
         default_factory=list,
@@ -70,7 +70,7 @@ class WaitChangeConfig(ServiceNowConnection, ChangeField):
             "Approval values that end the wait with success, case ignored, such as "
             "approved. Give these, Until States, or both."
         ),
-        json_schema_extra={"x_placeholder": "approved"},
+        json_schema_extra={"x_group": "Wait until", "x_placeholder": "approved"},
     )
     fail_states: list[str] = Field(
         default_factory=list,
@@ -79,13 +79,17 @@ class WaitChangeConfig(ServiceNowConnection, ChangeField):
             "States that end the wait with failure at once, such as 4 (Canceled). Empty "
             "waits until success or Max Wait."
         ),
-        json_schema_extra={"x_placeholder": "4"},
+        json_schema_extra={
+            "x_group": "Wait until",
+            "x_empty_text": "Only Max Wait fails the step",
+            "x_placeholder": "4",
+        },
     )
     fail_approvals: list[str] = Field(
         default_factory=list,
         title="Fail Approvals",
         description="Approval values that end the wait with failure at once, such as rejected.",
-        json_schema_extra={"x_placeholder": "rejected"},
+        json_schema_extra={"x_group": "Wait until", "x_placeholder": "rejected"},
     )
     poll_interval_seconds: int = Field(
         default=60,
@@ -96,6 +100,7 @@ class WaitChangeConfig(ServiceNowConnection, ChangeField):
             "Seconds from the start of one read of the change to the start of the next. "
             "Defaults to 60; at least 15, to spare the instance."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
     max_wait_seconds: int = Field(
         default=3600,
@@ -107,6 +112,7 @@ class WaitChangeConfig(ServiceNowConnection, ChangeField):
             "has not reached Until States or Until Approvals by then. Defaults to 3600; "
             "at most 86400 (24 hours). The step's timeout is raised to cover it."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
 
 

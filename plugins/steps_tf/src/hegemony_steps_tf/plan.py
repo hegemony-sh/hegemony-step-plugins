@@ -142,6 +142,7 @@ class TfPlanConfig(TfContainerConfig):
         default="opentofu",
         title="Engine",
         description="opentofu (default) or terraform. The apply step uses the same one.",
+        json_schema_extra={"x_group": "Source"},
     )
     source_dir: str = Field(
         default="",
@@ -151,7 +152,11 @@ class TfPlanConfig(TfContainerConfig):
             "or an absolute folder inside a Git source, e.g. /sources/infra/network. "
             "Leave empty for the attachments root. Commit its .terraform.lock.hcl."
         ),
-        json_schema_extra={"x_placeholder": "terraform/network"},
+        json_schema_extra={
+            "x_group": "Source",
+            "x_empty_text": "The attachments root",
+            "x_placeholder": "terraform/network",
+        },
     )
     state: StateMode = Field(
         default="managed",
@@ -163,6 +168,7 @@ class TfPlanConfig(TfContainerConfig):
             "required. ephemeral: local state that lives only for this run, for tests and "
             "demos."
         ),
+        json_schema_extra={"x_group": "State"},
     )
     state_name: str = Field(
         default="",
@@ -176,6 +182,7 @@ class TfPlanConfig(TfContainerConfig):
             "a choice input over free text."
         ),
         json_schema_extra={
+            "x_group": "State",
             "x_placeholder": "network-core",
             "x_show_when": {"field": "state", "value": "managed"},
         },
@@ -190,7 +197,10 @@ class TfPlanConfig(TfContainerConfig):
             "the state waits that long. A plan with no changes, or one that fails, ends the "
             "hold at once."
         ),
-        json_schema_extra={"x_show_when": {"field": "state", "value": "managed"}},
+        json_schema_extra={
+            "x_group": "State",
+            "x_show_when": {"field": "state", "value": "managed"},
+        },
     )
     keep_json_plan: bool = Field(
         default=False,
@@ -213,6 +223,7 @@ class TfPlanConfig(TfContainerConfig):
             "from a file, not the command line. Only for backend state."
         ),
         json_schema_extra={
+            "x_group": "State",
             "x_widget": "env-vars",
             "x_rows": 2,
             "x_col_span": 2,
@@ -228,6 +239,7 @@ class TfPlanConfig(TfContainerConfig):
             "as that type."
         ),
         json_schema_extra={
+            "x_group": "Variables",
             "x_widget": "env-vars",
             "x_placeholder": "service_name={{ inputs.service_name }}",
             "x_rows": 3,
@@ -243,7 +255,12 @@ class TfPlanConfig(TfContainerConfig):
             "a file, and redacted from output; like every variable they are stored in the "
             "saved plan, which lives only in the run's workspace."
         ),
-        json_schema_extra={"x_widget": "env-vars", "x_rows": 2, "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Variables",
+            "x_widget": "env-vars",
+            "x_rows": 2,
+            "x_col_span": 2,
+        },
     )
     var_files: list[str] = Field(
         default_factory=list,
@@ -322,7 +339,10 @@ class TfPlanConfig(TfContainerConfig):
             "names the exact version that ran (tool_version). The apply step uses the same "
             "one."
         ),
-        json_schema_extra={"x_show_when": {"field": "engine", "value": "opentofu"}},
+        json_schema_extra={
+            "x_group": "Source",
+            "x_show_when": {"field": "engine", "value": "opentofu"},
+        },
     )
     image: str = Field(
         default="",
@@ -335,6 +355,7 @@ class TfPlanConfig(TfContainerConfig):
             "only one. The step output names the version that ran (tool_version)."
         ),
         json_schema_extra={
+            "x_empty_text": "The engine's default image",
             "x_placeholder": "ghcr.io/hegemony-sh/opentofu-runner:0.72",
             "x_advanced": True,
         },

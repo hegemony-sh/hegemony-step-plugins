@@ -104,7 +104,10 @@ class FileDownloadConfig(SshSecurityConfig):
         default="",
         title="Destination Filename",
         description="File name on the target. Leave empty to keep the stored file's name.",
-        json_schema_extra={"x_placeholder": "cat9k_iosxe.17.09.05.SPA.bin"},
+        json_schema_extra={
+            "x_empty_text": "The stored file's name",
+            "x_placeholder": "cat9k_iosxe.17.09.05.SPA.bin",
+        },
     )
     transfer_timeout_seconds: int = Field(
         _DEFAULT_TRANSFER_TIMEOUT_SECONDS,

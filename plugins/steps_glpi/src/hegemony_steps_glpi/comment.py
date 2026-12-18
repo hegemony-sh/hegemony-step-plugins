@@ -30,7 +30,7 @@ class CommentConfig(GlpiConnection, ChangeField):
             "The followup's text, as plain text. May use templates such as Run "
             "{{ run_id }} finished."
         ),
-        json_schema_extra={"x_rows": 4, "x_col_span": 2},
+        json_schema_extra={"x_group": "Change", "x_rows": 4, "x_col_span": 2},
     )
     is_private: bool = Field(
         default=True,
@@ -39,6 +39,7 @@ class CommentConfig(GlpiConnection, ChangeField):
             "Add a private followup (the default), which only technicians see, rather "
             "than a public one, which the requester sees too."
         ),
+        json_schema_extra={"x_group": "Change"},
     )
 
 

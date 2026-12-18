@@ -170,13 +170,17 @@ class SnmpProbeConfig(BaseModel):
         default="v2c",
         title="SNMP Version",
         description="SNMPv2c with a community, or SNMPv3 with a user. Defaults to v2c.",
-        json_schema_extra={"x_option_labels": {"v2c": "SNMPv2c", "v3": "SNMPv3"}},
+        json_schema_extra={
+            "x_group": "Credentials",
+            "x_option_labels": {"v2c": "SNMPv2c", "v3": "SNMPv3"},
+        },
     )
     community: str = Field(
         default="",
         title="Community",
         description="The SNMPv2c community: " + _SECRET_DESCRIPTION.format(key="community"),
         json_schema_extra={
+            "x_group": "Credentials",
             "x_show_when": {"field": "version", "value": "v2c"},
             "x_placeholder": "vault://orgs/acme/secrets/snmp/community",
             "x_col_span": 2,
@@ -186,13 +190,20 @@ class SnmpProbeConfig(BaseModel):
         default="",
         title="User",
         description="The SNMPv3 user name.",
-        json_schema_extra={"x_show_when": {"field": "version", "value": "v3"}},
+        json_schema_extra={
+            "x_group": "Credentials",
+            "x_show_when": {"field": "version", "value": "v3"},
+        },
     )
     context_name: str = Field(
         default="",
         title="Context",
         description="The SNMPv3 context name. Empty uses the agent's default context.",
-        json_schema_extra={"x_show_when": {"field": "version", "value": "v3"}, "x_advanced": True},
+        json_schema_extra={
+            "x_empty_text": "The agent's default context",
+            "x_show_when": {"field": "version", "value": "v3"},
+            "x_advanced": True,
+        },
     )
     auth_protocol: AuthProtocol = Field(
         default="sha256",
@@ -202,6 +213,7 @@ class SnmpProbeConfig(BaseModel):
             "(noAuthNoPriv). Defaults to SHA-256."
         ),
         json_schema_extra={
+            "x_group": "Credentials",
             "x_show_when": {"field": "version", "value": "v3"},
             "x_option_labels": {
                 "none": "None",
@@ -219,6 +231,7 @@ class SnmpProbeConfig(BaseModel):
         description="The SNMPv3 authentication passphrase: "
         + _SECRET_DESCRIPTION.format(key="auth"),
         json_schema_extra={
+            "x_group": "Credentials",
             "x_show_when": {"field": "version", "value": "v3"},
             "x_placeholder": "vault://orgs/acme/secrets/snmp/auth",
             "x_col_span": 2,
@@ -233,6 +246,7 @@ class SnmpProbeConfig(BaseModel):
             "Blumenthal variants are the one Net-SNMP uses. Defaults to AES-128."
         ),
         json_schema_extra={
+            "x_group": "Credentials",
             "x_show_when": {"field": "version", "value": "v3"},
             "x_option_labels": {
                 "none": "None",
@@ -249,6 +263,7 @@ class SnmpProbeConfig(BaseModel):
         title="Privacy Key",
         description="The SNMPv3 encryption passphrase: " + _SECRET_DESCRIPTION.format(key="priv"),
         json_schema_extra={
+            "x_group": "Credentials",
             "x_show_when": {"field": "version", "value": "v3"},
             "x_placeholder": "vault://orgs/acme/secrets/snmp/priv",
             "x_col_span": 2,
@@ -281,6 +296,7 @@ class SnmpProbeConfig(BaseModel):
         description=(
             "How long one request waits for the agent's answer, in seconds (1-60). Defaults to 5."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
     attempts: int = Field(
         default=2,
@@ -291,6 +307,7 @@ class SnmpProbeConfig(BaseModel):
             "How many times a request is sent before the target fails (1-10). SNMP runs "
             "over UDP, so one lost packet is common. Defaults to 2."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
     max_parallel_devices: int = Field(
         default=DEFAULT_MAX_PARALLEL_TARGETS,

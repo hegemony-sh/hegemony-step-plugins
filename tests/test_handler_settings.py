@@ -642,3 +642,161 @@ def test_shell_execute_docs_name_every_declared_output_field():
         name = field.name
         assert f"`{name}`" in output_section or f"output.{name}`" in output_section, name
         assert field.description and field.type, name
+
+
+# ---- Editor grouping: x_group and x_empty_text ----
+#
+# The flow editor puts a handler's main settings under their x_group titles
+# and shows a setting's x_empty_text in its empty box. One title means one
+# thing in every handler, so the names come from this list.
+
+GROUP_TITLES = frozenset(
+    {
+        "Approval",
+        "Authentication",
+        "Build",
+        "Certificate checks",
+        "Change",
+        "Check",
+        "Child flow",
+        "Command",
+        "Commit",
+        "Connection",
+        "Content",
+        "Credentials",
+        "Endpoint",
+        "Evidence",
+        "Image",
+        "Inputs",
+        "Issue",
+        "Plan",
+        "Repository",
+        "Request",
+        "Require",
+        "Response",
+        "Revocation",
+        "Schedule",
+        "Source",
+        "State",
+        "Timing",
+        "Variables",
+        "Wait until",
+    }
+)
+# Settings that say how long the step polls, waits or retries.
+TIMING_FIELDS = frozenset(
+    {
+        "poll_interval_seconds",
+        "max_wait_seconds",
+        "stable_polls",
+        "stable_seconds",
+        "connect_timeout_seconds",
+        "command_timeout_seconds",
+        "attempt_timeout_seconds",
+        "attempts",
+        "request_timeout_seconds",
+    }
+)
+# The address and login of the service a step talks to.
+CONNECTION_FIELDS = frozenset(
+    {"url", "auth_type", "username", "password", "api_token", "app_token", "token"}
+)
+CONNECTION_PREFIXES = ("glpi.", "servicenow.", "jira.", "netbox.", "gnmi.")
+
+
+def _extra(field: Any) -> dict[str, Any]:
+    return field.json_schema_extra if isinstance(field.json_schema_extra, dict) else {}
+
+
+def _main_fields(cls: type[BaseHandler]) -> dict[str, Any]:
+    """The settings the editor shows outside "More options"."""
+    return {
+        name: field
+        for name, field in _model(cls).model_fields.items()
+        if not _extra(field).get("x_advanced") and not _extra(field).get("x_hidden")
+    }
+
+
+def _grouped(cls: type[BaseHandler]) -> bool:
+    return any(_extra(field).get("x_group") for field in _main_fields(cls).values())
+
+
+@pytest.mark.parametrize("cls", MODELLED, ids=lambda cls: cls.handler_id)
+def test_group_titles_come_from_the_shared_list(cls: type[BaseHandler]) -> None:
+    for name, field in _model(cls).model_fields.items():
+        title = _extra(field).get("x_group")
+        if title is not None:
+            assert title in GROUP_TITLES, f"{cls.handler_id}.{name}: unknown group {title!r}"
+
+
+@pytest.mark.parametrize(
+    "cls",
+    [cls for cls in MODELLED if cls.handler_id.startswith(CONNECTION_PREFIXES)],
+    ids=lambda cls: cls.handler_id,
+)
+def test_a_service_address_and_login_sit_under_connection(cls: type[BaseHandler]) -> None:
+    fields = {
+        name: field
+        for name, field in _main_fields(cls).items()
+        if name
+        in CONNECTION_FIELDS | ({"port", "credentials"} if "gnmi." in cls.handler_id else set())
+    }
+    assert fields, f"{cls.handler_id} has no connection settings"
+    for name, field in fields.items():
+        assert _extra(field).get("x_group") == "Connection", f"{cls.handler_id}.{name}"
+
+
+@pytest.mark.parametrize(
+    "cls", [cls for cls in MODELLED if _grouped(cls)], ids=lambda cls: cls.handler_id
+)
+def test_a_grouped_handler_keeps_its_waits_and_retries_under_timing(
+    cls: type[BaseHandler],
+) -> None:
+    for name, field in _main_fields(cls).items():
+        if name in TIMING_FIELDS:
+            assert _extra(field).get("x_group") == "Timing", f"{cls.handler_id}.{name}"
+
+
+def test_handlers_with_many_settings_are_grouped() -> None:
+    # Eight or more settings in one list are hard to scan; a handler that
+    # grows past that groups them.
+    crowded = [
+        cls.handler_id
+        for cls in MODELLED
+        if len(_main_fields(cls)) >= 8
+        and not _grouped(cls)
+        and cls.handler_id not in {"secret.write", "flow.approval_watch"}
+    ]
+    assert crowded == []
+
+
+@pytest.mark.parametrize("cls", MODELLED, ids=lambda cls: cls.handler_id)
+def test_empty_text_sits_only_on_a_setting_that_can_be_empty(cls: type[BaseHandler]) -> None:
+    model = _model(cls)
+    for name, field in model.model_fields.items():
+        text = _extra(field).get("x_empty_text")
+        if text is None:
+            continue
+        label = f"{cls.handler_id}.{name}"
+        assert isinstance(text, str) and text.strip() == text and text, label
+        # It is shown in the box itself, so it stays short.
+        assert len(text) <= 40, label
+        assert not field.is_required(), f"{label}: a required setting is never left empty"
+        default = field.get_default(call_default_factory=True)
+        assert default in (None, "", [], {}), f"{label}: its default fills the box"
+
+
+def test_empty_text_says_what_an_empty_box_means() -> None:
+    # A setting whose description explains an empty value says so in the box.
+    expected = {
+        "Empty: the step's timeout": "The step's timeout",
+        "Empty trusts the public authorities": "Public CAs and the organization's",
+    }
+    checked = 0
+    for cls in MODELLED:
+        for name, field in _model(cls).model_fields.items():
+            for phrase, text in expected.items():
+                if phrase in (field.description or ""):
+                    assert _extra(field).get("x_empty_text") == text, f"{cls.handler_id}.{name}"
+                    checked += 1
+    assert checked > 0

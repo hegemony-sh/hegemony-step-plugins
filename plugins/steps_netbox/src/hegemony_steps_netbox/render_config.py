@@ -84,7 +84,11 @@ class RenderConfigConfig(NetBoxConnection):
             "renders for the step's target devices, which must come from a NetBox "
             "inventory provider."
         ),
-        json_schema_extra={"x_placeholder": "33, 34", "x_col_span": 2},
+        json_schema_extra={
+            "x_empty_text": "The step's target devices",
+            "x_placeholder": "33, 34",
+            "x_col_span": 2,
+        },
     )
     inventory_provider: str = Field(
         default="",
@@ -94,7 +98,11 @@ class RenderConfigConfig(NetBoxConnection):
             "the run's devices come from more than one NetBox. Empty: the target devices "
             "must all come from one NetBox provider, the one this step's URL points at."
         ),
-        json_schema_extra={"x_placeholder": "netbox:main", "x_advanced": True},
+        json_schema_extra={
+            "x_empty_text": "The provider at this step's URL",
+            "x_placeholder": "netbox:main",
+            "x_advanced": True,
+        },
     )
     context: Any = Field(
         default=None,

@@ -96,7 +96,7 @@ class TlsProbeConfig(BaseModel):
             "TCP port the step's targets are checked on. Endpoints listed below "
             "carry their own port. Defaults to 443."
         ),
-        json_schema_extra={"x_placeholder": "443"},
+        json_schema_extra={"x_group": "Endpoint", "x_placeholder": "443"},
     )
     sni: str = Field(
         default="",
@@ -106,7 +106,11 @@ class TlsProbeConfig(BaseModel):
             "against their certificates. Leave empty to use each target's address. "
             "With a pasted certificate, the name it is checked against."
         ),
-        json_schema_extra={"x_placeholder": "portal.example.com"},
+        json_schema_extra={
+            "x_group": "Endpoint",
+            "x_empty_text": "Each target's address",
+            "x_placeholder": "portal.example.com",
+        },
     )
     endpoints: list[str] | str = Field(
         default_factory=list,
@@ -118,6 +122,7 @@ class TlsProbeConfig(BaseModel):
             "list works too. At most 500 endpoints per step."
         ),
         json_schema_extra={
+            "x_group": "Endpoint",
             "x_widget": "commands",
             "x_rows": 3,
             "x_col_span": 2,
@@ -149,6 +154,7 @@ class TlsProbeConfig(BaseModel):
             "request and download including its whole response, in seconds. "
             "Defaults to 10."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
     require_reachable: bool = Field(
         default=True,
@@ -157,6 +163,7 @@ class TlsProbeConfig(BaseModel):
             "Fail the step when an endpoint cannot be reached or completes no TLS "
             "handshake. Turn off to report unreachable endpoints without failing."
         ),
+        json_schema_extra={"x_group": "Certificate checks"},
     )
     min_days_left: int | None = Field(
         default=None,
@@ -165,7 +172,11 @@ class TlsProbeConfig(BaseModel):
             "Fail the step when a certificate expires in fewer whole days than this. "
             "0 fails only expired certificates; leave empty to never fail on expiry."
         ),
-        json_schema_extra={"x_placeholder": "30"},
+        json_schema_extra={
+            "x_group": "Certificate checks",
+            "x_empty_text": "Never fail on expiry",
+            "x_placeholder": "30",
+        },
     )
     require_valid_chain: bool = Field(
         default=False,
@@ -175,6 +186,7 @@ class TlsProbeConfig(BaseModel):
             "worker's system trust store plus the organization's trusted CAs "
             "(Settings, Trusted CAs), or only the CA bundle when one is set."
         ),
+        json_schema_extra={"x_group": "Certificate checks"},
     )
     require_hostname_match: bool = Field(
         default=False,
@@ -183,6 +195,7 @@ class TlsProbeConfig(BaseModel):
             "Fail the step when a certificate is not valid for the name it was "
             "reached by (the SNI name, or else the endpoint's host or address)."
         ),
+        json_schema_extra={"x_group": "Certificate checks"},
     )
     expected_fingerprint: str = Field(
         default="",
@@ -191,7 +204,11 @@ class TlsProbeConfig(BaseModel):
             "SHA-256 fingerprint every certificate must have; colons and case are "
             "ignored. A certificate with any other fingerprint fails the step."
         ),
-        json_schema_extra={"x_placeholder": "AB:CD:...", "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Certificate checks",
+            "x_placeholder": "AB:CD:...",
+            "x_col_span": 2,
+        },
     )
     expected_fingerprints: dict[str, str] = Field(
         default_factory=dict,
@@ -220,6 +237,7 @@ class TlsProbeConfig(BaseModel):
             "Empty trusts the system store plus the organization's trusted CAs."
         ),
         json_schema_extra={
+            "x_empty_text": "System and organization CAs",
             "x_rows": 4,
             "x_col_span": 2,
             "x_placeholder": "vault://orgs/acme/secrets/tls/internal-ca",
@@ -233,6 +251,7 @@ class TlsProbeConfig(BaseModel):
             "Ask each certificate's OCSP responder whether it has been revoked. "
             "Needs the worker to reach the responder named in the certificate."
         ),
+        json_schema_extra={"x_group": "Revocation"},
     )
     require_ocsp_good: bool = Field(
         default=False,
@@ -241,7 +260,10 @@ class TlsProbeConfig(BaseModel):
             "With Check OCSP on, fail the step unless the responder reports every "
             "certificate good (revoked, unknown, or no answer fails)."
         ),
-        json_schema_extra={"x_show_when": {"field": "check_ocsp", "value": True}},
+        json_schema_extra={
+            "x_group": "Revocation",
+            "x_show_when": {"field": "check_ocsp", "value": True},
+        },
     )
     check_crl: bool = Field(
         default=False,
@@ -251,6 +273,7 @@ class TlsProbeConfig(BaseModel):
             "address the certificate names and look the certificate up in it. Needs "
             "the worker to reach that address."
         ),
+        json_schema_extra={"x_group": "Revocation"},
     )
     require_crl_good: bool = Field(
         default=False,
@@ -260,7 +283,10 @@ class TlsProbeConfig(BaseModel):
             "leaves every certificate off (revoked, a stale or unverifiable list, or no "
             "list fails)."
         ),
-        json_schema_extra={"x_show_when": {"field": "check_crl", "value": True}},
+        json_schema_extra={
+            "x_group": "Revocation",
+            "x_show_when": {"field": "check_crl", "value": True},
+        },
     )
     warn_days: list[int] = Field(
         default_factory=lambda: [30, 14, 7],

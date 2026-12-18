@@ -112,7 +112,11 @@ class ServiceNowConnection(BaseModel):
             "without /api. Record links in the output are built from it. May use "
             "templates such as {{ vars.SERVICENOW.url }}."
         ),
-        json_schema_extra={"x_placeholder": "https://acme.service-now.com", "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Connection",
+            "x_placeholder": "https://acme.service-now.com",
+            "x_col_span": 2,
+        },
     )
     auth_type: Literal["basic", "bearer"] = Field(
         default="basic",
@@ -123,10 +127,11 @@ class ServiceNowConnection(BaseModel):
             "access token."
         ),
         json_schema_extra={
+            "x_group": "Connection",
             "x_option_labels": {
                 "basic": "Basic (user name and password)",
                 "bearer": "Bearer (OAuth access token)",
-            }
+            },
         },
     )
     username: str = Field(
@@ -134,6 +139,7 @@ class ServiceNowConnection(BaseModel):
         title="Username",
         description="For Basic: the ServiceNow user's name (user_name). May use templates.",
         json_schema_extra={
+            "x_group": "Connection",
             "x_placeholder": "hegemony.integration",
             "x_show_when": {"field": "auth_type", "value": "basic"},
         },
@@ -149,6 +155,7 @@ class ServiceNowConnection(BaseModel):
             "a reference. Give the user only the roles the flow needs, such as itil."
         ),
         json_schema_extra={
+            "x_group": "Connection",
             "x_placeholder": "vault://orgs/acme/secrets/servicenow/password",
             "x_col_span": 2,
         },
@@ -183,6 +190,7 @@ class ServiceNowConnection(BaseModel):
             "Ignored when Verify TLS certificate is off."
         ),
         json_schema_extra={
+            "x_empty_text": "Public CAs and the organization's",
             "x_placeholder": "-----BEGIN CERTIFICATE-----",
             "x_show_when": {"field": "verify_tls", "value": True},
             "x_rows": 4,
@@ -200,7 +208,7 @@ class ServiceNowConnection(BaseModel):
             "and reading the whole response. Each retry gets its own. Defaults to 30; "
             "1 to 120."
         ),
-        json_schema_extra={"x_advanced": True},
+        json_schema_extra={"x_group": "Timing", "x_advanced": True},
     )
 
 

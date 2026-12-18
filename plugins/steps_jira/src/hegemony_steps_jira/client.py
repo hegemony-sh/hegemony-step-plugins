@@ -98,7 +98,11 @@ class JiraConnection(BaseModel):
             "/rest/api. Issue links in the output are built from it. May use templates "
             "such as {{ vars.JIRA.url }}."
         ),
-        json_schema_extra={"x_placeholder": "https://acme.atlassian.net", "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Connection",
+            "x_placeholder": "https://acme.atlassian.net",
+            "x_col_span": 2,
+        },
     )
     auth_type: Literal["basic", "bearer"] = Field(
         default="basic",
@@ -109,10 +113,11 @@ class JiraConnection(BaseModel):
             "Authorization: Bearer, for a Jira personal access token."
         ),
         json_schema_extra={
+            "x_group": "Connection",
             "x_option_labels": {
                 "basic": "Basic (email and API token)",
                 "bearer": "Bearer (personal access token)",
-            }
+            },
         },
     )
     username: str = Field(
@@ -123,6 +128,7 @@ class JiraConnection(BaseModel):
             "May use templates."
         ),
         json_schema_extra={
+            "x_group": "Connection",
             "x_placeholder": "automation@example.com",
             "x_show_when": {"field": "auth_type", "value": "basic"},
         },
@@ -138,6 +144,7 @@ class JiraConnection(BaseModel):
             "account only the Jira permissions the flow needs."
         ),
         json_schema_extra={
+            "x_group": "Connection",
             "x_placeholder": "vault://orgs/acme/secrets/jira/token",
             "x_col_span": 2,
         },
@@ -172,6 +179,7 @@ class JiraConnection(BaseModel):
             "Ignored when Verify TLS certificate is off."
         ),
         json_schema_extra={
+            "x_empty_text": "Public CAs and the organization's",
             "x_placeholder": "-----BEGIN CERTIFICATE-----",
             "x_show_when": {"field": "verify_tls", "value": True},
             "x_rows": 4,
@@ -188,7 +196,7 @@ class JiraConnection(BaseModel):
             "Time limit for each request to Jira, in seconds: connecting, sending and "
             "reading the whole response. Each retry gets its own. Defaults to 30; 1 to 120."
         ),
-        json_schema_extra={"x_advanced": True},
+        json_schema_extra={"x_group": "Timing", "x_advanced": True},
     )
 
 

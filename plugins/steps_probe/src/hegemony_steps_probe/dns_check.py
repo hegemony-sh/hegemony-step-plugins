@@ -134,10 +134,15 @@ class DnsProbeConfig(BaseModel):
             "lookup that has not answered in time counts as a failed attempt. "
             "Defaults to 5."
         ),
-        json_schema_extra={"x_legacy_keys": ["timeout_sec"]},
+        json_schema_extra={"x_group": "Timing", "x_legacy_keys": ["timeout_sec"]},
     )
     attempts: int = Field(
-        default=1, ge=1, le=10, title="Attempts", description="Number of attempts (1-10)"
+        default=1,
+        ge=1,
+        le=10,
+        title="Attempts",
+        description="Number of attempts (1-10)",
+        json_schema_extra={"x_group": "Timing"},
     )
     max_parallel_devices: int = Field(
         default=DEFAULT_MAX_PARALLEL_TARGETS,

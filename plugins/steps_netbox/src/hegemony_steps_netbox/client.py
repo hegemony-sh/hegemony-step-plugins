@@ -107,7 +107,11 @@ class NetBoxConnection(BaseModel):
             "Address of NetBox, without /api, such as https://netbox.example.com. May use "
             "templates such as {{ vars.NETBOX.url }}."
         ),
-        json_schema_extra={"x_placeholder": "https://netbox.example.com", "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Connection",
+            "x_placeholder": "https://netbox.example.com",
+            "x_col_span": 2,
+        },
     )
     token: str = Field(
         min_length=1,
@@ -120,6 +124,7 @@ class NetBoxConnection(BaseModel):
             "permissions the flow needs."
         ),
         json_schema_extra={
+            "x_group": "Connection",
             "x_placeholder": "vault://orgs/acme/secrets/netbox/token",
             "x_col_span": 2,
         },
@@ -167,6 +172,7 @@ class NetBoxConnection(BaseModel):
             "Ignored when Verify TLS certificate is off."
         ),
         json_schema_extra={
+            "x_empty_text": "Public CAs and the organization's",
             "x_placeholder": "-----BEGIN CERTIFICATE-----",
             "x_show_when": {"field": "verify_tls", "value": True},
             "x_rows": 4,
@@ -182,7 +188,7 @@ class NetBoxConnection(BaseModel):
             "X-NetBox-Branch header), so changes stay in the branch until it is merged. "
             "Empty works on main. Needs the netbox-branching plugin."
         ),
-        json_schema_extra={"x_placeholder": "td5smq0f", "x_advanced": True},
+        json_schema_extra={"x_empty_text": "Main", "x_placeholder": "td5smq0f", "x_advanced": True},
     )
     request_timeout_seconds: int = Field(
         default=30,

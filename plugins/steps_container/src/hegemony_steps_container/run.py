@@ -262,7 +262,7 @@ class RunContainerConfig(BaseModel):
         min_length=1,
         title="Docker Image",
         description="Full image reference including tag (e.g., registry.example.com/tools:v1)",
-        json_schema_extra={"x_placeholder": "python:3.12-slim"},
+        json_schema_extra={"x_group": "Image", "x_placeholder": "python:3.12-slim"},
     )
     cache_image: bool = Field(
         default=True,
@@ -275,6 +275,7 @@ class RunContainerConfig(BaseModel):
             "image that must come straight from its registry "
             "every time. No effect when the platform runs no registry."
         ),
+        json_schema_extra={"x_group": "Image"},
     )
     command: list[str] = Field(
         default_factory=list,
@@ -285,6 +286,7 @@ class RunContainerConfig(BaseModel):
             "passes -c <script> to that shell. Leave empty to add no script."
         ),
         json_schema_extra={
+            "x_group": "Command",
             "x_widget": "commands",
             "x_placeholder": "pwd\nprintenv\ntime sleep 5",
             "x_rows": 3,
@@ -299,12 +301,18 @@ class RunContainerConfig(BaseModel):
             "/bin/sh for tool images such as hashicorp/terraform so Command runs as a "
             'shell script. Advanced YAML may use list form, e.g. ["/usr/bin/env", "bash", "-lc"].'
         ),
-        json_schema_extra={"x_placeholder": "/bin/sh", "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Command",
+            "x_empty_text": "The image's entrypoint",
+            "x_placeholder": "/bin/sh",
+            "x_col_span": 2,
+        },
     )
     working_dir: str = Field(
         default="/workspace",
         title="Working Directory",
         description="Working directory inside the container (default: /workspace)",
+        json_schema_extra={"x_group": "Command"},
     )
     timeout_seconds: int | None = Field(
         default=None,
@@ -314,6 +322,7 @@ class RunContainerConfig(BaseModel):
             "Max execution time in seconds, including the image pull. Empty: the "
             "step's timeout. A longer time raises the step's timeout to fit."
         ),
+        json_schema_extra={"x_group": "Timing", "x_empty_text": "The step's timeout"},
     )
     memory: str = Field(
         default="",
@@ -350,6 +359,7 @@ class RunContainerConfig(BaseModel):
             "leave empty for default Docker networking."
         ),
         json_schema_extra={
+            "x_empty_text": "Docker's default network",
             "x_placeholder": "host | bridge | <docker-network> | container:<name>",
             "x_advanced": True,
             "x_admin_only": True,
@@ -388,6 +398,7 @@ class RunContainerConfig(BaseModel):
             "so it can resolve sibling container PIDs. Leave empty for default isolation."
         ),
         json_schema_extra={
+            "x_empty_text": "Default isolation",
             "x_placeholder": "host | container:<name>",
             "x_advanced": True,
             "x_admin_only": True,
@@ -466,6 +477,7 @@ class RunContainerConfig(BaseModel):
             "and will be ignored."
         ),
         json_schema_extra={
+            "x_group": "Command",
             "x_widget": "env-vars",
             "x_placeholder": "MY_VAR=value\nANOTHER=123",
             "x_rows": 3,

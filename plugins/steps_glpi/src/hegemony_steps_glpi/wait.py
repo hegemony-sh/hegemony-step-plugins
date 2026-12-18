@@ -63,7 +63,7 @@ class WaitChangeConfig(GlpiConnection, ChangeField):
             "Statuses that end the wait with success, by value or English name, case "
             "ignored, such as 7 (Accepted)."
         ),
-        json_schema_extra={"x_placeholder": "Accepted"},
+        json_schema_extra={"x_group": "Wait until", "x_placeholder": "Accepted"},
     )
     until_approvals: list[str] = Field(
         default_factory=list,
@@ -72,7 +72,7 @@ class WaitChangeConfig(GlpiConnection, ChangeField):
             "Approvals that end the wait with success: none, waiting, accepted or "
             "refused, such as accepted. Give these, Until Statuses, or both."
         ),
-        json_schema_extra={"x_placeholder": "accepted"},
+        json_schema_extra={"x_group": "Wait until", "x_placeholder": "accepted"},
     )
     fail_statuses: list[str] = Field(
         default_factory=list,
@@ -81,13 +81,17 @@ class WaitChangeConfig(GlpiConnection, ChangeField):
             "Statuses that end the wait with failure at once, such as 14 (Cancelled). "
             "Empty waits until success or Max Wait."
         ),
-        json_schema_extra={"x_placeholder": "Cancelled"},
+        json_schema_extra={
+            "x_group": "Wait until",
+            "x_empty_text": "Only Max Wait fails the step",
+            "x_placeholder": "Cancelled",
+        },
     )
     fail_approvals: list[str] = Field(
         default_factory=list,
         title="Fail Approvals",
         description="Approvals that end the wait with failure at once, such as refused.",
-        json_schema_extra={"x_placeholder": "refused"},
+        json_schema_extra={"x_group": "Wait until", "x_placeholder": "refused"},
     )
     poll_interval_seconds: int = Field(
         default=60,
@@ -98,6 +102,7 @@ class WaitChangeConfig(GlpiConnection, ChangeField):
             "Seconds from the start of one read of the change to the start of the next. "
             "Defaults to 60; at least 15, to spare GLPI."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
     max_wait_seconds: int = Field(
         default=3600,
@@ -109,6 +114,7 @@ class WaitChangeConfig(GlpiConnection, ChangeField):
             "has not reached Until Statuses or Until Approvals by then. Defaults to "
             "3600; at most 86400 (24 hours). The step's timeout is raised to cover it."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
 
 
