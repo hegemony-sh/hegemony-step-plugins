@@ -45,6 +45,10 @@ IMPORT_PATHS = {
     "gnmi.proto": "github.com/openconfig/gnmi/proto/gnmi/gnmi.proto",
 }
 
+# The licence header the generated module carries. REUSE and the platform's
+# plugin licence gate read SPDX tags anywhere in a file, so keep this one out
+# of the script's own licence: the script itself is AGPL-3.0-or-later.
+# REUSE-IgnoreStart
 HEADER = '''\
 # SPDX-FileCopyrightText: 2016 Google Inc.
 # SPDX-FileCopyrightText: 2018 Google Inc.
@@ -59,6 +63,7 @@ the compiled form of the Apache-2.0 protocol files beside this module.
 """
 
 '''
+# REUSE-IgnoreEnd
 
 
 def compile_descriptors() -> dict[str, bytes]:
