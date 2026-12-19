@@ -187,7 +187,11 @@ class NetBoxRequestConfig(NetBoxConnection):
             "the action's own: 200 for get, list and update, 201 for create, 204 for "
             "delete, 200-299 for post."
         ),
-        json_schema_extra={"x_placeholder": "200-299", "x_advanced": True},
+        json_schema_extra={
+            "x_empty_text": "The action's own",
+            "x_placeholder": "200-299",
+            "x_advanced": True,
+        },
     )
     extract: dict[str, str] = Field(
         default_factory=dict,

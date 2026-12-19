@@ -181,6 +181,7 @@ class TfContainerConfig(ContainerExecutionConfig):
             "never appear in the container's metadata."
         ),
         json_schema_extra={
+            "x_group": "Variables",
             "x_widget": "env-vars",
             "x_placeholder": "AWS_SECRET_ACCESS_KEY=vault://orgs/acme/secrets/aws/secret-key",
             "x_rows": 2,

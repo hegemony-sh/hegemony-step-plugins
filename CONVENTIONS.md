@@ -216,6 +216,27 @@ Setting names are a persistence contract too: steps store them.
 `supported_kinds` (and `StepKind`) only describes a handler: the platform
 lists it as a capability, and nothing reads it when a step runs.
 
+## Settings in the editor
+
+The step editor shows a handler's settings in its Handler card; settings
+marked `x_advanced` fold under **More options**. Two keywords in a field's
+`json_schema_extra` shape the rest:
+
+- **`x_group`** puts the setting under a title. Settings without one sit
+  under **Settings** once any setting has one. Group a handler with eight or
+  more main settings, and use the names other handlers use (the list in
+  `tests/test_handler_settings.py`): **Connection** for the address and login
+  of the service the step talks to, **Timing** for polling, waits, timeouts
+  and retries, **Wait until** for what ends a wait. A title appears where its
+  first setting is.
+- **`x_empty_text`** says what an empty box means, such as "The step's
+  timeout" or "Any status". Give it to an optional setting whose empty value
+  does something the box would not show, and keep it under 40 characters.
+  The editor puts the empty text in the box and shows an `x_placeholder`
+  example in the setting's help ("Example: …"), so keep the placeholder; do
+  not copy it into the description. Describe the empty setting itself, not
+  the whole step: "No failure statuses", not "Only Max Wait fails the step".
+
 ## Wheel granularity
 
 One wheel = one namespace prefix = `hegemony-steps-<prefix-with-dashes>`.

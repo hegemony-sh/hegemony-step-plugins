@@ -46,7 +46,7 @@ class ChangeField(BaseModel):
             "The change's id, a whole number such as 42 (the number GLPI shows on the "
             "change), or a template such as {{ steps.change.output.id }}."
         ),
-        json_schema_extra={"x_placeholder": "{{ steps.change.output.id }}"},
+        json_schema_extra={"x_group": "Change", "x_placeholder": "{{ steps.change.output.id }}"},
     )
 
 

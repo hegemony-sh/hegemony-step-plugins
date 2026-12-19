@@ -57,7 +57,11 @@ class UpdateChangeConfig(GlpiConnection, ChangeField):
             "Refused and 14 Cancelled. A change already in it is left alone, so a re-run "
             "passes. Empty sets only Other Fields."
         ),
-        json_schema_extra={"x_placeholder": "Accepted"},
+        json_schema_extra={
+            "x_group": "Change",
+            "x_empty_text": "Unchanged",
+            "x_placeholder": "Accepted",
+        },
     )
     fields: dict[str, Any] = Field(
         default_factory=dict,
@@ -67,7 +71,7 @@ class UpdateChangeConfig(GlpiConnection, ChangeField):
             '{"rolloutplancontent": "Done in two waves", "urgency": 4}. Values are '
             "text, numbers or true/false. Written before the status."
         ),
-        json_schema_extra={"x_rows": 4, "x_col_span": 2},
+        json_schema_extra={"x_group": "Change", "x_rows": 4, "x_col_span": 2},
     )
 
 

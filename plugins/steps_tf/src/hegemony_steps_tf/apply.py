@@ -99,7 +99,11 @@ class TfApplyConfig(TfContainerConfig):
         min_length=1,
         title="Plan step",
         description="The tf.plan step whose saved plan to apply. It must have run in this run.",
-        json_schema_extra={"x_widget": "step-select", "x_step_handler_filter": "tf.plan"},
+        json_schema_extra={
+            "x_group": "Plan",
+            "x_widget": "step-select",
+            "x_step_handler_filter": "tf.plan",
+        },
     )
     state_encryption_key: str = Field(
         default="",

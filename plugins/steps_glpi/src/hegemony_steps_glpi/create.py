@@ -80,7 +80,11 @@ class CreateChangeConfig(GlpiConnection):
             "The change's title, one line of at most 255 characters. May use templates "
             "such as Upgrade {{ inputs.site }}."
         ),
-        json_schema_extra={"x_placeholder": "Upgrade {{ inputs.site }}", "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Change",
+            "x_placeholder": "Upgrade {{ inputs.site }}",
+            "x_col_span": 2,
+        },
     )
     content: str = Field(
         default="",
@@ -89,7 +93,7 @@ class CreateChangeConfig(GlpiConnection):
             "The change's description, as plain text. May use templates. The step adds "
             "a last line with its reference, so a retry finds the change it made."
         ),
-        json_schema_extra={"x_rows": 6, "x_col_span": 2},
+        json_schema_extra={"x_group": "Change", "x_rows": 6, "x_col_span": 2},
     )
     urgency: int = Field(
         default=3,
@@ -97,6 +101,7 @@ class CreateChangeConfig(GlpiConnection):
         le=5,
         title="Urgency",
         description="1 (very low) to 5 (very high); GLPI works out the priority. Defaults to 3.",
+        json_schema_extra={"x_group": "Change"},
     )
     impact: int = Field(
         default=3,
@@ -104,6 +109,7 @@ class CreateChangeConfig(GlpiConnection):
         le=5,
         title="Impact",
         description="1 (very low) to 5 (very high). Defaults to 3.",
+        json_schema_extra={"x_group": "Change"},
     )
     category_id: int = Field(
         default=0,
@@ -113,6 +119,7 @@ class CreateChangeConfig(GlpiConnection):
             "The id of the change's ITIL category (Setup, Dropdowns, ITIL categories). 0, "
             "the default, leaves it unset."
         ),
+        json_schema_extra={"x_group": "Change"},
     )
     approvers: list[int] = Field(
         default_factory=list,
@@ -122,13 +129,13 @@ class CreateChangeConfig(GlpiConnection):
             "such as 7. Each gets an approval request, unless one is already open for "
             "them. Empty asks nobody: GLPI's rules or a person may still ask."
         ),
-        json_schema_extra={"x_placeholder": "7"},
+        json_schema_extra={"x_group": "Approval", "x_empty_text": "Nobody", "x_placeholder": "7"},
     )
     approval_comment: str = Field(
         default="",
         title="Approval Request Comment",
         description="The comment sent with each approval request. May use templates.",
-        json_schema_extra={"x_rows": 2, "x_col_span": 2},
+        json_schema_extra={"x_group": "Approval", "x_rows": 2, "x_col_span": 2},
     )
     fields: dict[str, Any] = Field(
         default_factory=dict,

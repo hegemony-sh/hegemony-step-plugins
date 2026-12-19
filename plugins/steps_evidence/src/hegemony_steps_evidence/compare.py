@@ -93,6 +93,7 @@ class CompareEvidenceConfig(BaseModel):
         title="Precheck Step",
         description="Select the step that collected pre-change evidence",
         json_schema_extra={
+            "x_group": "Evidence",
             "x_widget": "step-select",
             "x_step_handler_filter": "netcli.collect_evidence",
             "x_placeholder": "Select precheck evidence step...",
@@ -103,6 +104,7 @@ class CompareEvidenceConfig(BaseModel):
         title="Postcheck Step",
         description="Select the step that collected post-change evidence",
         json_schema_extra={
+            "x_group": "Evidence",
             "x_widget": "step-select",
             "x_step_handler_filter": "netcli.collect_evidence",
             "x_placeholder": "Select postcheck evidence step...",
@@ -123,6 +125,7 @@ class CompareEvidenceConfig(BaseModel):
             "structures; output that is not JSON must match exactly."
         ),
         json_schema_extra={
+            "x_group": "Check",
             "x_option_labels": {
                 "exact": "Must match — a difference fails the step",
                 "changed": "Must differ — a difference passes the step",
@@ -140,7 +143,11 @@ class CompareEvidenceConfig(BaseModel):
             "'dc1-core-01:show running-config'). Leave blank to compare every "
             "precheck artifact with its postcheck pair."
         ),
-        json_schema_extra={"x_placeholder": "device:command"},
+        json_schema_extra={
+            "x_group": "Check",
+            "x_empty_text": "Every precheck artifact",
+            "x_placeholder": "device:command",
+        },
     )
     artifact_name_pattern: str = Field(
         default="",
@@ -150,7 +157,7 @@ class CompareEvidenceConfig(BaseModel):
             "outputs — routing tables, neighbor tables — can be left out of the "
             "comparison. Ignored when a single artifact name is set."
         ),
-        json_schema_extra={"x_placeholder": "*show running-config"},
+        json_schema_extra={"x_group": "Check", "x_placeholder": "*show running-config"},
     )
     ignore_patterns: list[str] = Field(
         default_factory=list,
@@ -162,6 +169,7 @@ class CompareEvidenceConfig(BaseModel):
             "rest of the line is kept. Matched per line (^ and $ anchor to line "
             "boundaries), e.g. ', \\d\\d:\\d\\d:\\d\\d,' to mask route uptimes."
         ),
+        json_schema_extra={"x_group": "Check"},
     )
     ignore_fields: list[str] = Field(
         default_factory=list,
@@ -170,6 +178,7 @@ class CompareEvidenceConfig(BaseModel):
             "Structured (dict) evidence, and JSON output in the JSON diff mode: "
             "top-level keys removed from both sides before comparing."
         ),
+        json_schema_extra={"x_group": "Check"},
     )
 
 

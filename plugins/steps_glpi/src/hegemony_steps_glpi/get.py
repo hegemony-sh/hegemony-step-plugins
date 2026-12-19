@@ -51,7 +51,7 @@ class GetChangeConfig(GlpiConnection, ChangeField):
             "dropdown, such as locations_id, gives its name. Id, title, status, "
             "approval, urgency, impact, priority, category and entity are always read."
         ),
-        json_schema_extra={"x_placeholder": "rolloutplancontent"},
+        json_schema_extra={"x_group": "Change", "x_placeholder": "rolloutplancontent"},
     )
     require_status: list[str] = Field(
         default_factory=list,
@@ -60,7 +60,11 @@ class GetChangeConfig(GlpiConnection, ChangeField):
             "Statuses the change must have, by value or English name, case ignored, "
             "such as 7 (Accepted); the step fails on any other. Empty requires none."
         ),
-        json_schema_extra={"x_placeholder": "Accepted"},
+        json_schema_extra={
+            "x_group": "Require",
+            "x_empty_text": "Any status",
+            "x_placeholder": "Accepted",
+        },
     )
     require_approval: list[str] = Field(
         default_factory=list,
@@ -69,7 +73,11 @@ class GetChangeConfig(GlpiConnection, ChangeField):
             "Approvals the change must have: none, waiting, accepted or refused, case "
             "ignored, such as accepted; the step fails on any other. Empty requires none."
         ),
-        json_schema_extra={"x_placeholder": "accepted"},
+        json_schema_extra={
+            "x_group": "Require",
+            "x_empty_text": "Any approval",
+            "x_placeholder": "accepted",
+        },
     )
 
 

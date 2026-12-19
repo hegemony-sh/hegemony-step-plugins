@@ -153,7 +153,11 @@ class HttpRequestConfig(BaseModel):
             "{{ inputs.base_url }}/items. Credentials never go in the URL: use "
             "Authentication."
         ),
-        json_schema_extra={"x_placeholder": "https://api.example.com/v1/items", "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Request",
+            "x_placeholder": "https://api.example.com/v1/items",
+            "x_col_span": 2,
+        },
     )
     method: Literal["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] = Field(
         default="GET",
@@ -161,6 +165,7 @@ class HttpRequestConfig(BaseModel):
         description=(
             "HTTP method of the request. GET, HEAD and OPTIONS send no body. Defaults to GET."
         ),
+        json_schema_extra={"x_group": "Request"},
     )
     query: dict[str, str] = Field(
         default_factory=dict,
@@ -170,6 +175,7 @@ class HttpRequestConfig(BaseModel):
             "the URL already carries is replaced. Values may use templates."
         ),
         json_schema_extra={
+            "x_group": "Request",
             "x_widget": "env-vars",
             "x_placeholder": "limit=100\nstatus=active",
             "x_rows": 2,
@@ -187,6 +193,7 @@ class HttpRequestConfig(BaseModel):
             "Content-Length, Transfer-Encoding and Connection are set by the step."
         ),
         json_schema_extra={
+            "x_group": "Request",
             "x_widget": "env-vars",
             "x_placeholder": "Accept=application/json",
             "x_rows": 2,
@@ -203,6 +210,7 @@ class HttpRequestConfig(BaseModel):
             "GET, HEAD or OPTIONS, or together with Text Body."
         ),
         json_schema_extra={
+            "x_group": "Request",
             "x_placeholder": '{"name": "{{ inputs.name }}"}',
             "x_rows": 6,
             "x_col_span": 2,
@@ -229,12 +237,13 @@ class HttpRequestConfig(BaseModel):
             "https:// URL unless Allow credentials over HTTP is on."
         ),
         json_schema_extra={
+            "x_group": "Authentication",
             "x_option_labels": {
                 "none": "None",
                 "bearer": "Bearer token",
                 "basic": "Basic (username and password)",
                 "header": "Custom header",
-            }
+            },
         },
     )
     auth_secret: str = Field(
@@ -247,6 +256,7 @@ class HttpRequestConfig(BaseModel):
             "logs; literal text is not, so prefer a reference."
         ),
         json_schema_extra={
+            "x_group": "Authentication",
             "x_placeholder": "vault://orgs/acme/secrets/api/token",
             "x_hide_when": {"field": "auth_type", "value": "none"},
             "x_col_span": 2,
@@ -258,7 +268,10 @@ class HttpRequestConfig(BaseModel):
         description=(
             "Username for basic authentication; it may not contain a colon. May use templates."
         ),
-        json_schema_extra={"x_show_when": {"field": "auth_type", "value": "basic"}},
+        json_schema_extra={
+            "x_group": "Authentication",
+            "x_show_when": {"field": "auth_type", "value": "basic"},
+        },
     )
     auth_header_name: str = Field(
         default="Authorization",
@@ -268,6 +281,7 @@ class HttpRequestConfig(BaseModel):
             "as X-API-Key. Defaults to Authorization."
         ),
         json_schema_extra={
+            "x_group": "Authentication",
             "x_placeholder": "X-API-Key",
             "x_show_when": {"field": "auth_type", "value": "header"},
         },
@@ -280,6 +294,8 @@ class HttpRequestConfig(BaseModel):
             "trailing space. Empty sends the secret alone."
         ),
         json_schema_extra={
+            "x_group": "Authentication",
+            "x_empty_text": "The secret alone",
             "x_placeholder": "Token ",
             "x_show_when": {"field": "auth_type", "value": "header"},
         },
@@ -302,7 +318,7 @@ class HttpRequestConfig(BaseModel):
             "Comma-separated status codes and ranges that count as success, such as "
             "200-299,304. Defaults to 200-299. With pagination every page must match."
         ),
-        json_schema_extra={"x_placeholder": "200-299"},
+        json_schema_extra={"x_group": "Response", "x_placeholder": "200-299"},
     )
     request_timeout_seconds: int = Field(
         default=30,
@@ -314,6 +330,7 @@ class HttpRequestConfig(BaseModel):
             "whole response. Redirect hops and pages each get their own. Defaults to 30; "
             "1 to 600."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
     follow_redirects: bool = Field(
         default=False,
@@ -325,6 +342,7 @@ class HttpRequestConfig(BaseModel):
             "http or https, or one that would send the request body to another origin, "
             "is refused."
         ),
+        json_schema_extra={"x_group": "Response"},
     )
     verify_tls: bool = Field(
         default=True,
@@ -346,6 +364,7 @@ class HttpRequestConfig(BaseModel):
             "Ignored when Verify TLS certificate is off."
         ),
         json_schema_extra={
+            "x_empty_text": "Public CAs and the organization's",
             "x_placeholder": "-----BEGIN CERTIFICATE-----",
             "x_show_when": {"field": "verify_tls", "value": True},
             "x_rows": 4,
@@ -375,6 +394,7 @@ class HttpRequestConfig(BaseModel):
             "is null. Later steps read them as steps.<id>.output.extracted.NAME."
         ),
         json_schema_extra={
+            "x_group": "Response",
             "x_widget": "env-vars",
             "x_placeholder": "id=results[0].id",
             "x_rows": 2,

@@ -33,7 +33,7 @@ class CommentConfig(JiraConnection, IssueKeyField):
             "Document Format document (JSON with type doc) is sent as written. May use "
             "templates such as Run {{ run_id }} finished."
         ),
-        json_schema_extra={"x_rows": 4, "x_col_span": 2},
+        json_schema_extra={"x_group": "Issue", "x_rows": 4, "x_col_span": 2},
     )
 
 

@@ -39,7 +39,7 @@ class TransitionConfig(JiraConnection, IssueKeyField):
             "transition's name (such as Approve), case ignored. A status is the safer "
             "choice: an issue already in it is left alone, so a re-run passes."
         ),
-        json_schema_extra={"x_placeholder": "Done"},
+        json_schema_extra={"x_group": "Issue", "x_placeholder": "Done"},
     )
     comment: Any = Field(
         default="",
@@ -49,7 +49,12 @@ class TransitionConfig(JiraConnection, IssueKeyField):
             "Format document. Empty adds none. Not added when the issue is already in "
             "the target status."
         ),
-        json_schema_extra={"x_rows": 3, "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Issue",
+            "x_empty_text": "No comment",
+            "x_rows": 3,
+            "x_col_span": 2,
+        },
     )
 
 

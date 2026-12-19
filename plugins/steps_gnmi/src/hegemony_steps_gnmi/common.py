@@ -89,6 +89,7 @@ class GnmiConnectionConfig(BaseModel):
             "(access_config.gnmi.port, which wins). Defaults to 9339 (the IANA port); vendors "
             "differ: 6030 on Arista EOS, 57400 on Nokia SR Linux and Cisco IOS XR, 32767 on Junos."
         ),
+        json_schema_extra={"x_group": "Connection"},
     )
     credentials: Literal["device", "step", "none"] = Field(
         default="device",
@@ -99,18 +100,22 @@ class GnmiConnectionConfig(BaseModel):
             "device that authenticates by client certificate alone."
         ),
         json_schema_extra={
+            "x_group": "Connection",
             "x_option_labels": {
                 "device": "Device's SSH login",
                 "step": "Username and password of this step",
                 "none": "No login (client certificate only)",
-            }
+            },
         },
     )
     username: str = Field(
         default="",
         title="Username",
         description="The gNMI username for every device.",
-        json_schema_extra={"x_show_when": {"field": "credentials", "value": "step"}},
+        json_schema_extra={
+            "x_group": "Connection",
+            "x_show_when": {"field": "credentials", "value": "step"},
+        },
     )
     password: str = Field(
         default="",
@@ -122,6 +127,7 @@ class GnmiConnectionConfig(BaseModel):
             "reference."
         ),
         json_schema_extra={
+            "x_group": "Connection",
             "x_show_when": {"field": "credentials", "value": "step"},
             "x_placeholder": "vault://orgs/acme/secrets/gnmi/password",
         },
@@ -160,7 +166,11 @@ class GnmiConnectionConfig(BaseModel):
             "The name the device's certificate must carry, when it is not the device's "
             "management address. Empty checks the management address."
         ),
-        json_schema_extra={"x_advanced": True, "x_show_when": {"field": "use_tls", "value": True}},
+        json_schema_extra={
+            "x_empty_text": "The management address",
+            "x_advanced": True,
+            "x_show_when": {"field": "use_tls", "value": True},
+        },
     )
     client_certificate: str = Field(
         default="",

@@ -163,6 +163,7 @@ class RunFlowConfig(BaseModel):
             "of flow_id / flow_name; leave this empty when selecting the "
             "child flow by name."
         ),
+        json_schema_extra={"x_group": "Child flow"},
     )
     flow_name: str = Field(
         default="",
@@ -172,6 +173,7 @@ class RunFlowConfig(BaseModel):
             "portable alternative to flow_id for imported bundles. Provide "
             "exactly one of flow_id / flow_name."
         ),
+        json_schema_extra={"x_group": "Child flow"},
     )
     version: int | None = Field(
         default=None,
@@ -181,6 +183,7 @@ class RunFlowConfig(BaseModel):
             "Committed version number of the child flow to run, starting at "
             "1. Omit to launch the newest committed version at start time."
         ),
+        json_schema_extra={"x_group": "Child flow", "x_empty_text": "The newest committed version"},
     )
     wait_for_completion: bool = Field(
         default=True,
@@ -190,6 +193,7 @@ class RunFlowConfig(BaseModel):
             "it finishes and mirrors its result, exposing the child flow's "
             "outputs. Disable to succeed as soon as the child run is created."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
     run_name: str | None = Field(
         default=None,
@@ -198,6 +202,7 @@ class RunFlowConfig(BaseModel):
             "Name given to the child run. Leave empty to derive one from the "
             "parent run's name plus a short random suffix."
         ),
+        json_schema_extra={"x_group": "Child flow", "x_empty_text": "From the parent run's name"},
     )
     field_mappings: dict[str, Any] = Field(
         default_factory=dict,
@@ -208,6 +213,7 @@ class RunFlowConfig(BaseModel):
             "template, plus the value to pass. Managed by the run-flow "
             "editor widget."
         ),
+        json_schema_extra={"x_group": "Inputs"},
     )
     target_mappings: dict[str, Any] = Field(
         default_factory=dict,
@@ -217,6 +223,7 @@ class RunFlowConfig(BaseModel):
             "parent_role (forwarding the devices this run bound to the given "
             "parent_role_id), or none. Managed by the run-flow editor widget."
         ),
+        json_schema_extra={"x_group": "Inputs"},
     )
     poll_interval_seconds: float = Field(
         default=5,
@@ -228,6 +235,7 @@ class RunFlowConfig(BaseModel):
             "for completion, from 1 to 60 (default 5). Ignored when the step "
             "does not wait."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
 
 

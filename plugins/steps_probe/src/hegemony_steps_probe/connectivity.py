@@ -90,10 +90,15 @@ class ConnectivityCheckConfig(BaseModel):
             "Time limit for each probe attempt, in seconds. An attempt that "
             "does not complete in time counts as failed. Defaults to 10."
         ),
-        json_schema_extra={"x_legacy_keys": ["timeout_sec"]},
+        json_schema_extra={"x_group": "Timing", "x_legacy_keys": ["timeout_sec"]},
     )
     attempts: int = Field(
-        default=1, ge=1, le=10, title="Attempts", description="Number of attempts (1-10)"
+        default=1,
+        ge=1,
+        le=10,
+        title="Attempts",
+        description="Number of attempts (1-10)",
+        json_schema_extra={"x_group": "Timing"},
     )
     url_path: str = Field(
         default="",
@@ -120,6 +125,7 @@ class ConnectivityCheckConfig(BaseModel):
             "check type."
         ),
         json_schema_extra={
+            "x_empty_text": "Each target's own name",
             "x_placeholder": "device.example.com",
             "x_show_when": {"field": "check_type", "value": "dns_resolve"},
             "x_col_span": 2,

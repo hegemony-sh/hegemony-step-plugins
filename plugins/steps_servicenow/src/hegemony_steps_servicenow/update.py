@@ -62,7 +62,11 @@ class UpdateChangeConfig(ServiceNowConnection, ChangeField):
             "A change already in it is left alone, so a re-run passes. Empty sets only "
             "Other Fields."
         ),
-        json_schema_extra={"x_placeholder": "Implement"},
+        json_schema_extra={
+            "x_group": "Change",
+            "x_empty_text": "Unchanged",
+            "x_placeholder": "Implement",
+        },
     )
     fields: dict[str, Any] = Field(
         default_factory=dict,
@@ -72,7 +76,7 @@ class UpdateChangeConfig(ServiceNowConnection, ChangeField):
             '{"close_code": "successful", "close_notes": "Done"}. Values are text, '
             "numbers or true/false. Written before the state."
         ),
-        json_schema_extra={"x_rows": 4, "x_col_span": 2},
+        json_schema_extra={"x_group": "Change", "x_rows": 4, "x_col_span": 2},
     )
 
 

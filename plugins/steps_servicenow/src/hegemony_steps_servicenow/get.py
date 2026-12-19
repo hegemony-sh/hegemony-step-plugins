@@ -48,7 +48,7 @@ class GetChangeConfig(ServiceNowConnection, ChangeField):
             "Number, state, approval, short description, type and assignment group are "
             "always read."
         ),
-        json_schema_extra={"x_placeholder": "risk"},
+        json_schema_extra={"x_group": "Change", "x_placeholder": "risk"},
     )
     require_state: list[str] = Field(
         default_factory=list,
@@ -58,7 +58,11 @@ class GetChangeConfig(ServiceNowConnection, ChangeField):
             "(Scheduled) or -1 (Implement); the step fails when it is in any other. Names "
             "follow the account's language; values do not. Empty requires none."
         ),
-        json_schema_extra={"x_placeholder": "-2"},
+        json_schema_extra={
+            "x_group": "Require",
+            "x_empty_text": "Any state",
+            "x_placeholder": "-2",
+        },
     )
     require_approval: list[str] = Field(
         default_factory=list,
@@ -67,7 +71,11 @@ class GetChangeConfig(ServiceNowConnection, ChangeField):
             "Approval values the change must have, case ignored, such as approved; the "
             "step fails on any other. Empty requires none."
         ),
-        json_schema_extra={"x_placeholder": "approved"},
+        json_schema_extra={
+            "x_group": "Require",
+            "x_empty_text": "Any approval",
+            "x_placeholder": "approved",
+        },
     )
 
 
