@@ -1,3 +1,48 @@
+## [0.73.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.72.0...v0.73.0) (2026-12-19)
+
+### Features
+
+* **steps:** group step settings and say what an empty box means ([13cae1e](https://github.com/hegemony-sh/hegemony-step-plugins/commit/13cae1ef5fc3edf5336ea807dbde4e6f6c6103fb))
+
+### Bug Fixes
+
+* **deps:** lock grpcio 1.85.5 for CVE-2026-149818 ([faee2de](https://github.com/hegemony-sh/hegemony-step-plugins/commit/faee2dee0f7a11132017b041e0c099418b54144c))
+* **steps:** name the empty failure list, not the only way a wait fails ([b311583](https://github.com/hegemony-sh/hegemony-step-plugins/commit/b3115838e1d6190b3d26f6d31ceb6d6fd3557a98))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.6.0 |  |
+| `hegemony-transport-support` | 0.72.0 |  |
+| `hegemony-steps-general` | 0.69.1 |  |
+| `hegemony-steps-probe` | 0.73.0 | yes |
+| `hegemony-steps-netcli` | 0.73.0 | yes |
+| `hegemony-steps-evidence` | 0.73.0 | yes |
+| `hegemony-steps-container` | 0.73.0 | yes |
+| `hegemony-steps-flow` | 0.73.0 | yes |
+| `hegemony-steps-shell` | 0.73.0 | yes |
+| `hegemony-steps-monitor` | 0.73.0 | yes |
+| `hegemony-steps-ansible` | 0.73.0 | yes, for the new `hegemony-steps-container` version |
+| `hegemony-steps-tf` | 0.73.0 | yes |
+| `hegemony-steps-http` | 0.73.0 | yes |
+| `hegemony-steps-secret` | 0.69.1 |  |
+| `hegemony-steps-inventory` | 0.69.1 |  |
+| `hegemony-steps-netbox` | 0.73.0 | yes |
+| `hegemony-steps-jira` | 0.73.0 | yes |
+| `hegemony-steps-servicenow` | 0.73.0 | yes |
+| `hegemony-steps-glpi` | 0.73.0 | yes |
+| `hegemony-steps-git` | 0.73.0 | yes |
+| `hegemony-steps-netconf` | 0.73.0 | yes |
+| `hegemony-steps-gnmi` | 0.73.0 | yes |
+| `hegemony-steps-napalm` | 0.69.1 |  |
+| `hegemony-probe-net` | 0.69.1 |  |
+| `hegemony-transport-netmiko` | 0.72.0 |  |
+| `hegemony-transport-scrapli` | 0.72.0 |  |
+| `hegemony-transport-asyncssh` | 0.72.0 |  |
+| `hegemony-transport-napalm` | 0.72.0 |  |
+
 ## [0.72.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.71.0...v0.72.0) (2026-12-17)
 
 ### Features

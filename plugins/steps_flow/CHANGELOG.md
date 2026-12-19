@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.73.0 (2026-12-19)
+
+### Features
+
+- group step settings and say what an empty box means (13cae1ef)
+
+
 ## 0.69.1 (2026-12-16)
 
 ### Bug fixes

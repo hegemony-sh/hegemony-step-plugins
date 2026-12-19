@@ -5,7 +5,7 @@
 
 [project]
 name = "hegemony-steps-glpi"
-version = "0.72.0"
+version = "0.73.0"
 description = "GLPI step handlers and approval provider for Hegemony (changes, approvals)"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -16,7 +16,7 @@ requires-python = ">=3.11"
 # GLPI steps either.
 dependencies = [
     "hegemony-step-sdk>=1.6,<2",
-    "hegemony-steps-http==0.72.0",
+    "hegemony-steps-http==0.73.0",
     "httpx>=0.27.0",
 ]
 classifiers = [

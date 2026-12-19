@@ -90,7 +90,7 @@ Offline, mirror the providers into your own
 image (`tofu providers mirror providers`) and set Image to it:
 
 ```dockerfile
-FROM ghcr.io/hegemony-sh/opentofu-runner:0.72
+FROM ghcr.io/hegemony-sh/opentofu-runner:0.73
 COPY providers/ /usr/share/tf-providers/
 RUN printf 'provider_installation {\n filesystem_mirror { path = "/usr/share/tf-providers" }\n direct { exclude = ["*/*"] }\n}\n' > /etc/tf-cli.hcl
 ENV TF_CLI_CONFIG_FILE=/etc/tf-cli.hcl
@@ -98,7 +98,7 @@ ENV TF_CLI_CONFIG_FILE=/etc/tf-cli.hcl
 
 ## The Image
 
-OpenTofu runs in `ghcr.io/hegemony-sh/opentofu-runner:0.72` by default:
+OpenTofu runs in `ghcr.io/hegemony-sh/opentofu-runner:0.73` by default:
 OpenTofu 1.12 on Alpine Linux, with git and an SSH client for
 module sources, built from `images/opentofu-runner` in the plugin repository.
 `tofu` is compiled there from the OpenTofu release's source, with Go libraries
@@ -119,7 +119,7 @@ minor release of the plugins, and its changelog names it.
 To choose the OpenTofu series yourself, set **OpenTofu version**: `default`
 (the series above), `1.12` or `1.13`. Each named series is the same image
 built from that OpenTofu release, published as
-`ghcr.io/hegemony-sh/opentofu-runner:0.72-tofu1.13` and so on. A step that
+`ghcr.io/hegemony-sh/opentofu-runner:0.73-tofu1.13` and so on. A step that
 names a series stays on it when a later release of the plugins moves the
 default, and still gets that series' patch releases; a series is withdrawn
 only with a minor release, and a step that names a withdrawn one fails its

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.73.0 (2026-12-19)
+
+### Features
+
+- group step settings and say what an empty box means (13cae1ef)
+
+### Dependencies
+
+- hegemony-steps-http 0.73.0
+
+
 ## 0.72.0 (2026-12-17)
 
 ### Dependencies
