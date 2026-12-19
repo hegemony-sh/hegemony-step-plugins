@@ -81,7 +81,7 @@ class WaitChangeConfig(ServiceNowConnection, ChangeField):
         ),
         json_schema_extra={
             "x_group": "Wait until",
-            "x_empty_text": "Only Max Wait fails the step",
+            "x_empty_text": "No failure states",
             "x_placeholder": "4",
         },
     )

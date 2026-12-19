@@ -232,7 +232,10 @@ marked `x_advanced` fold under **More options**. Two keywords in a field's
 - **`x_empty_text`** says what an empty box means, such as "The step's
   timeout" or "Any status". Give it to an optional setting whose empty value
   does something the box would not show, and keep it under 40 characters.
-  An example placeholder then moves into the setting's help.
+  The editor puts the empty text in the box and shows an `x_placeholder`
+  example in the setting's help ("Example: …"), so keep the placeholder; do
+  not copy it into the description. Describe the empty setting itself, not
+  the whole step: "No failure statuses", not "Only Max Wait fails the step".
 
 ## Wheel granularity
 
