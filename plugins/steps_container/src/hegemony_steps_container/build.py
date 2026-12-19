@@ -552,7 +552,7 @@ class BuildImageConfig(BaseModel):
             "there with the organization's saved login for that registry. Lowercase, "
             "without a tag."
         ),
-        json_schema_extra={"x_placeholder": "tools/netbox-sync"},
+        json_schema_extra={"x_group": "Image", "x_placeholder": "tools/netbox-sync"},
     )
     tags: list[str] = Field(
         default_factory=list,
@@ -562,6 +562,7 @@ class BuildImageConfig(BaseModel):
             "line, e.g. latest or {{ inputs.version }}."
         ),
         json_schema_extra={
+            "x_group": "Image",
             "x_widget": "commands",
             "x_placeholder": "latest\n{{ inputs.version }}",
             "x_rows": 2,
@@ -574,7 +575,11 @@ class BuildImageConfig(BaseModel):
             "Folder among the flow attachments to build from, e.g. images/netbox-sync. Leave "
             "empty for the attachments root. Only the files under it are sent to the build."
         ),
-        json_schema_extra={"x_placeholder": "images/netbox-sync"},
+        json_schema_extra={
+            "x_group": "Build",
+            "x_empty_text": "The attachments root",
+            "x_placeholder": "images/netbox-sync",
+        },
     )
     sources: list[dict[str, Any]] | None = Field(
         default=None,
@@ -592,7 +597,7 @@ class BuildImageConfig(BaseModel):
         default="Dockerfile",
         title="Dockerfile",
         description="Path of the Dockerfile inside the build context folder.",
-        json_schema_extra={"x_placeholder": "Dockerfile"},
+        json_schema_extra={"x_group": "Build", "x_placeholder": "Dockerfile"},
     )
     cache_base_images: bool = Field(
         default=True,
@@ -607,6 +612,7 @@ class BuildImageConfig(BaseModel):
             "registries every time. No effect when the platform runs no registry, or when "
             "the build targets another platform."
         ),
+        json_schema_extra={"x_group": "Build"},
     )
     build_args: dict[str, str] = Field(
         default_factory=dict,
@@ -617,6 +623,7 @@ class BuildImageConfig(BaseModel):
             "image's history: put credentials in Build secrets instead."
         ),
         json_schema_extra={
+            "x_group": "Build",
             "x_widget": "env-vars",
             "x_placeholder": "VERSION={{ inputs.version }}",
             "x_rows": 2,
@@ -634,6 +641,7 @@ class BuildImageConfig(BaseModel):
             "the log."
         ),
         json_schema_extra={
+            "x_group": "Build",
             "x_widget": "env-vars",
             "x_placeholder": "pypi_token=vault://orgs/acme/secrets/pypi/token",
             "x_rows": 2,
@@ -653,7 +661,11 @@ class BuildImageConfig(BaseModel):
             "Platform to build for, e.g. linux/arm64. Leave empty for the sandbox's own. "
             "Another architecture needs emulation (QEMU) registered on the sandbox host."
         ),
-        json_schema_extra={"x_placeholder": "linux/amd64", "x_advanced": True},
+        json_schema_extra={
+            "x_empty_text": "The sandbox's own platform",
+            "x_placeholder": "linux/amd64",
+            "x_advanced": True,
+        },
     )
     labels: dict[str, str] = Field(
         default_factory=dict,

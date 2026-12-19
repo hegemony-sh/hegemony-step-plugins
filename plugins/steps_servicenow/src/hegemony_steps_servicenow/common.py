@@ -55,7 +55,10 @@ class ChangeField(BaseModel):
             "sys_id, such as {{ steps.change.output.sys_id }}: a number can be shared by "
             "more than one change, and then the step fails."
         ),
-        json_schema_extra={"x_placeholder": "{{ steps.change.output.sys_id }}"},
+        json_schema_extra={
+            "x_group": "Change",
+            "x_placeholder": "{{ steps.change.output.sys_id }}",
+        },
     )
 
 

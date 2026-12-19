@@ -82,7 +82,7 @@ class WaitReachableConfig(BaseModel):
             "stability window. Defaults to 300. The step's timeout is raised "
             "to cover it."
         ),
-        json_schema_extra={"x_legacy_keys": ["max_wait"]},
+        json_schema_extra={"x_group": "Timing", "x_legacy_keys": ["max_wait"]},
     )
     stable_seconds: int = Field(
         default=30,
@@ -94,6 +94,7 @@ class WaitReachableConfig(BaseModel):
             "(sec). A target that goes unreachable restarts its window from "
             "zero. Defaults to 30."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
     poll_interval_seconds: int = Field(
         default=5,
@@ -103,7 +104,10 @@ class WaitReachableConfig(BaseModel):
         validation_alias=AliasChoices("poll_interval_seconds", "poll_interval", "check_interval"),
         title="Poll Interval (sec)",
         description="Seconds to wait between reachability polls. Defaults to 5.",
-        json_schema_extra={"x_legacy_keys": ["poll_interval", "check_interval"]},
+        json_schema_extra={
+            "x_group": "Timing",
+            "x_legacy_keys": ["poll_interval", "check_interval"],
+        },
     )
     connect_timeout_seconds: int = Field(
         default=5,
@@ -117,7 +121,7 @@ class WaitReachableConfig(BaseModel):
             "does not answer in time counts as unreachable for that poll. "
             "Defaults to 5."
         ),
-        json_schema_extra={"x_legacy_keys": ["connect_timeout"]},
+        json_schema_extra={"x_group": "Timing", "x_legacy_keys": ["connect_timeout"]},
     )
     url_path: str = Field(
         default="",

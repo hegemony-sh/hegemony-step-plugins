@@ -79,24 +79,29 @@ class CreateChangeConfig(ServiceNowConnection):
             "The change request's one-line title, at most 160 characters. May use "
             "templates such as Upgrade {{ inputs.site }}."
         ),
-        json_schema_extra={"x_placeholder": "Upgrade {{ inputs.site }}", "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Change",
+            "x_placeholder": "Upgrade {{ inputs.site }}",
+            "x_col_span": 2,
+        },
     )
     description: str = Field(
         default="",
         title="Description",
         description="The change request's description, as plain text. May use templates.",
-        json_schema_extra={"x_rows": 6, "x_col_span": 2},
+        json_schema_extra={"x_group": "Change", "x_rows": 6, "x_col_span": 2},
     )
     type: Literal["normal", "standard", "emergency"] = Field(
         default="normal",
         title="Type",
         description="The change's type: normal (the default), standard or emergency.",
         json_schema_extra={
+            "x_group": "Change",
             "x_option_labels": {
                 "normal": "Normal",
                 "standard": "Standard",
                 "emergency": "Emergency",
-            }
+            },
         },
     )
     assignment_group: str = Field(
@@ -107,7 +112,11 @@ class CreateChangeConfig(ServiceNowConnection):
             "sys_id. Empty leaves it unset. A name ServiceNow cannot match is kept as "
             "written, without a group, so prefer the sys_id."
         ),
-        json_schema_extra={"x_placeholder": "Network"},
+        json_schema_extra={
+            "x_group": "Change",
+            "x_empty_text": "Not set",
+            "x_placeholder": "Network",
+        },
     )
     cmdb_ci: str = Field(
         default="",
@@ -116,7 +125,11 @@ class CreateChangeConfig(ServiceNowConnection):
             "The configuration item the change is about: its name or sys_id. Empty "
             "leaves it unset. May use templates such as {{ device.name }}."
         ),
-        json_schema_extra={"x_placeholder": "core-1"},
+        json_schema_extra={
+            "x_group": "Change",
+            "x_empty_text": "Not set",
+            "x_placeholder": "core-1",
+        },
     )
     start_date: str = Field(
         default="",
@@ -125,7 +138,11 @@ class CreateChangeConfig(ServiceNowConnection):
             "When the change is planned to start: 2026-12-20 01:00:00 (UTC) or ISO 8601 "
             "with an offset, such as 2026-12-20T02:00:00+01:00. Empty leaves it unset."
         ),
-        json_schema_extra={"x_placeholder": "2026-12-20 01:00:00"},
+        json_schema_extra={
+            "x_group": "Schedule",
+            "x_empty_text": "Not set",
+            "x_placeholder": "2026-12-20 01:00:00",
+        },
     )
     end_date: str = Field(
         default="",
@@ -134,7 +151,11 @@ class CreateChangeConfig(ServiceNowConnection):
             "When the change is planned to end, in the form of Planned Start. Empty leaves "
             "it unset."
         ),
-        json_schema_extra={"x_placeholder": "2026-12-20 03:00:00"},
+        json_schema_extra={
+            "x_group": "Schedule",
+            "x_empty_text": "Not set",
+            "x_placeholder": "2026-12-20 03:00:00",
+        },
     )
     fields: dict[str, Any] = Field(
         default_factory=dict,

@@ -133,6 +133,7 @@ class GnmiSetConfig(GnmiConnectionConfig):
         title="Delete (one path per line)",
         description="Paths to delete, one per line. Applied first.",
         json_schema_extra={
+            "x_group": "Change",
             "x_widget": "commands",
             "x_rows": 2,
             "x_col_span": 2,
@@ -148,6 +149,7 @@ class GnmiSetConfig(GnmiConnectionConfig):
             "deletes."
         ),
         json_schema_extra={
+            "x_group": "Change",
             "x_widget": "commands",
             "x_rows": 3,
             "x_col_span": 2,
@@ -163,6 +165,7 @@ class GnmiSetConfig(GnmiConnectionConfig):
             "template is written {{ inputs.x | tojson }}. Applied last."
         ),
         json_schema_extra={
+            "x_group": "Change",
             "x_widget": "commands",
             "x_rows": 4,
             "x_col_span": 2,
@@ -188,6 +191,7 @@ class GnmiSetConfig(GnmiConnectionConfig):
             "stop: nothing is changed. gNMI has no device-side check of a change, so a dry "
             "run cannot tell whether the device would accept it."
         ),
+        json_schema_extra={"x_group": "Commit"},
     )
     commit_mode: CommitMode = Field(
         default="direct",
@@ -202,11 +206,12 @@ class GnmiSetConfig(GnmiConnectionConfig):
             "directly."
         ),
         json_schema_extra={
+            "x_group": "Commit",
             "x_option_labels": {
                 "direct": "Commit directly",
                 "check": "Confirm in this step",
                 "later": "Confirm in a later step",
-            }
+            },
         },
     )
     confirm_timeout_seconds: int = Field(
@@ -218,7 +223,10 @@ class GnmiSetConfig(GnmiConnectionConfig):
             "How long the device waits for the confirmation before it restores the previous "
             "configuration (30-86400). Defaults to 600."
         ),
-        json_schema_extra={"x_hide_when": {"field": "commit_mode", "value": "direct"}},
+        json_schema_extra={
+            "x_group": "Commit",
+            "x_hide_when": {"field": "commit_mode", "value": "direct"},
+        },
     )
     read_back: bool = Field(
         default=True,

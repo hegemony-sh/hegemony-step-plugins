@@ -72,7 +72,11 @@ class WaitForFields(BaseModel):
             "output. It may match anywhere; anchor it with ^ and $ for a whole "
             "line with Scope 'Any line'. Start it with (?i) to ignore case."
         ),
-        json_schema_extra={"x_placeholder": r"Install state:\s+COMMITTED", "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Wait until",
+            "x_placeholder": r"Install state:\s+COMMITTED",
+            "x_col_span": 2,
+        },
     )
     until: Literal["matches", "not_matches"] = Field(
         default="matches",
@@ -83,7 +87,8 @@ class WaitForFields(BaseModel):
             "that fails never counts, in either mode. Defaults to Matches."
         ),
         json_schema_extra={
-            "x_option_labels": {"matches": "Matches", "not_matches": "Does not match"}
+            "x_group": "Wait until",
+            "x_option_labels": {"matches": "Matches", "not_matches": "Does not match"},
         },
     )
     match_scope: Literal["output", "lines"] = Field(
@@ -94,7 +99,10 @@ class WaitForFields(BaseModel):
             "span lines. 'Any line' searches each line on its own and counts a "
             "match in any of them. Defaults to Whole output."
         ),
-        json_schema_extra={"x_option_labels": {"output": "Whole output", "lines": "Any line"}},
+        json_schema_extra={
+            "x_group": "Wait until",
+            "x_option_labels": {"output": "Whole output", "lines": "Any line"},
+        },
     )
     poll_interval_seconds: int = Field(
         default=10,
@@ -106,6 +114,7 @@ class WaitForFields(BaseModel):
             "device that cannot be reached is tried again at the same pace. "
             "Defaults to 10."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
     max_wait_seconds: int = Field(
         default=600,
@@ -118,6 +127,7 @@ class WaitForFields(BaseModel):
             "be reached counts against it. Defaults to 600. The step's "
             "timeout is raised to cover it."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
     stable_polls: int = Field(
         default=1,
@@ -130,6 +140,7 @@ class WaitForFields(BaseModel):
             "fails, or cannot reach the device starts the count again. "
             "Defaults to 1."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
     connect_timeout_seconds: int = Field(
         default=10,
@@ -140,6 +151,7 @@ class WaitForFields(BaseModel):
             "Time limit for each login to a device, in seconds. A login that "
             "runs out is tried again at the next poll. Defaults to 10."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
     command_timeout_seconds: int = Field(
         default=30,
@@ -151,6 +163,7 @@ class WaitForFields(BaseModel):
             "out counts as a lost session: the step logs in again at the "
             "next poll. Defaults to 30."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
     max_parallel_devices: int = Field(
         default=10,

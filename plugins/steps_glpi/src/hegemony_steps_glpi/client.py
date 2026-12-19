@@ -146,7 +146,11 @@ class GlpiConnection(BaseModel):
             "https://example.com/glpi, without /apirest.php. Change links in the "
             "output are built from it. May use templates such as {{ vars.GLPI.url }}."
         ),
-        json_schema_extra={"x_placeholder": "https://glpi.example.com", "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Connection",
+            "x_placeholder": "https://glpi.example.com",
+            "x_col_span": 2,
+        },
     )
     auth_type: Literal["user_token", "basic"] = Field(
         default="user_token",
@@ -157,10 +161,11 @@ class GlpiConnection(BaseModel):
             "own. Basic sends a GLPI user's login and password."
         ),
         json_schema_extra={
+            "x_group": "Connection",
             "x_option_labels": {
                 "user_token": "User API token",
                 "basic": "Basic (login and password)",
-            }
+            },
         },
     )
     username: str = Field(
@@ -168,6 +173,7 @@ class GlpiConnection(BaseModel):
         title="Login",
         description="For Basic: the GLPI user's login. May use templates.",
         json_schema_extra={
+            "x_group": "Connection",
             "x_placeholder": "hegemony",
             "x_show_when": {"field": "auth_type", "value": "basic"},
         },
@@ -183,6 +189,7 @@ class GlpiConnection(BaseModel):
             "user a profile with only the rights the flow needs on changes."
         ),
         json_schema_extra={
+            "x_group": "Connection",
             "x_placeholder": "vault://orgs/acme/secrets/glpi/user_token",
             "x_col_span": 2,
         },
@@ -196,6 +203,8 @@ class GlpiConnection(BaseModel):
             "literal text. Empty when that API client has none."
         ),
         json_schema_extra={
+            "x_group": "Connection",
+            "x_empty_text": "No app token",
             "x_placeholder": "vault://orgs/acme/secrets/glpi/app_token",
             "x_col_span": 2,
         },
@@ -210,7 +219,11 @@ class GlpiConnection(BaseModel):
             "root entity), with the entities below it. A new change is created in it. "
             "Empty uses the user's default entity, as GLPI does at login."
         ),
-        json_schema_extra={"x_placeholder": "0", "x_advanced": True},
+        json_schema_extra={
+            "x_empty_text": "The user's default entity",
+            "x_placeholder": "0",
+            "x_advanced": True,
+        },
     )
     allow_insecure_auth: bool = Field(
         default=False,
@@ -242,6 +255,7 @@ class GlpiConnection(BaseModel):
             "Ignored when Verify TLS certificate is off."
         ),
         json_schema_extra={
+            "x_empty_text": "Public CAs and the organization's",
             "x_placeholder": "-----BEGIN CERTIFICATE-----",
             "x_show_when": {"field": "verify_tls", "value": True},
             "x_rows": 4,
@@ -258,7 +272,7 @@ class GlpiConnection(BaseModel):
             "Time limit for each request to GLPI, in seconds: connecting, sending and "
             "reading the whole response. Each retry gets its own. Defaults to 30; 1 to 120."
         ),
-        json_schema_extra={"x_advanced": True},
+        json_schema_extra={"x_group": "Timing", "x_advanced": True},
     )
 
 

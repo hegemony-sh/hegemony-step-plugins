@@ -71,6 +71,7 @@ class AssertConfig(BaseModel):
         title="Evidence Step",
         description="Only netcli.collect_evidence steps shown",
         json_schema_extra={
+            "x_group": "Evidence",
             "x_widget": "step-select",
             "x_step_handler_filter": "netcli.collect_evidence",
             "x_placeholder": "Select evidence step...",
@@ -88,6 +89,7 @@ class AssertConfig(BaseModel):
             "not a number. Defaults to Contains."
         ),
         json_schema_extra={
+            "x_group": "Check",
             "x_option_labels": {
                 "contains": "Contains",
                 "not_contains": "Does Not Contain",
@@ -99,7 +101,7 @@ class AssertConfig(BaseModel):
                 "lt": "Less Than (<)",
                 "ge": "Greater or Equal (>=)",
                 "le": "Less or Equal (<=)",
-            }
+            },
         },
     )
     match_scope: Literal["output", "lines"] = Field(
@@ -111,10 +113,11 @@ class AssertConfig(BaseModel):
             "(e.g. every OSPF neighbor row must contain 'Full')."
         ),
         json_schema_extra={
+            "x_group": "Check",
             "x_option_labels": {
                 "output": "Whole output",
                 "lines": "Every line",
-            }
+            },
         },
     )
     line_filter: str = Field(
@@ -126,6 +129,8 @@ class AssertConfig(BaseModel):
             "non-empty line."
         ),
         json_schema_extra={
+            "x_group": "Check",
+            "x_empty_text": "Every non-empty line",
             "x_placeholder": "Regex selecting the lines to assert",
             "x_col_span": 2,
         },
@@ -138,6 +143,7 @@ class AssertConfig(BaseModel):
             "With 'Every line' scope: fail unless at least this many lines "
             "were selected — an empty selection must not pass vacuously."
         ),
+        json_schema_extra={"x_group": "Check"},
     )
     extract: str = Field(
         default="",
@@ -151,6 +157,8 @@ class AssertConfig(BaseModel):
             "content."
         ),
         json_schema_extra={
+            "x_group": "Check",
+            "x_empty_text": "The whole content",
             "x_placeholder": "([0-9]+) bytes free",
             "x_col_span": 2,
         },
@@ -160,6 +168,7 @@ class AssertConfig(BaseModel):
         title="Evidence Output",
         description="Choose a target and command from the selected evidence step.",
         json_schema_extra={
+            "x_group": "Evidence",
             "x_widget": "evidence-output-select",
             "x_widget_role": "target",
             "x_col_span": 2,
@@ -175,7 +184,11 @@ class AssertConfig(BaseModel):
             "artifact the evidence step stored for that device and this "
             "command."
         ),
-        json_schema_extra={"x_widget": "evidence-output-select", "x_widget_role": "command"},
+        json_schema_extra={
+            "x_group": "Evidence",
+            "x_widget": "evidence-output-select",
+            "x_widget_role": "command",
+        },
     )
     expected: str = Field(
         default="",
@@ -185,7 +198,11 @@ class AssertConfig(BaseModel):
             "the contains and equality operators, a regular expression for the "
             "regex operators, or a number for the ordering operators."
         ),
-        json_schema_extra={"x_placeholder": "Expected value or regex pattern", "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Check",
+            "x_placeholder": "Expected value or regex pattern",
+            "x_col_span": 2,
+        },
     )
     message: str = Field(
         default="",
@@ -197,6 +214,8 @@ class AssertConfig(BaseModel):
             "operator and expected value."
         ),
         json_schema_extra={
+            "x_group": "Check",
+            "x_empty_text": "A message naming the check",
             "x_placeholder": "e.g., IOS-XE version must be 17.9 or higher",
             "x_col_span": 2,
         },

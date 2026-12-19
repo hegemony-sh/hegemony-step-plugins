@@ -193,7 +193,10 @@ class ShellFileDownloadConfig(SshSecurityConfig):
         default="",
         title="Destination Filename",
         description="File name on the host. Leave empty to keep the stored file's name.",
-        json_schema_extra={"x_placeholder": "app-release-1.4.2.tar.gz"},
+        json_schema_extra={
+            "x_empty_text": "The stored file's name",
+            "x_placeholder": "app-release-1.4.2.tar.gz",
+        },
     )
     verify_checksum: bool = Field(
         default=True,
