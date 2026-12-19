@@ -792,11 +792,12 @@ def test_empty_text_says_what_an_empty_box_means() -> None:
         "Empty: the step's timeout": "The step's timeout",
         "Empty trusts the public authorities": "Public CAs and the organization's",
     }
-    checked = 0
+    checked = dict.fromkeys(expected, 0)
     for cls in MODELLED:
         for name, field in _model(cls).model_fields.items():
             for phrase, text in expected.items():
                 if phrase in (field.description or ""):
                     assert _extra(field).get("x_empty_text") == text, f"{cls.handler_id}.{name}"
-                    checked += 1
-    assert checked > 0
+                    checked[phrase] += 1
+    # Each phrase must still match a setting, or its check has gone quiet.
+    assert all(checked.values()), checked
