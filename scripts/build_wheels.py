@@ -30,6 +30,7 @@ POSIX_MAGIC = b"ustar\x0000"
 def non_pax_entries(sdist: Path) -> list[str]:
     """Name every entry of a gzipped tar whose header is not POSIX ustar or pax."""
     found: list[str] = []
+    pax_size: int | None = None
     with gzip.open(sdist, "rb") as stream:
         while len(header := stream.read(BLOCK)) == BLOCK and header.strip(b"\0"):
             name = header[:100].rstrip(b"\0").decode("utf-8", "replace") or "<unnamed>"
@@ -40,8 +41,36 @@ def non_pax_entries(sdist: Path) -> list[str]:
                 # listed and its data cannot be skipped reliably.
                 break
             size = int(header[124:136].strip(b"\0 ") or b"0", 8)
-            stream.seek(stream.tell() + -(-size // BLOCK) * BLOCK)
+            padded = -(-size // BLOCK) * BLOCK
+            if header[156:157] == b"x":
+                # A pax extended header: its records apply to the next entry,
+                # and a size record there overrides that entry's header size.
+                pax_size = _pax_size(stream.read(size))
+                stream.seek(stream.tell() + padded - size)
+                continue
+            if pax_size is not None:
+                size, pax_size = pax_size, None
+                padded = -(-size // BLOCK) * BLOCK
+            stream.seek(stream.tell() + padded)
     return found
+
+
+def _pax_size(records: bytes) -> int | None:
+    """Return the size record of a pax extended header, if it has one.
+
+    Each record is "<length> <key>=<value>\\n", where length counts the whole record.
+    """
+    pos = 0
+    while pos < len(records):
+        length_field, _, rest = records[pos:].partition(b" ")
+        length = int(length_field)
+        if length <= len(length_field):
+            raise ValueError(f"malformed pax record at byte {pos}")
+        key, _, value = rest[: length - len(length_field) - 1].rstrip(b"\n").partition(b"=")
+        if key == b"size":
+            return int(value)
+        pos += length
+    return None
 
 
 def sdist_format_failures(dist: Path) -> list[str]:

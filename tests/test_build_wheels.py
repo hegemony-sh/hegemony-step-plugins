@@ -12,6 +12,7 @@ each format, so the check is tested against the real header layouts.
 
 from __future__ import annotations
 
+import gzip
 import importlib.util
 import io
 import sys
@@ -61,6 +62,28 @@ def test_pax_and_plain_ustar_sdists_pass(tmp_path: Path) -> None:
 
     assert build_wheels.non_pax_entries(pax) == []
     assert build_wheels.non_pax_entries(ustar) == []
+
+
+def test_a_pax_size_record_overrides_the_header_size(tmp_path: Path) -> None:
+    # Above the octal size limit (8 GiB) uv_build puts the size in a pax record
+    # and zero in the header. Without the record, the file data would be read
+    # as the next header.
+    build_wheels = _build_wheels()
+    data = b"x" * 700
+    info = tarfile.TarInfo("pkg-1.0/big.bin")
+    info.size = len(data)
+    info.pax_headers = {"size": str(len(data))}
+    headers = bytearray(info.tobuf(tarfile.PAX_FORMAT))
+    member = headers[-512:]
+    member[124:136] = b"0" * 11 + b"\0"
+    member[148:156] = b" " * 8
+    member[148:156] = b"%06o\0 " % sum(member)
+    headers[-512:] = member
+    raw = bytes(headers) + data + b"\0" * (-len(data) % 512) + b"\0" * 1024
+    sdist = tmp_path / "pkg-1.0.tar.gz"
+    sdist.write_bytes(gzip.compress(raw))
+
+    assert build_wheels.non_pax_entries(sdist) == []
 
 
 def test_the_failures_name_only_the_sdists_in_gnu_format(tmp_path: Path) -> None:
