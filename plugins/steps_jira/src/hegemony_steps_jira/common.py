@@ -46,7 +46,7 @@ class IssueKeyField(BaseModel):
             "Key of the issue, such as HAPPR-12. May use templates such as "
             "{{ steps.ticket.output.key }}."
         ),
-        json_schema_extra={"x_placeholder": "{{ steps.ticket.output.key }}"},
+        json_schema_extra={"x_group": "Issue", "x_placeholder": "{{ steps.ticket.output.key }}"},
     )
 
 

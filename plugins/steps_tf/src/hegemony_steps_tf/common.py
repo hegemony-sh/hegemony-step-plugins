@@ -85,7 +85,7 @@ LockTimeout = Annotated[
 #: write the run's shared workspace, and have a POSIX sh with ``timeout``.
 #: tf.plan records the image's digest and tf.apply runs that.
 DEFAULT_IMAGES: dict[str, str] = {
-    "opentofu": "ghcr.io/hegemony-sh/opentofu-runner:0.72",
+    "opentofu": "ghcr.io/hegemony-sh/opentofu-runner:0.73",
     "terraform": "hashicorp/terraform:1.16.4",
 }
 BINARIES: dict[str, str] = {"opentofu": "tofu", "terraform": "terraform"}
@@ -181,6 +181,7 @@ class TfContainerConfig(ContainerExecutionConfig):
             "never appear in the container's metadata."
         ),
         json_schema_extra={
+            "x_group": "Variables",
             "x_widget": "env-vars",
             "x_placeholder": "AWS_SECRET_ACCESS_KEY=vault://orgs/acme/secrets/aws/secret-key",
             "x_rows": 2,

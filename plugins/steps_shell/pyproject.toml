@@ -5,7 +5,7 @@
 
 [project]
 name = "hegemony-steps-shell"
-version = "0.71.0"
+version = "0.73.0"
 description = "Remote shell execution step handlers for Hegemony (Linux/Unix hosts; WinRM planned)"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -38,7 +38,7 @@ Changelog = "https://github.com/hegemony-sh/hegemony-step-plugins/blob/main/CHAN
 shell = "hegemony_steps_shell:register"
 
 [build-system]
-requires = ["uv_build>=0.9,<0.12"]
+requires = ["uv_build>=0.13,<0.15"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]

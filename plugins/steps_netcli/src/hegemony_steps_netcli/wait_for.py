@@ -51,7 +51,11 @@ class _CommandField(BaseModel):
             "summary'. Its output is checked against Pattern. Use {{ variable }} "
             "syntax for flow inputs."
         ),
-        json_schema_extra={"x_placeholder": "show install summary", "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Command",
+            "x_placeholder": "show install summary",
+            "x_col_span": 2,
+        },
     )
 
     @field_validator("command")

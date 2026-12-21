@@ -12,7 +12,7 @@ license = "AGPL-3.0-or-later"
 license-files = ["LICENSE-*.txt"]
 requires-python = ">=3.11"
 dependencies = [
-    "hegemony-step-sdk==1.6.0",
+    "hegemony-step-sdk==1.6.1",
     "hegemony-transport-support==0.72.0",
     # asyncssh extra: already the platform's SSH library. The default "system"
     # transport shells out to a local ssh binary (not in worker images), and the
@@ -45,7 +45,7 @@ Changelog = "https://github.com/hegemony-sh/hegemony-step-plugins/blob/main/CHAN
 "scrapli" = "hegemony_transport_scrapli:register"
 
 [build-system]
-requires = ["uv_build>=0.9,<0.12"]
+requires = ["uv_build>=0.13,<0.15"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]

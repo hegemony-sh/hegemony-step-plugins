@@ -59,7 +59,7 @@ HANDLER_ID = "git.commit"
 
 #: The step's default image: Alpine with git and the CA bundle, built from
 #: images/git-runner and published by the Images workflow for every release.
-DEFAULT_IMAGE = "ghcr.io/hegemony-sh/git-runner:0.72"
+DEFAULT_IMAGE = "ghcr.io/hegemony-sh/git-runner:0.73"
 
 #: Where the step's own files live in the container.
 GIT_ROOT = "/hegemony/git"
@@ -226,6 +226,7 @@ class GitCommitConfig(ContainerExecutionConfig):
             "policy must allow the step to reach it."
         ),
         json_schema_extra={
+            "x_group": "Repository",
             "x_placeholder": "https://git.example.com/netops/backups.git",
             "x_col_span": 2,
         },
@@ -234,7 +235,7 @@ class GitCommitConfig(ContainerExecutionConfig):
         default="main",
         title="Branch",
         description="The branch to commit to. Defaults to main.",
-        json_schema_extra={"x_placeholder": "main"},
+        json_schema_extra={"x_group": "Repository", "x_placeholder": "main"},
     )
     create_branch: bool = Field(
         default=False,
@@ -244,6 +245,7 @@ class GitCommitConfig(ContainerExecutionConfig):
             "an empty repository). It starts empty, holding only this step's files. Off: "
             "a missing branch fails the step."
         ),
+        json_schema_extra={"x_group": "Repository"},
     )
     username: str = Field(
         default="",
@@ -253,7 +255,7 @@ class GitCommitConfig(ContainerExecutionConfig):
             "{{ secret('...') }} template. With a token, any name the server accepts "
             "(GitHub takes x-access-token)."
         ),
-        json_schema_extra={"x_placeholder": "backup-bot"},
+        json_schema_extra={"x_group": "Repository", "x_placeholder": "backup-bot"},
     )
     password: str = Field(
         default="",
@@ -264,6 +266,8 @@ class GitCommitConfig(ContainerExecutionConfig):
             "value written in clear is refused. Empty: no login."
         ),
         json_schema_extra={
+            "x_group": "Repository",
+            "x_empty_text": "No login",
             "x_placeholder": "vault://orgs/acme/secrets/git/token",
             "x_col_span": 2,
         },
@@ -276,7 +280,11 @@ class GitCommitConfig(ContainerExecutionConfig):
             "netcli.collect_evidence step. Its newest artifact per device and command is "
             "written; failed captures are skipped."
         ),
-        json_schema_extra={"x_widget": "step-select", "x_placeholder": "Select a step..."},
+        json_schema_extra={
+            "x_group": "Content",
+            "x_widget": "step-select",
+            "x_placeholder": "Select a step...",
+        },
     )
     path_template: str = Field(
         default=DEFAULT_PATH_TEMPLATE,
@@ -287,7 +295,11 @@ class GitCommitConfig(ContainerExecutionConfig):
             "evidence step's id, each made safe for a file name. Defaults to "
             "{device}/{command}.txt."
         ),
-        json_schema_extra={"x_placeholder": "configs/{device}.cfg", "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Content",
+            "x_placeholder": "configs/{device}.cfg",
+            "x_col_span": 2,
+        },
     )
     commit_message: str = Field(
         default="",
@@ -296,7 +308,12 @@ class GitCommitConfig(ContainerExecutionConfig):
             "The commit's message. Empty: 'Hegemony: <flow> run <run id>'. Templates "
             "such as {{ run_id }} are filled in."
         ),
-        json_schema_extra={"x_widget": "textarea", "x_rows": 3, "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Content",
+            "x_widget": "textarea",
+            "x_rows": 3,
+            "x_col_span": 2,
+        },
     )
     author_name: str = Field(
         default="Hegemony",

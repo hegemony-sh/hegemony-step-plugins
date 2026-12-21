@@ -45,7 +45,7 @@ class GetIssueConfig(JiraConnection, IssueKeyField):
             "customfield_10010; later steps read steps.<id>.output.fields.<field>. "
             "Summary, status, assignee and labels are always read."
         ),
-        json_schema_extra={"x_placeholder": "priority"},
+        json_schema_extra={"x_group": "Issue", "x_placeholder": "priority"},
     )
     require_status: list[str] = Field(
         default_factory=list,
@@ -54,7 +54,11 @@ class GetIssueConfig(JiraConnection, IssueKeyField):
             "Statuses the issue must be in, case ignored, such as Approved; the step "
             "fails when it is in any other. Empty only reads the issue."
         ),
-        json_schema_extra={"x_placeholder": "Approved"},
+        json_schema_extra={
+            "x_group": "Require",
+            "x_empty_text": "Any status",
+            "x_placeholder": "Approved",
+        },
     )
 
 

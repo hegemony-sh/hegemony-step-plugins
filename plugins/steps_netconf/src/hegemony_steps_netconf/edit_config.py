@@ -77,6 +77,7 @@ class ChangeSettings(NetconfConnectionConfig):
             "Apply the change to the candidate, show the diff and validate it, then discard "
             "it: nothing is committed. Needs the candidate datastore."
         ),
+        json_schema_extra={"x_group": "Commit"},
     )
     commit_mode: Literal["check", "later", "direct"] = Field(
         default="check",
@@ -89,11 +90,12 @@ class ChangeSettings(NetconfConnectionConfig):
             "Commit directly: a plain commit. Defaults to confirm in this step."
         ),
         json_schema_extra={
+            "x_group": "Commit",
             "x_option_labels": {
                 "check": "Confirm in this step",
                 "later": "Confirm in a later step",
                 "direct": "Commit directly",
-            }
+            },
         },
     )
     confirm_timeout_seconds: int = Field(
@@ -105,7 +107,10 @@ class ChangeSettings(NetconfConnectionConfig):
             "How long the device waits for the confirmation before it restores the previous "
             "configuration (30-86400). Defaults to 600."
         ),
-        json_schema_extra={"x_hide_when": {"field": "commit_mode", "value": "direct"}},
+        json_schema_extra={
+            "x_group": "Commit",
+            "x_hide_when": {"field": "commit_mode", "value": "direct"},
+        },
     )
     validate_candidate: bool = Field(
         default=True,
@@ -124,6 +129,7 @@ class ChangeSettings(NetconfConnectionConfig):
             "has a startup datastore, else Cisco's save-config RPC. A pending commit is saved "
             "by the netconf.commit step that confirms it, whatever that step's own setting."
         ),
+        json_schema_extra={"x_group": "Commit"},
     )
     max_parallel_devices: int = max_parallel_field(1)
 
@@ -150,6 +156,7 @@ class NetconfEditConfig(ChangeSettings):
             "a value holding < or & cannot add or end elements."
         ),
         json_schema_extra={
+            "x_group": "Change",
             "x_widget": "textarea",
             "x_rows": 12,
             "x_col_span": 2,
@@ -168,6 +175,7 @@ class NetconfEditConfig(ChangeSettings):
             "model it replaces that model's configuration. None applies only the nodes "
             "with an explicit operation attribute. Defaults to merge."
         ),
+        json_schema_extra={"x_group": "Change"},
     )
     target: Literal["auto", "candidate", "running"] = Field(
         default="auto",

@@ -69,7 +69,7 @@ class ConnectivityMonitorConfig(BaseModel):
             "Time between successive samples, in milliseconds. Defaults to "
             "5000 (one sample every five seconds); minimum 100."
         ),
-        json_schema_extra={"x_step": 100},
+        json_schema_extra={"x_group": "Timing", "x_step": 100},
     )
     schedule_mode: Literal["count", "duration", "until_join"] = Field(
         default="count",
@@ -81,11 +81,12 @@ class ConnectivityMonitorConfig(BaseModel):
             "Defaults to a fixed count."
         ),
         json_schema_extra={
+            "x_group": "Timing",
             "x_option_labels": {
                 "count": "Fixed Count",
                 "duration": "Duration",
                 "until_join": "Until Join",
-            }
+            },
         },
     )
     count: int = Field(
@@ -97,7 +98,10 @@ class ConnectivityMonitorConfig(BaseModel):
             "Only used when Schedule Mode is Fixed Count. Defaults to 10; "
             "minimum 1."
         ),
-        json_schema_extra={"x_show_when": {"field": "schedule_mode", "value": "count"}},
+        json_schema_extra={
+            "x_group": "Timing",
+            "x_show_when": {"field": "schedule_mode", "value": "count"},
+        },
     )
     duration_seconds: int = Field(
         default=60,
@@ -111,6 +115,7 @@ class ConnectivityMonitorConfig(BaseModel):
             "Defaults to 60; minimum 1."
         ),
         json_schema_extra={
+            "x_group": "Timing",
             "x_show_when": {"field": "schedule_mode", "value": "duration"},
             "x_legacy_keys": ["duration_sec"],
         },
@@ -126,7 +131,7 @@ class ConnectivityMonitorConfig(BaseModel):
             "an answer before giving up on that sample. Defaults to 10; "
             "minimum 1."
         ),
-        json_schema_extra={"x_legacy_keys": ["timeout_sec"]},
+        json_schema_extra={"x_group": "Timing", "x_legacy_keys": ["timeout_sec"]},
     )
     url_path: str = Field(
         default="",

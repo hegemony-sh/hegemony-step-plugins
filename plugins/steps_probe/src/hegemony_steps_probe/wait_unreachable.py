@@ -61,6 +61,7 @@ class WaitUnreachableConfig(WaitReachableConfig):
             "Down For (sec). Defaults to 300. The step's timeout is raised to "
             "cover it."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
     stable_seconds: int = Field(
         default=10,
@@ -72,6 +73,7 @@ class WaitUnreachableConfig(WaitReachableConfig):
             "shorter than Max Wait (sec). 0 counts the first failed poll. A "
             "target that answers again restarts its count. Defaults to 10."
         ),
+        json_schema_extra={"x_group": "Timing"},
     )
 
     @model_validator(mode="after")

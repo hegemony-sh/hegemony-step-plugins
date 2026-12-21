@@ -60,7 +60,11 @@ class _CommandFields(BaseModel):
             "code never counts as met. A {{ }} value must end with | quote and "
             "stand outside quotes, as in shell.execute."
         ),
-        json_schema_extra={"x_placeholder": "systemctl is-active nginx", "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Command",
+            "x_placeholder": "systemctl is-active nginx",
+            "x_col_span": 2,
+        },
     )
 
     @field_validator("command")
@@ -74,7 +78,7 @@ class _CommandFields(BaseModel):
         default="default",
         title="Interpreter",
         description="How the command is wrapped on the remote host, as in shell.execute",
-        json_schema_extra={"x_option_labels": INTERPRETER_LABELS},
+        json_schema_extra={"x_group": "Command", "x_option_labels": INTERPRETER_LABELS},
     )
 
 

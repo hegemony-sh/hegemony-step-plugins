@@ -66,7 +66,7 @@ class CreateIssueConfig(JiraConnection):
         min_length=1,
         title="Project Key",
         description="Key of the Jira project the issue goes to, such as NET. May use templates.",
-        json_schema_extra={"x_placeholder": "NET"},
+        json_schema_extra={"x_group": "Issue", "x_placeholder": "NET"},
     )
     issue_type: str = Field(
         default="Task",
@@ -76,7 +76,7 @@ class CreateIssueConfig(JiraConnection):
             "Name of the issue type, as the project has it, such as Task, Bug or "
             "Change; a number is read as the type's ID. Defaults to Task."
         ),
-        json_schema_extra={"x_placeholder": "Task"},
+        json_schema_extra={"x_group": "Issue", "x_placeholder": "Task"},
     )
     summary: str = Field(
         min_length=1,
@@ -85,7 +85,11 @@ class CreateIssueConfig(JiraConnection):
             "The issue's one-line title, at most 255 characters. May use templates such "
             "as Upgrade {{ inputs.site }}."
         ),
-        json_schema_extra={"x_placeholder": "Upgrade {{ inputs.site }}", "x_col_span": 2},
+        json_schema_extra={
+            "x_group": "Issue",
+            "x_placeholder": "Upgrade {{ inputs.site }}",
+            "x_col_span": 2,
+        },
     )
     description: Any = Field(
         default="",
@@ -95,7 +99,7 @@ class CreateIssueConfig(JiraConnection):
             "An Atlassian Document Format document (JSON with type doc) is sent as "
             "written. May use templates."
         ),
-        json_schema_extra={"x_rows": 6, "x_col_span": 2},
+        json_schema_extra={"x_group": "Issue", "x_rows": 6, "x_col_span": 2},
     )
     labels: list[str] = Field(
         default_factory=list,
@@ -104,7 +108,7 @@ class CreateIssueConfig(JiraConnection):
             "Labels to put on the issue, without spaces. The step adds its own "
             "hegemony-<hash> label, which marks the issue as this step run's."
         ),
-        json_schema_extra={"x_placeholder": "network-change"},
+        json_schema_extra={"x_group": "Issue", "x_placeholder": "network-change"},
     )
     fields: dict[str, Any] = Field(
         default_factory=dict,
