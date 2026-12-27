@@ -25,8 +25,11 @@ permissions: {}
 jobs:
   scope:
     name: Choose packages
-    # semantic-release releases from main only.
-    if: github.ref == 'refs/heads/main'
+    # From main, or from a maintenance branch (X.Y.x). `.releaserc.json` has
+    # the exact names: semantic-release publishes nothing from another branch.
+    if: >-
+      github.ref == 'refs/heads/main'
+      || (startsWith(github.ref, 'refs/heads/') && endsWith(github.ref, '.x'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
