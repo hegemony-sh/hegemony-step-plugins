@@ -66,7 +66,7 @@ them; the files written at build time, listed above, say exactly what a given
 image holds.
 
 **The one change.** The OpenTofu release pins some Go modules at versions with
-known HIGH vulnerabilities, and no OpenTofu release fixes them yet. The build
+known HIGH or CRITICAL vulnerabilities, and no OpenTofu release fixes them yet. The build
 raises exactly those modules (the Dockerfile's `GO_MODULE_RAISES`) to their
 first fixed versions; modules they depend on move with them. Raising the
 OpenTelemetry SDK also changes one import in
