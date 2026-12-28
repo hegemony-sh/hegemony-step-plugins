@@ -16,6 +16,10 @@ script checks that it was set right, against the last release tag:
 - the surface lost or changed something: a major bump, and
   ``SDK_ABI_VERSION`` moves with it (the SDK's major always equals it).
 
+A version that a release of another branch published (``main`` or an ``X.Y.x``
+maintenance branch) is taken: the check refuses it, and the next version is
+the one after it.
+
 The surface is recorded in ``packages/step_sdk/api-surface.json``, so the
 pull request's diff shows a contract change as such. It holds the names,
 call shapes (parameter names, kinds, whether each has a default), fields and
@@ -31,7 +35,7 @@ Commands (``uv run python scripts/sdk_version.py ...``):
 ``write``
     Rewrite the surface file from the code.
 ``bump {major,minor,patch}``
-    Set the next SDK version (and the ABI version on a major), every SDK pin
+    Set the next free SDK version (and the ABI version on a major), every SDK pin
     and the surface file. Run ``uv lock`` afterwards.
 ``set X.Y.Z``
     The same with an explicit version.
@@ -49,7 +53,7 @@ import json
 import pkgutil
 import re
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -89,33 +93,37 @@ def parse_version(version: str) -> tuple[int, int, int]:
     return major, minor, patch
 
 
-def next_version(version: str, bump: str) -> str:
+def next_version(version: str, bump: str, taken: Collection[str] = ()) -> str:
+    """The version ``bump`` leads to, past those another branch's release has ``taken``."""
     major, minor, patch = parse_version(version)
     if bump == "major":
-        return f"{major + 1}.0.0"
-    if bump == "minor":
-        return f"{major}.{minor + 1}.0"
-    if bump == "patch":
-        return f"{major}.{minor}.{patch + 1}"
-    raise ValueError(f"unknown bump {bump!r}")
+        following = f"{major + 1}.0.0"
+    elif bump == "minor":
+        following = f"{major}.{minor + 1}.0"
+    elif bump == "patch":
+        following = f"{major}.{minor}.{patch + 1}"
+    else:
+        raise ValueError(f"unknown bump {bump!r}")
+    return next_version(following, bump, taken) if following in taken else following
 
 
-def version_step(old: str, new: str) -> str | None:
+def version_step(old: str, new: str, taken: Collection[str] = ()) -> str | None:
     """The bump from ``old`` to ``new``: None when equal, else major, minor or patch.
 
     Raises ValueError for a version that is lower, or that skips one (1.0.0 to
-    1.2.0): every SDK version a release publishes is the next one.
+    1.2.0): every SDK version a release publishes is the next one that no
+    other branch has ``taken``.
     """
     if old == new:
         return None
     for bump in reversed(BUMPS):
-        if next_version(old, bump) == new:
+        if next_version(old, bump, taken) == new:
             return bump
     if parse_version(new) < parse_version(old):
         raise ValueError(f"the SDK version may not go down, from {old} to {new}")
     raise ValueError(
         f"{new} does not follow {old}: the next SDK versions are "
-        + ", ".join(next_version(old, bump) for bump in BUMPS)
+        + ", ".join(next_version(old, bump, taken) for bump in BUMPS)
     )
 
 
@@ -516,8 +524,19 @@ def bump_failures(
     version: str,
     current_surface: Mapping[str, Mapping],
     content_changed: bool,
+    taken: Mapping[str, str] | None = None,
 ) -> list[str]:
-    """Why ``version`` is not the SDK version the change since ``base`` needs."""
+    """Why ``version`` is not the SDK version the change since ``base`` needs.
+
+    ``taken`` maps each version another branch published to its release tag.
+    """
+    taken = taken or {}
+    if version != base_version and version in taken:
+        return [
+            f"the SDK version {version} is already published by {taken[version]}, a release of "
+            f"another branch: the next free SDK versions after {base_version} ({base}) are "
+            + ", ".join(next_version(base_version, bump, taken) for bump in BUMPS)
+        ]
     if base_surface is None:
         # The first independent SDK version: the base release had no record yet.
         try:
@@ -530,7 +549,7 @@ def bump_failures(
             return [_unbumped(base, base_version, "patch", [])]
         return []
     try:
-        step = version_step(base_version, version)
+        step = version_step(base_version, version, taken)
     except ValueError as exc:
         return [f"{exc} ({base_version} is the SDK version at {base})"]
     diff = diff_surface(base_surface, current_surface)
@@ -547,8 +566,9 @@ def bump_failures(
     if BUMPS.index(step) < BUMPS.index(needed):
         listed = diff.breaking if needed == "major" else diff.growing
         return [
-            f"the SDK change since {base} needs a {needed} version ({next_version(base_version, needed)}), "
-            f"not {version}: {_reason(needed)}" + "".join(f"\n  {key}" for key in listed[:40])
+            f"the SDK change since {base} needs a {needed} version "
+            f"({next_version(base_version, needed, taken)}), not {version}: {_reason(needed)}"
+            + "".join(f"\n  {key}" for key in listed[:40])
         ]
     return []
 
@@ -603,6 +623,25 @@ def latest_release_tag(before: str | None = None) -> str:
             "tags (actions/checkout with fetch-depth: 0) or pass --base"
         )
     return max(tags, key=lambda tag: parse_version(tag[1:]))
+
+
+def versions_of_other_branches() -> dict[str, str]:
+    """The SDK versions that releases of other branches published, each with a tag.
+
+    A tag in HEAD's history is this branch's own past, and one that contains
+    HEAD came after it (HEAD is an older release being verified again); every
+    other release tag is on another branch.
+    """
+    listed = _git("tag", "--no-merged", "HEAD", "--no-contains", "HEAD", "--list", "v*")
+    if listed.returncode != 0:
+        raise SystemExit(f"Could not list the release tags: {listed.stderr.strip()}")
+    versions: dict[str, str] = {}
+    for tag in listed.stdout.split():
+        if VERSION.fullmatch(tag[1:]):
+            match = _PROJECT_VERSION.search(_show(tag, rel(SDK_PYPROJECT)) or "")
+            if match is not None:
+                versions.setdefault(match.group(1), tag)
+    return versions
 
 
 def _show(ref: str, path: str) -> str | None:
@@ -704,6 +743,7 @@ def check(base: str | None = None, *, release: str | None = None) -> list[str]:
         version=read_sdk_version(),
         current_surface=parse_surface(SDK_SURFACE_FILE.read_text(encoding="utf-8")),
         content_changed=sdk_content_changed(sdk_files_at(ref), sdk_files_now()),
+        taken=versions_of_other_branches(),
     )
 
 
@@ -728,7 +768,10 @@ def main() -> None:
         return
     if args.command in ("bump", "set"):
         current = read_sdk_version()
-        version = next_version(current, args.bump) if args.command == "bump" else args.version
+        if args.command == "bump":
+            version = next_version(current, args.bump, versions_of_other_branches())
+        else:
+            version = args.version
         parse_version(version)
         write_version(version)
         write_surface()

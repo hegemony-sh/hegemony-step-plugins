@@ -548,8 +548,8 @@ version would leave the `X.Y` range.
    cover every later branch too.
 4. Open a pull request into the branch with the fix, cherry-picked with
    `git cherry-pick -x`. When the tag is older than this section, first
-   cherry-pick the commit that added it: the workflows and `.releaserc.json`
-   run as they are on the branch.
+   cherry-pick the commits of the pull request that added it: the workflows,
+   `.releaserc.json` and `scripts/` run as they are on the branch.
 5. Start the release on the branch:
 
    ```bash
@@ -562,9 +562,13 @@ version would leave the `X.Y` range.
 
 What to watch for:
 
-- **Give the SDK a version that is not used yet**, when the fix changes the
-  SDK: `main` may already have published the next patch version. PyPI keeps
-  the first file of a version, so the release's PyPI check would fail.
+- **`main` and the branch share the SDK's version numbers**, and PyPI keeps
+  the first file of a version, so each number can be used only once. Fetch the
+  tags before you bump the SDK on either branch:
+  `scripts/sdk_version.py bump` then skips the numbers another branch has
+  released, and `check` refuses them. Neither sees a bump that is merged but
+  not released yet, so release a branch's SDK bump before you start one on
+  another branch.
 
 ### The SDK's own version
 
