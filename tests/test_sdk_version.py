@@ -376,7 +376,15 @@ ADDED = {**BASE, "m:B": {"kind": "class"}}
 REMOVED = {"m:A": {"kind": "class"}}
 
 
-def _failures(version, current, *, content_changed=True, base_surface=BASE, base_version="1.2.3"):
+def _failures(
+    version,
+    current,
+    *,
+    content_changed=True,
+    base_surface=BASE,
+    base_version="1.2.3",
+    taken=None,
+):
     return sdk_version.bump_failures(
         base="v0.60.0",
         base_version=base_version,
@@ -384,6 +392,7 @@ def _failures(version, current, *, content_changed=True, base_surface=BASE, base
         version=version,
         current_surface=current,
         content_changed=content_changed,
+        taken=taken,
     )
 
 
@@ -422,6 +431,55 @@ def test_a_skipped_or_lower_version_is_refused():
     assert "does not follow 1.2.3" in failure and "v0.60.0" in failure
     (failure,) = _failures("1.2.2", BASE)
     assert "may not go down" in failure
+
+
+def test_a_version_another_branch_published_is_refused_and_skipped():
+    taken = {"1.2.4": "v0.61.0", "1.2.5": "v0.60.1"}
+    (failure,) = _failures("1.2.4", BASE, taken=taken)
+    assert "1.2.4 is already published by v0.61.0" in failure and "1.2.6" in failure
+    assert _failures("1.2.6", BASE, taken=taken) == []
+    # Only a taken version may be skipped.
+    (failure,) = _failures("1.2.7", BASE, taken=taken)
+    assert "does not follow 1.2.3" in failure
+    # Another branch that kept this branch's version has taken nothing.
+    assert _failures("1.2.3", BASE, content_changed=False, taken={"1.2.3": "v0.60.1"}) == []
+
+
+def test_the_versions_of_other_branches_come_from_their_release_tags(tmp_path, monkeypatch):
+    import subprocess
+
+    pyproject = tmp_path / paths.SDK_PYPROJECT.relative_to(paths.ROOT)
+    pyproject.parent.mkdir(parents=True)
+
+    def git(*args):
+        identity = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+        unsigned = ("-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false")
+        subprocess.run(
+            ["git", "-C", str(tmp_path), *identity, *unsigned, *args],
+            check=True,
+            capture_output=True,
+        )
+
+    def release(tag, version):
+        pyproject.write_text(f'[project]\nversion = "{version}"\n', encoding="utf-8")
+        git("add", ".")
+        git("commit", "--allow-empty", "-m", tag)
+        git("tag", tag)
+
+    git("init", "-b", "main")
+    release("v0.73.0", "1.6.1")
+    release("v0.74.0", "1.6.2")
+    git("checkout", "-b", "0.73.x", "v0.73.0")
+    release("v0.73.1", "1.6.3")
+
+    monkeypatch.setattr(sdk_version, "ROOT", tmp_path)
+    monkeypatch.setattr(sdk_version, "SDK_PYPROJECT", pyproject)
+    assert sdk_version.versions_of_other_branches() == {"1.6.2": "v0.74.0"}
+    git("checkout", "main")
+    assert sdk_version.versions_of_other_branches() == {"1.6.3": "v0.73.1"}
+    # Verifying an old release again: the releases after it took nothing from it.
+    git("checkout", "v0.73.0")
+    assert sdk_version.versions_of_other_branches() == {}
 
 
 def test_the_first_independent_version_needs_only_to_be_higher():
@@ -466,6 +524,7 @@ def test_check_compares_with_the_newest_release_tag(monkeypatch):
         surface_file: sdk_version.render_surface(recorded),
     }
     monkeypatch.setattr(sdk_version, "latest_release_tag", lambda before=None: "v9.9.9")
+    monkeypatch.setattr(sdk_version, "versions_of_other_branches", dict)
     monkeypatch.setattr(sdk_version, "_show", lambda ref, path: shown.get(path))
     monkeypatch.setattr(sdk_version, "sdk_files_at", lambda ref: {"a": "1"})
     monkeypatch.setattr(sdk_version, "sdk_files_now", lambda: {"a": "1"})
