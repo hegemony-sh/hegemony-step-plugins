@@ -1,3 +1,43 @@
+## [0.73.1](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.73.0...v0.73.1) (2026-12-30)
+
+### Bug Fixes
+
+* **images:** raise grpc-gateway to v2.29.0 in the OpenTofu 1.12 image ([0128385](https://github.com/hegemony-sh/hegemony-step-plugins/commit/0128385fe3f5251ff428ceecc3e6aca6f65ababe))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-step-sdk` | 1.6.1 | yes |
+| `hegemony-transport-support` | 0.73.1 | yes, for the new `hegemony-step-sdk` version |
+| `hegemony-steps-general` | 0.69.1 |  |
+| `hegemony-steps-probe` | 0.73.0 |  |
+| `hegemony-steps-netcli` | 0.73.0 |  |
+| `hegemony-steps-evidence` | 0.73.0 |  |
+| `hegemony-steps-container` | 0.73.0 |  |
+| `hegemony-steps-flow` | 0.73.0 |  |
+| `hegemony-steps-shell` | 0.73.0 |  |
+| `hegemony-steps-monitor` | 0.73.0 |  |
+| `hegemony-steps-ansible` | 0.73.0 |  |
+| `hegemony-steps-tf` | 0.73.1 | yes |
+| `hegemony-steps-http` | 0.73.0 |  |
+| `hegemony-steps-secret` | 0.69.1 |  |
+| `hegemony-steps-inventory` | 0.69.1 |  |
+| `hegemony-steps-netbox` | 0.73.0 |  |
+| `hegemony-steps-jira` | 0.73.0 |  |
+| `hegemony-steps-servicenow` | 0.73.0 |  |
+| `hegemony-steps-glpi` | 0.73.0 |  |
+| `hegemony-steps-git` | 0.73.0 |  |
+| `hegemony-steps-netconf` | 0.73.0 |  |
+| `hegemony-steps-gnmi` | 0.73.0 |  |
+| `hegemony-steps-napalm` | 0.69.1 |  |
+| `hegemony-probe-net` | 0.69.1 |  |
+| `hegemony-transport-netmiko` | 0.73.1 | yes, for the new `hegemony-step-sdk` and `hegemony-transport-support` versions |
+| `hegemony-transport-scrapli` | 0.73.1 | yes, for the new `hegemony-step-sdk` and `hegemony-transport-support` versions |
+| `hegemony-transport-asyncssh` | 0.73.1 | yes, for the new `hegemony-step-sdk` and `hegemony-transport-support` versions |
+| `hegemony-transport-napalm` | 0.73.1 | yes, for the new `hegemony-step-sdk` and `hegemony-transport-netmiko` versions |
+
 ## [0.73.0](https://github.com/hegemony-sh/hegemony-step-plugins/compare/v0.72.0...v0.73.0) (2026-12-19)
 
 ### Features

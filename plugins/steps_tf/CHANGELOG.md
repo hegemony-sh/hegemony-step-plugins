@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.73.1 (2026-12-30)
+
+### Bug fixes
+
+- raise grpc-gateway to v2.29.0 in the OpenTofu 1.12 image (0128385f)
+
+
 ## 0.73.0 (2026-12-19)
 
 ### Features

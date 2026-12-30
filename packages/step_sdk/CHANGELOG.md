@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.1 (2026-12-30, Release v0.73.1)
+
+### Other changes
+
+- bump hegemony-step-sdk to 1.6.1 for the uv_build change (989c9bbf)
+- require uv_build 0.13 so sdists use the pax tar format (10616c86)
+
+
 ## 1.6.0 (2026-12-16, Release v0.69.1)
 
 ### Bug fixes
